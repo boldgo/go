@@ -918,6 +918,9 @@ func inlineCostOK(n *ir.CallExpr, caller, callee *ir.Func, bigCaller, closureCal
 		maxCost *= 2           // favor inlining closures
 		if closureCalledOnce { // really favor inlining the one call to this closure
 			maxCost = max(maxCost, inlineClosureCalledOnceCost)
+			if base.Flag.LowerM > 1 && closureCalledOnce {
+				fmt.Printf("%v: closure called once, budget increased to %d in %v for closure %v\n", ir.Line(n), maxCost, caller, callee)
+			}
 		}
 	}
 
