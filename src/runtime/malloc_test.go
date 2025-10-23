@@ -249,6 +249,9 @@ func TestFreegc(t *testing.T) {
 		{"size=500", testFreegc[[500]byte], true},
 		{"size=512", testFreegc[[512]byte], true},
 		{"size=4096", testFreegc[[4096]byte], true},
+		{"size=8192", testFreegc[[8192]byte], true},
+		{"size=8193", testFreegc[[8193]byte], true},
+		{"size=12288", testFreegc[[12288]byte], true},       // 4096*3
 		{"size=20000", testFreegc[[20000]byte], true},       // not power of 2 or spc boundary
 		{"size=32KiB-8", testFreegc[[1<<15 - 8]byte], true}, // max noscan small object for 64-bit
 

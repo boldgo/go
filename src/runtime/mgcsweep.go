@@ -615,7 +615,7 @@ func (sl *sweepLocked) sweep(preserve bool) bool {
 		spanHasNoSpecials(s)
 	}
 
-	if traceAllocFreeEnabled() || debug.clobberfree != 0 || raceenabled || msanenabled || asanenabled {
+	if traceAllocFreeEnabled() || debug.clobberfree == 1 || raceenabled || msanenabled || asanenabled {
 		// Find all newly freed objects.
 		mbits := s.markBitsForBase()
 		abits := s.allocBitsForIndex(0)
@@ -629,7 +629,7 @@ func (sl *sweepLocked) sweep(preserve bool) bool {
 						traceRelease(trace)
 					}
 				}
-				if debug.clobberfree != 0 {
+				if debug.clobberfree == 1 {
 					clobberfree(unsafe.Pointer(x), size)
 				}
 				// User arenas are handled on explicit free.
@@ -972,6 +972,72 @@ func clobberfree(x unsafe.Pointer, size uintptr) {
 	for i := uintptr(0); i < size; i += 4 {
 		*(*uint32)(add(x, i)) = 0xdeadbeef
 	}
+}
+
+// clobberfreeProtect sets the memory to fault if read or written.
+// Intended for use with debug.clobberfree=2. Currently only noscan is supported.
+// Note ptr must correspond to an allocation slot that is multiple
+// of the physical page size, which means the allocation must have been
+// set up that way, or this is otherwise only called when that is true.
+func clobberfreeProtect(ptr uintptr) {
+	// For now, we only do this for noscan, which means the GC should not
+	// be triggering a fault by scanning these pages.
+	// println("clobberfreePROTECT:", hex(uintptr(ptr)))
+	span := spanOf(ptr)
+	if span == nil {
+		throw("clobberfree=2 protecting freed object not in span")
+	}
+	if !span.spanclass.noscan() {
+		throw("clobberfree=2 protecting !noscan freed object")
+	}
+	if span.elemsize%physPageSize != 0 {
+		println("clobberfree=2 span.elemsize not multiple of physPageSize:", span.elemsize)
+		throw("clobberfree=2 span.elemsize not multiple of physPageSize")
+	}
+	if ptr%physPageSize != 0 {
+		println("clobberfree=2 ptr not aligned to physPageSize:", hex(ptr))
+		throw("clobberfree=2 ptr not aligned to physPageSize")
+	}
+
+	// TODO(thepudds): attempt a version of calling sysFaultOS for !noscan too.
+	// For that case, we might only be able to set the pages to fault
+	// if we're in the _GCoff phase (gcphase=_GCoff), maybe.
+	// Also for !noscan, we might need to mark it noscan temporarily,
+	// perhaps to help the GC not read it, perhaps like:  s.spanclass = makeSpanClass(0, true)
+	//
+	// TODO: review related comments in setUserArenaChunkToFault, as well as earlier related CLs:
+	//   https://go-review.googlesource.com/c/go/+/390035/
+	//   https://go-review.googlesource.com/c/go/+/390036/
+
+	// Note that we call sysFaultOS rather than sysFault to avoid adjusting stats.
+	// TODO: maybe more ideally to go through runtime/mem.go or similar?
+	// sysFaultOS(unsafe.Pointer(ptr), span.elemsize)
+	sysProtectOS(unsafe.Pointer(ptr), span.elemsize)
+}
+
+func clobberfreeUnprotect(ptr uintptr) {
+	// println("clobberfreeUnprotect:", hex(uintptr(ptr)))
+	span := spanOf(ptr)
+	if span == nil {
+		throw("clobberfree=2 unprotecting freed object not in span")
+	}
+	if !span.spanclass.noscan() {
+		throw("clobberfree=2 unprotecting !noscan freed object")
+	}
+	if span.elemsize%physPageSize != 0 {
+		println("clobberfree=2 span.elemsize not multiple of physPageSize:", span.elemsize)
+		throw("clobberfree=2 span.elemsize not multiple of physPageSize")
+	}
+	if ptr%physPageSize != 0 {
+		println("clobberfree=2 ptr not aligned to physPageSize:", hex(ptr))
+		throw("clobberfree=2 ptr not aligned to physPageSize")
+	}
+
+	// Transition to Prepared and then Ready.
+	// Note that we call sysMapOS sysUsedOS directly to avoid adjusting stats.
+	// sysMapOS(unsafe.Pointer(ptr), span.elemsize, "reclaimed runtime.free memory")
+	// sysUsedOS(unsafe.Pointer(ptr), span.elemsize)
+	sysUnprotectOS(unsafe.Pointer(ptr), span.elemsize)
 }
 
 // gcPaceSweeper updates the sweeper's pacing parameters.

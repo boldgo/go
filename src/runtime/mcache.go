@@ -188,6 +188,15 @@ func (c *mcache) refill(spc spanClass) {
 			rl := (*reusableLink)(unsafe.Pointer(c.reusableScan[spc]))
 			rl.len = 0
 		}
+		if debug.clobberfree == 2 {
+			// Pop all reusable pointers from each free list to
+			// unprotect all the memory so it can be used normally.
+			for v := c.reusableNoscan[spc]; v != 0; {
+				println("refill: unprotect", hex(uintptr(v)), "for size", s.elemsize)
+				clobberfreeUnprotect(uintptr(v))
+				v = v.ptr().next
+			}
+		}
 		c.reusableNoscan[spc] = 0
 	}
 	if c.reusableScan[spc] != 0 {
@@ -364,6 +373,17 @@ func (c *mcache) releaseAll() {
 	// so we can simply clear the linked list head pointers.
 	// TODO(thepudds): consider having debug logging of a non-empty reusable lists getting cleared,
 	// maybe based on the existing debugReusableLog.
+	if debug.clobberfree == 2 {
+		// First pop all reusable pointers from each free list to
+		// unprotect all the memory so it can be used normally.
+		for i := range c.reusableNoscan {
+			for v := c.reusableNoscan[i]; v != 0; {
+				// println("releaseAll: unprotect", hex(uintptr(v)), "for reusableNoscan index:", i)
+				clobberfreeUnprotect(uintptr(v))
+				v = v.ptr().next
+			}
+		}
+	}
 	clear(c.reusableNoscan[:])
 
 	// For scan objects, we have chunked linked lists. We save the list nodes in c.reusableLinkCache.
@@ -531,6 +551,12 @@ func (c *mcache) addReusableNoscan(spc spanClass, ptr uintptr) {
 	v := gclinkptr(ptr)
 	v.ptr().next = c.reusableNoscan[spc]
 	c.reusableNoscan[spc] = v
+
+	if debug.clobberfree == 2 {
+		// Now that we've modified the memory by setting the next pointer,
+		// set the freed memory to fault if anyone reads or writes to it.
+		clobberfreeProtect(ptr)
+	}
 }
 
 // hasReusableScan reports whether there is a reusable object available for

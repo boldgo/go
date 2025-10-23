@@ -1318,6 +1318,34 @@ func gcMarkTermination(stw worldStop) {
 	// Start marktermination (write barrier remains enabled for now).
 	setGCPhase(_GCmarktermination)
 
+	if debug.clobberfree == 2 {
+		// clobberfree=2 means freed objects might be mprotect'ed with PROT_NONE
+		// and cause a fault if accessed, until they are explicitly unprotected,
+		// which usually happens if they are re-allocated from a free list
+		// or when the mcache is flushed. Normally, mcaches can be flushed lazily,
+		// but we must flush all mcaches here to ensure that any protected objects
+		// in free lists are marked unprotected. Otherwise, an object in one
+		// mcache's free list can remain protected when another P attempts to allocate
+		// that object, causing a fault.
+		//
+		// This is not needed without clobberfree == 2 because with the normal lazy flushing,
+		// a free list is always dropped in each per-P mcache before any allocation
+		// happens using that mcache, so whether an object is in a free list or not
+		// is effectively a non-event because the whole list gets dropped before it is examined again.
+		//
+		// Said another way, the presence of an object in mcache A's
+		// free list does not interfere with mcache B allocating that object --
+		// the free list in mcache A will be flushed before mcache A ever looks at
+		// its contents. In contrast, with clobberfree=2, mcache A has the responsibility
+		// to unprotect the contents of its free lists, and must do so before mcache B
+		// attempts any allocation.
+		//
+		// TODO(thepudds): this is probably the wrong spot for this.
+		systemstack(func() {
+			flushallmcaches()
+		})
+	}
+
 	work.heap1 = gcController.heapLive.Load()
 	startTime := nanotime()
 

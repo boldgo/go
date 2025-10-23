@@ -1415,6 +1415,15 @@ func mallocgcSmallNoscan(size uintptr, typ *_type, needzero bool) (unsafe.Pointe
 
 	checkGCTrigger := false
 	c := getMCache(mp)
+
+	if runtimeFreegcEnabled && debug.clobberfree == 2 && reusableSize(size) && reusableSize(alignUp(size, physPageSize)) {
+		// For debugging, round up to a multiple of physPageSize so we can set the pages to fault after a free.
+		// This relies on the fact that the current size classes cover all the multiples of physPageSize
+		// for small objects (which we validate on the free/reuse path when clobberfree=2).
+		// TODO(thepudds): doing clobberfree=2 like this is expensive; perhaps do this probabilistically or use a different approach.
+		size = alignUp(size, physPageSize)
+	}
+
 	var sizeclass uint8
 	if size <= gc.SmallSizeMax-8 {
 		sizeclass = gc.SizeToSizeClass8[divRoundUp(size, gc.SmallSizeDiv)]
@@ -2034,7 +2043,8 @@ const (
 	// doubleCheckReusable enables some additional invariant checks for the
 	// runtime.freegc and reusable objects. Note that some of these checks alter timing,
 	// and it is good to test changes with and without this enabled.
-	doubleCheckReusable = false
+	// TODO(thepudds): temporarily enable this as sanity check for our WIP mprotect/clobberdead=2 work.
+	doubleCheckReusable = true
 
 	// debugReusableLog enables some printlns for runtime.freegc and reusable objects.
 	debugReusableLog = false
@@ -2137,10 +2147,18 @@ func freegc(ptr unsafe.Pointer, size uintptr, noscan bool) {
 		}
 	}
 
-	if debug.clobberfree != 0 {
+	switch debug.clobberfree {
+	case 1:
+		// TODO(thepudds): decide if we should clobber the freed memory by calling clobberfree for both clobberfree=1 and clobberfree=2?
 		// TODO(thepudds): for now, we use the passed in size. For a "real" version of clobberfree, we probably should use
 		// the proper size of the underlying object, and maybe throw if passed in size is outside legal bounds.
 		clobberfree(ptr, size)
+	case 2:
+		if reusableSize(alignUp(size, physPageSize)) {
+			// Increase size here. We'll do the work of clobberfree=2 after storing in our freelist.
+			// println("freegc clobberfree=2 size increase:", size, "->", alignUp(size, physPageSize), "physPageSize:", physPageSize)
+			size = alignUp(size, physPageSize)
+		}
 	}
 
 	// We first check if p is still in our per-P cache.
@@ -2177,9 +2195,9 @@ func freegc(ptr unsafe.Pointer, size uintptr, noscan bool) {
 
 	if debugReusableLog {
 		if s.base() <= uintptr(v) && uintptr(v) < s.limit {
-			println("freegc [in mcache]:", hex(uintptr(v)), "sweepgen:", mheap_.sweepgen, "writeBarrier.enabled:", writeBarrier.enabled)
+			println("freegc [in mcache]:", hex(uintptr(v)), "size:", size, "sweepgen:", mheap_.sweepgen, "writeBarrier.enabled:", writeBarrier.enabled)
 		} else {
-			println("freegc [NOT in mcache]:", hex(uintptr(v)), "sweepgen:", mheap_.sweepgen, "writeBarrier.enabled:", writeBarrier.enabled)
+			println("freegc [NOT in mcache]:", hex(uintptr(v)), "size:", size, "sweepgen:", mheap_.sweepgen, "writeBarrier.enabled:", writeBarrier.enabled)
 		}
 	}
 
@@ -2244,10 +2262,13 @@ func (c *mcache) nextReusableNoScan(s *mspan, spc spanClass) (gclinkptr, *mspan)
 	if v == 0 {
 		return 0, s
 	}
+	if debug.clobberfree == 2 {
+		clobberfreeUnprotect(uintptr(v))
+	}
 	c.reusableNoscan[spc] = v.ptr().next
 
 	if debugReusableLog {
-		println("reusing from ptr free list:", hex(v), "sweepgen:", mheap_.sweepgen, "writeBarrier.enabled:", writeBarrier.enabled)
+		println("reusing from ptr free list:", hex(v), "spanclass:", spc, "sweepgen:", mheap_.sweepgen, "writeBarrier.enabled:", writeBarrier.enabled)
 	}
 	if doubleCheckReusable {
 		doubleCheckNextReusable(v) // debug only sanity check
@@ -2433,7 +2454,7 @@ func doubleCheckNextReusable(v gclinkptr) {
 
 // reusableSize reports if size is a currently supported size for a reusable object.
 func reusableSize(size uintptr) bool {
-	if size < maxTinySize || size > maxSmallSize-mallocHeaderSize {
+	if size < maxTinySize || size > maxSmallSize-gc.MallocHeaderSize {
 		return false
 	}
 	return true

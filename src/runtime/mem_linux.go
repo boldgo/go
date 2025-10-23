@@ -192,3 +192,19 @@ func sysMapOS(v unsafe.Pointer, n uintptr, vmaName string) {
 func needZeroAfterSysUnusedOS() bool {
 	return debug.madvdontneed == 0
 }
+
+func sysProtectOS(v unsafe.Pointer, n uintptr) {
+	_, err := mprotect(v, n, _PROT_NONE)
+	if err != 0 {
+		print("runtime: mprotect of ", n, " bytes starting at ", hex(uintptr(v)), " failed with errno=", err, "\n")
+		throw("runtime: failed to protect pages")
+	}
+}
+
+func sysUnprotectOS(v unsafe.Pointer, n uintptr) {
+	_, err := mprotect(v, n, _PROT_READ|_PROT_WRITE)
+	if err != 0 {
+		print("runtime: mprotect of ", n, " bytes starting at ", hex(uintptr(v)), " failed with errno=", err, "\n")
+		throw("runtime: failed to unprotect pages")
+	}
+}

@@ -136,3 +136,61 @@ func sysMapOS(v unsafe.Pointer, n uintptr, _ string) {
 func needZeroAfterSysUnusedOS() bool {
 	return true
 }
+
+func sysProtectOS(v unsafe.Pointer, n uintptr) {
+	// TODO(thepudds): probably try checking oldProtect to throw if the pages were already protected, and vice versa below.
+	var oldProtect uint32
+	r := stdcall(_VirtualProtect, uintptr(v), n, _PAGE_NOACCESS, uintptr(unsafe.Pointer(&oldProtect)))
+	if r != 0 {
+		return
+	}
+
+	// Protect failed. See SysUnusedOS above.
+	for n > 0 {
+		small := n
+		for small >= 4096 && stdcall(_VirtualProtect, uintptr(v), small, _PAGE_NOACCESS, uintptr(unsafe.Pointer(&oldProtect))) == 0 {
+			small /= 2
+			small &^= 4096 - 1
+		}
+		if small < 4096 {
+			print("runtime: VirtualProtect of ", n, " bytes starting at ", hex(uintptr(v)), " failed with errno=", getlasterror(), "\n")
+			throw("runtime: failed to protect pages")
+		}
+		v = add(v, small)
+		n -= small
+	}
+
+	// old:
+	// if r == 0 {
+	// 	print("runtime: VirtualProtect of ", n, " bytes starting at ", hex(uintptr(v)), " failed with errno=", getlasterror(), "\n")
+	// 	throw("runtime: failed to protect pages")
+	// }
+}
+
+func sysUnprotectOS(v unsafe.Pointer, n uintptr) {
+	var oldProtect uint32
+	r := stdcall(_VirtualProtect, uintptr(v), n, _PAGE_READWRITE, uintptr(unsafe.Pointer(&oldProtect)))
+	if r != 0 {
+		return
+	}
+
+	// Unprotect failed. See SysUnusedOS above.
+	for n > 0 {
+		small := n
+		for small >= 4096 && stdcall(_VirtualProtect, uintptr(v), small, _PAGE_READWRITE, uintptr(unsafe.Pointer(&oldProtect))) == 0 {
+			small /= 2
+			small &^= 4096 - 1
+		}
+		if small < 4096 {
+			print("runtime: VirtualProtect of ", n, " bytes starting at ", hex(uintptr(v)), " failed with errno=", getlasterror(), "\n")
+			throw("runtime: failed to unprotect pages")
+		}
+		v = add(v, small)
+		n -= small
+	}
+
+	// if r == 0 {
+	// 	print("runtime: VirtualProtect of ", n, " bytes starting at ", hex(uintptr(v)), " failed with errno=", getlasterror(), "\n")
+	// 	throw("runtime: failed to unprotect pages")
+	// }
+}
