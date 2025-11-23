@@ -84,6 +84,7 @@ func ParseGOEXPERIMENT(goos, goarch, goexp string) (*ExperimentFlags, error) {
 		Dwarf5:                dwarf5Supported,
 		RandomizedHeapBase64:  true,
 		SizeSpecializedMalloc: true,
+		RuntimeFreegc:         true, // TODO(thepudds): TEMP enable for testing on trybots.
 		GreenTeaGC:            true,
 	}
 
