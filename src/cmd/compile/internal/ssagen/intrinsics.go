@@ -169,6 +169,44 @@ func initIntrinsics(cfg *intrinsicBuildConfig) {
 		},
 		sys.ARM64, sys.Loong64, sys.MIPS, sys.MIPS64, sys.PPC64, sys.RISCV64)
 
+	/******** internal/bytealg ********/
+	// Free is an intrinsic so that the inliner does not charge a call to
+	// the code, such as strings.Builder's writes, that frees only when a
+	// buffer grows. It frees nothing without the runtimefreegc experiment,
+	// and no array smaller than 256 bytes: freeing one costs more than the
+	// allocation and collection it saves.
+	freegcEnabled := buildcfg.Experiment.RuntimeFreegc && !cfg.instrumenting
+	add("internal/bytealg", "Free",
+		func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
+			if !freegcEnabled {
+				return nil
+			}
+			minBytes := int64(256)
+			if base.Debug.FreegcMinBytes > 0 {
+				minBytes = int64(base.Debug.FreegcMinBytes)
+			}
+			c := s.newValue1(ssaop.OpSliceCap, types.Types[types.TUINTPTR], args[0])
+			leq := ssaop.OpLeq64U
+			if s.config.PtrSize == 4 {
+				leq = ssaop.OpLeq32U
+			}
+			large := s.newValue2(leq, types.Types[types.TBOOL], s.constInt(types.Types[types.TUINTPTR], minBytes), c)
+			b := s.endBlock()
+			b.Kind = block.BlockIf
+			b.SetControl(large)
+			bFree := s.f.NewBlock(block.BlockPlain)
+			bNext := s.f.NewBlock(block.BlockPlain)
+			b.AddEdgeTo(bFree)
+			b.AddEdgeTo(bNext)
+			s.startBlock(bFree)
+			p := s.newValue1(ssaop.OpSlicePtr, s.f.Config.Types.BytePtr, args[0])
+			s.rtcall(ir.Syms.Freegc, true, nil, p, c, s.constBool(true))
+			s.endBlock().AddEdgeTo(bNext)
+			s.startBlock(bNext)
+			return nil
+		},
+		all...)
+
 	/******** internal/runtime/sys ********/
 	add("internal/runtime/sys", "GetCallerPC",
 		func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
