@@ -378,6 +378,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 
 	bench.Start("deadcode")
 	deadcode(ctxt)
+	sizeStats(ctxt)
 
 	bench.Start("linksetup")
 	ctxt.linksetup()
