@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"internal/buildcfg"
+	"os"
 	"strings"
 	"unicode"
 )
@@ -140,7 +141,9 @@ func (d *deadcodePass) flood() {
 
 		// Methods may be called via reflection. Give up on static analysis,
 		// and mark all exported methods of all reachable types as reachable.
-		d.reflectSeen = d.reflectSeen || d.ldr.IsReflectMethod(symIdx)
+		if !d.reflectSeen && d.ldr.IsReflectMethod(symIdx) && os.Getenv("GOLINK_NOREFLECT") == "" {
+			d.reflectSeen = true
+		}
 
 		isgotype := d.ldr.IsGoType(symIdx)
 		relocs := d.ldr.Relocs(symIdx)
