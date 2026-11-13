@@ -23,41 +23,42 @@ func (b *Builder) share() {
 	}
 }
 
-// The append methods write after making room with reserve rather than
-// with append, so that growing, which calls the runtime, happens on one
-// path; a second path would make the compiler save the caller's
-// registers on every write.
+// The append methods check for room as append does, so that the compiler
+// knows the append on the fast path cannot grow b and leaves out its call
+// to the runtime: a call on the fast path, or two calls reaching the
+// same code, would make it save the caller's registers on every write.
 
 func (b *Builder) appendString(s string) {
-	b.reserve(len(s))
-	n := len(b.buf)
-	b.buf = b.buf[:n+len(s)]
-	copy(b.buf[n:], s)
+	if uint(len(b.buf)+len(s)) > uint(cap(b.buf)) {
+		b.buf = append(b.growFree(len(s)), s...)
+	} else {
+		b.buf = append(b.buf, s...)
+	}
 }
 
 func (b *Builder) appendBytes(p []byte) {
-	b.reserve(len(p))
-	n := len(b.buf)
-	b.buf = b.buf[:n+len(p)]
-	copy(b.buf[n:], p)
+	if uint(len(b.buf)+len(p)) > uint(cap(b.buf)) {
+		b.buf = append(b.growFree(len(p)), p...)
+	} else {
+		b.buf = append(b.buf, p...)
+	}
 }
 
 func (b *Builder) appendByte(c byte) {
-	b.reserve(1)
-	n := len(b.buf)
-	b.buf = b.buf[:n+1]
-	b.buf[n] = c
+	if uint(len(b.buf)+1) > uint(cap(b.buf)) {
+		b.buf = append(b.growFree(1), c)
+	} else {
+		b.buf = append(b.buf, c)
+	}
 }
 
-// reserve makes room for n more bytes, moving b to a larger buffer the
-// way append would.
-func (b *Builder) reserve(n int) {
-	if n > cap(b.buf)-len(b.buf) {
-		// A Builder must not be copied, so only a string from String
-		// may use the old buffer.
-		b.buf = bytealg.Grow(b.buf, n, !b.shared)
-		b.shared = false
-	}
+// growFree returns b's buffer moved to a larger one with room for n more
+// bytes, as append would grow it, and frees the old buffer unless a
+// string uses it. A Builder must not be copied, so no other Builder does.
+func (b *Builder) growFree(n int) []byte {
+	buf := bytealg.Grow(b.buf, n, !b.shared)
+	b.shared = false
+	return buf
 }
 
 // release frees old, the buffer b had before a write, if the write moved
