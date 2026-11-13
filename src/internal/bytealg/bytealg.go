@@ -131,3 +131,11 @@ func MakeNoZero(n int) []byte
 //
 //go:noescape
 func Free(b []byte)
+
+// Grow returns a slice holding b's contents with room for n more bytes,
+// which must not fit in b's capacity. It grows b as append would, but
+// leaves the bytes past len(b) unset. If free is true, Grow frees b's
+// array as Free does, and the caller must own it.
+//
+//go:noescape
+func Grow(b []byte, n int, free bool) []byte

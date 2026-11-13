@@ -15,7 +15,7 @@ import (
 // Builder's buffer, which must then be left to the garbage collector.
 // The race detector would report concurrent calls to String, which
 // write the flag, so it is not tracked in race builds.
-type sharedFlag bool
+type sharedFlag = bool
 
 func (b *Builder) share() {
 	if !b.shared {
@@ -53,9 +53,10 @@ func (b *Builder) appendByte(c byte) {
 // way append would.
 func (b *Builder) reserve(n int) {
 	if n > cap(b.buf)-len(b.buf) {
-		old := b.buf
-		b.buf = append(b.buf, make([]byte, n)...)[:len(old)]
-		b.free(old)
+		// A Builder must not be copied, so only a string from String
+		// may use the old buffer.
+		b.buf = bytealg.Grow(b.buf, n, !b.shared)
+		b.shared = false
 	}
 }
 
