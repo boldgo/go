@@ -4741,7 +4741,7 @@ func reentersyscall(pc, sp, bp uintptr) {
 	//
 	// Try to do a quick CAS to avoid calling into casgstatus in the common case.
 	// If we have a bubble, we need to fall into casgstatus.
-	if gp.bubble != nil || !gp.atomicstatus.CompareAndSwap(_Grunning, _Gsyscall) {
+	if gp.bubble != nil || !ceilingPlainSwap(&gp.atomicstatus, _Grunning, _Gsyscall) {
 		casgstatus(gp, _Grunning, _Gsyscall)
 	}
 	if staticLockRanking {
@@ -4957,7 +4957,7 @@ func exitsyscall() {
 	//
 	// Try to do a quick CAS to avoid calling into casgstatus in the common case.
 	// If we have a bubble, we need to fall into casgstatus.
-	if gp.bubble != nil || !gp.atomicstatus.CompareAndSwap(_Gsyscall, _Grunning) {
+	if gp.bubble != nil || !ceilingPlainSwap(&gp.atomicstatus, _Gsyscall, _Grunning) {
 		casgstatus(gp, _Gsyscall, _Grunning)
 	}
 
@@ -6751,7 +6751,7 @@ func retake(now int64) uint32 {
 		incidlelocked(-1)
 
 		// Try to prevent the P from continuing in the syscall, if it's in one at all.
-		thread, ok := setBlockOnExitSyscall(pp)
+		thread, ok := ceilingNoRetake(pp)
 		if !ok {
 			// Not in a syscall, or something changed out from under us.
 			goto done
