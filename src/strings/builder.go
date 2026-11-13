@@ -91,8 +91,7 @@ func (b *Builder) Grow(n int) {
 // Write always returns len(p), nil.
 func (b *Builder) Write(p []byte) (int, error) {
 	b.copyCheck()
-	b.reserve(len(p))
-	b.buf = append(b.buf, p...)
+	b.appendBytes(p)
 	return len(p), nil
 }
 
@@ -100,8 +99,7 @@ func (b *Builder) Write(p []byte) (int, error) {
 // The returned error is always nil.
 func (b *Builder) WriteByte(c byte) error {
 	b.copyCheck()
-	b.reserve(1)
-	b.buf = append(b.buf, c)
+	b.appendByte(c)
 	return nil
 }
 
@@ -119,7 +117,6 @@ func (b *Builder) WriteRune(r rune) (int, error) {
 // It returns the length of s and a nil error.
 func (b *Builder) WriteString(s string) (int, error) {
 	b.copyCheck()
-	b.reserve(len(s))
-	b.buf = append(b.buf, s...)
+	b.appendString(s)
 	return len(s), nil
 }

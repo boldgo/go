@@ -10,7 +10,11 @@ type sharedFlag struct{}
 
 func (b *Builder) share() {}
 
-func (b *Builder) reserve(n int) {}
+func (b *Builder) appendString(s string) { b.buf = append(b.buf, s...) }
+
+func (b *Builder) appendBytes(p []byte) { b.buf = append(b.buf, p...) }
+
+func (b *Builder) appendByte(c byte) { b.buf = append(b.buf, c) }
 
 func (b *Builder) release(old []byte) {}
 

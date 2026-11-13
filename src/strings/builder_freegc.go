@@ -23,8 +23,34 @@ func (b *Builder) share() {
 	}
 }
 
+// The append methods write after making room with reserve rather than
+// with append, so that growing, which calls the runtime, happens on one
+// path; a second path would make the compiler save the caller's
+// registers on every write.
+
+func (b *Builder) appendString(s string) {
+	b.reserve(len(s))
+	n := len(b.buf)
+	b.buf = b.buf[:n+len(s)]
+	copy(b.buf[n:], s)
+}
+
+func (b *Builder) appendBytes(p []byte) {
+	b.reserve(len(p))
+	n := len(b.buf)
+	b.buf = b.buf[:n+len(p)]
+	copy(b.buf[n:], p)
+}
+
+func (b *Builder) appendByte(c byte) {
+	b.reserve(1)
+	n := len(b.buf)
+	b.buf = b.buf[:n+1]
+	b.buf[n] = c
+}
+
 // reserve makes room for n more bytes, moving b to a larger buffer the
-// way append would, so that the write that follows does not move it.
+// way append would.
 func (b *Builder) reserve(n int) {
 	if n > cap(b.buf)-len(b.buf) {
 		old := b.buf
