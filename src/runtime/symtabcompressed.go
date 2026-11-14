@@ -17,8 +17,9 @@ import (
 // first use into memory of their own, outside the heap, so the cost falls
 // only on programs that ask for a function name, a file or a line.
 //
-// The pc-file and pc-line tables take offsets past the end of pctab,
-// which keeps them distinct from pctab's offsets in the pcvalue cache.
+// The pc-file and pc-line tables take offsets from linetabBase, past the
+// end of pctab, which keeps them distinct from pctab's offsets in the
+// pcvalue cache.
 //
 // Inflating takes no locks and does not allocate from the heap, so a
 // traceback can trigger it from any context, including a signal handler
@@ -35,6 +36,7 @@ type pcHeaderCompressed struct {
 	funcnametabSize uintptr // funcnametab,
 	filetabSize     uintptr // filetab,
 	linetabSize     uintptr // and the pc-file and pc-line tables
+	linetabBase     uintptr // offset of the pc-file and pc-line tables
 }
 
 // inflatedTables records the inflated tables of a module.
@@ -75,10 +77,14 @@ func (md *moduledata) inflatedBase() uintptr {
 	base := uintptr(mem) + unsafe.Sizeof(inflatedTables{})
 	in := unsafe.Slice((*byte)(add(unsafe.Pointer(h), h.tracetabOffset)), h.tracetabSize)
 	out := unsafe.Slice((*byte)(unsafe.Pointer(base)), size-unsafe.Sizeof(inflatedTables{}))
-	if inflate(in, out) {
+	scratch := sysAlloc(unsafe.Sizeof(inflateScratch{}), &memstats.other_sys, "pclntab")
+	if scratch != nil && inflate(in, out, (*inflateScratch)(scratch)) {
 		t.base = base
 	} else {
 		println("runtime: cannot inflate the compressed symbol tables of", md.modulename)
+	}
+	if scratch != nil {
+		sysFree(scratch, unsafe.Sizeof(inflateScratch{}), &memstats.other_sys)
 	}
 	for {
 		head := inflatedList.Load()
@@ -123,15 +129,18 @@ func (md *moduledata) inflatedFileTabs() ([]uint32, []byte) {
 // pcTable returns the pc-value table at off, or nil if it is a
 // compressed table that cannot be inflated.
 func (md *moduledata) pcTable(off uint32) []byte {
-	if off < uint32(len(md.pctab)) || !md.compressedTabs() {
+	if !md.compressedTabs() {
+		return md.pctab[off:]
+	}
+	h := md.compressedHeader()
+	if uintptr(off) < h.linetabBase {
 		return md.pctab[off:]
 	}
 	base := md.inflatedBase()
 	if base == 0 {
 		return nil
 	}
-	h := md.compressedHeader()
-	off -= uint32(len(md.pctab))
+	off -= uint32(h.linetabBase)
 	if uintptr(off) >= h.linetabSize {
 		return nil
 	}

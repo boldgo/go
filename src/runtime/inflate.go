@@ -6,10 +6,10 @@ package runtime
 
 // A decoder for raw DEFLATE streams (RFC 1951), for the symbol tables the
 // linker compresses under -compresspclntab. It writes into a buffer of
-// the decoded size and keeps its state on the stack, so tracebacks can
-// use it anywhere, including in signal handlers. It checks its input
-// rather than relying on bounds checks: a corrupt stream makes it report
-// failure, never panic.
+// the decoded size, takes its decoding tables from the caller and keeps
+// little on the stack, so tracebacks can use it anywhere, including in
+// signal handlers. It checks its input rather than relying on bounds
+// checks: a corrupt stream makes it report failure, never panic.
 
 const (
 	inflateFastBits = 9
@@ -25,6 +25,14 @@ type huffman struct {
 	fast   [1 << inflateFastBits]uint16
 }
 
+// inflateScratch holds the decoding tables of an inflation, which are
+// too large for the small stacks tracebacks may run on.
+type inflateScratch struct {
+	lit  huffman
+	dist huffman
+	lens [288 + 32]uint8
+}
+
 type inflater struct {
 	in    []byte
 	pos   int
@@ -32,9 +40,7 @@ type inflater struct {
 	nbits uint
 	out   []byte
 	n     int
-	lit   huffman
-	dist  huffman
-	lens  [288 + 32]uint8
+	*inflateScratch
 }
 
 var (
@@ -47,10 +53,8 @@ var (
 
 // inflate decodes the raw DEFLATE stream in into out, which must be
 // exactly as long as the decoded data, and reports whether it succeeded.
-func inflate(in, out []byte) bool {
-	var f inflater
-	f.in = in
-	f.out = out
+func inflate(in, out []byte, scratch *inflateScratch) bool {
+	f := inflater{in: in, out: out, inflateScratch: scratch}
 	return f.run()
 }
 
