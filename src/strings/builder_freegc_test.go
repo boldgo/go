@@ -79,3 +79,23 @@ func TestBuilderKeepsSharedBuffers(t *testing.T) {
 		t.Errorf("Builder contents changed")
 	}
 }
+
+// TestBuilderStringOfCopy checks that a string from a copy of a Builder,
+// which a write would reject but String accepts, survives the Builder it
+// was copied from growing.
+func TestBuilderStringOfCopy(t *testing.T) {
+	const word = "0123456789"
+	var b Builder
+	for range 100 {
+		b.WriteString(word)
+	}
+	c := b
+	s := c.String()
+	for range 1000 {
+		b.WriteString(word)
+	}
+	churn()
+	if s != Repeat(word, 100) {
+		t.Fatalf("string returned by a copy of a Builder changed")
+	}
+}
