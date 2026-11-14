@@ -29,6 +29,9 @@ type deadcodePass struct {
 	genericIfaceMethod map[string]bool    // names of methods called from reached generic interface call sites
 	markableMethods    []methodref        // methods of reached types
 	reflectSeen        bool               // whether we have seen a reflect method call
+	reflectCallers     []loader.Sym       // reached reflect method callers (GOLINK_REFLECTROOTS)
+	methodTypes        []loader.Sym       // reached types converted to interfaces that have methods
+	ifaceFuncs         []loader.Sym       // reached func types converted to interfaces
 	dynlink            bool
 
 	methodsigstmp []methodsig // scratch buffer for decoding method signatures
@@ -142,7 +145,11 @@ func (d *deadcodePass) flood() {
 		// Methods may be called via reflection. Give up on static analysis,
 		// and mark all exported methods of all reachable types as reachable.
 		if !d.reflectSeen && d.ldr.IsReflectMethod(symIdx) && os.Getenv("GOLINK_NOREFLECT") == "" {
-			d.reflectSeen = true
+			if d.reflectRootsMode() {
+				d.reflectCallers = append(d.reflectCallers, symIdx)
+			} else {
+				d.reflectSeen = true
+			}
 		}
 
 		isgotype := d.ldr.IsGoType(symIdx)
@@ -156,6 +163,9 @@ func (d *deadcodePass) flood() {
 				d.ldr.SetAttrUsedInIface(symIdx, true)
 			}
 			usedInIface = d.ldr.AttrUsedInIface(symIdx)
+			if p := d.ldr.Data(symIdx); usedInIface && len(p) > 0 && decodetypeKind(d.ctxt.Arch, p) == abi.Func {
+				d.ifaceFuncs = append(d.ifaceFuncs, symIdx)
+			}
 		}
 
 		methods = methods[:0]
@@ -324,6 +334,7 @@ func (d *deadcodePass) flood() {
 				}
 			}
 			d.markableMethods = append(d.markableMethods, methods...)
+			d.methodTypes = append(d.methodTypes, symIdx)
 		}
 	}
 }
@@ -460,9 +471,18 @@ func deadcode(ctxt *Link) {
 		// interface as reachable. We recheck old marked interfaces
 		// as new types (with new methods) may have been discovered
 		// in the last pass.
+		var closure map[loader.Sym]bool
+		if !d.reflectSeen && len(d.reflectCallers) > 0 {
+			if d.reflectSinksOnly() {
+				closure = d.reflectClosure()
+			}
+			if closure == nil {
+				d.reflectSeen = true
+			}
+		}
 		rem := d.markableMethods[:0]
 		for _, m := range d.markableMethods {
-			if (d.reflectSeen && (m.isExported() || d.dynlink)) || d.ifaceMethod[m.m] || d.genericIfaceMethod[m.m.name] {
+			if (d.reflectSeen && (m.isExported() || d.dynlink)) || (closure[m.src] && m.isExported()) || d.ifaceMethod[m.m] || d.genericIfaceMethod[m.m.name] {
 				d.markMethod(m)
 			} else {
 				rem = append(rem, m)
