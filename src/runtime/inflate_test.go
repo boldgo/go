@@ -7,8 +7,10 @@ package runtime_test
 import (
 	"bytes"
 	"compress/flate"
+	"io"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 )
@@ -94,6 +96,53 @@ func TestInflateCorrupt(t *testing.T) {
 				}
 				runtime.Inflate(c, make([]byte, len(data)))
 			}
+		}
+	}
+}
+
+func inflateBenchInput(b *testing.B) (raw, z []byte) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			b.Fatal(err)
+		}
+		raw = append(raw, data...)
+		if len(raw) > 1<<20 {
+			break
+		}
+	}
+	var buf bytes.Buffer
+	w, err := flate.NewWriter(&buf, flate.BestCompression)
+	if err != nil {
+		b.Fatal(err)
+	}
+	w.Write(raw)
+	w.Close()
+	return raw, buf.Bytes()
+}
+
+func BenchmarkInflate(b *testing.B) {
+	raw, z := inflateBenchInput(b)
+	out := make([]byte, len(raw))
+	b.SetBytes(int64(len(raw)))
+	for b.Loop() {
+		if !runtime.Inflate(z, out) {
+			b.Fatal("inflate failed")
+		}
+	}
+}
+
+func BenchmarkInflateCompressFlate(b *testing.B) {
+	raw, z := inflateBenchInput(b)
+	out := make([]byte, len(raw))
+	b.SetBytes(int64(len(raw)))
+	for b.Loop() {
+		if _, err := io.ReadFull(flate.NewReader(bytes.NewReader(z)), out); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

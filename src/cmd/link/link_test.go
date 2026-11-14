@@ -2695,6 +2695,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 )
 
@@ -2716,11 +2717,11 @@ func f(n int) {
 }
 
 func main() {
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	runtime.Caller(0)
-	runtime.ReadMemStats(&after)
-	fmt.Println("lazy", after.OtherSys-before.OtherSys >= 64<<10)
+	if len(os.Args) > 1 {
+		// Ask for no function name, file or line.
+		fmt.Println(os.Args[1])
+		return
+	}
 	f(2)
 }
 `
@@ -2728,7 +2729,8 @@ func main() {
 func TestCompressPclntab(t *testing.T) {
 	// Test that a binary linked with -compresspclntab reports the same
 	// functions, files and lines, to itself and to debug/gosym, as one
-	// linked without it, and is smaller.
+	// linked without it, is smaller, and inflates its tables only when
+	// asked for a name, a file or a line.
 	testenv.MustHaveGoBuild(t)
 
 	t.Parallel()
@@ -2739,10 +2741,11 @@ func TestCompressPclntab(t *testing.T) {
 		t.Fatal(err)
 	}
 	hex := regexp.MustCompile(`0x[0-9a-f]+`)
-	var outs, lines [2]string
+	var exes, outs, lines [2]string
 	var sizes [2]int64
 	for i, flag := range []string{"", "-compresspclntab"} {
 		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
+		exes[i] = exe
 		out, err := goCmd(t, "build", "-ldflags="+flag, "-o", exe, src).CombinedOutput()
 		if err != nil {
 			t.Fatalf("build with %q failed: %v\n%s", flag, err, out)
@@ -2785,14 +2788,7 @@ func TestCompressPclntab(t *testing.T) {
 		}
 		sizes[i] = fi.Size()
 	}
-	// Only the compressed binary inflates its tables, on the first
-	// lookup of a line rather than at startup.
-	if !strings.HasPrefix(outs[0], "lazy false\n") || !strings.HasPrefix(outs[1], "lazy true\n") {
-		t.Errorf("want the tables inflated on first use, and only with -compresspclntab; outputs start\n%.11s\nand\n%.11s", outs[0], outs[1])
-	}
-	outs[0] = strings.TrimPrefix(outs[0], "lazy false\n")
-	outs[1] = strings.TrimPrefix(outs[1], "lazy true\n")
-	for _, want := range []string{"main.f 13\n", "main.f 23\n", "main.main 32\n", "x.go:21 ", "x.go:32 "} {
+	for _, want := range []string{"main.f 14\n", "main.f 24\n", "main.main 33\n", "x.go:22 ", "x.go:33 "} {
 		if !strings.Contains(outs[1], want) {
 			t.Errorf("with -compresspclntab, output lacks %q", want)
 		}
@@ -2811,5 +2807,53 @@ func TestCompressPclntab(t *testing.T) {
 	}
 	if sizes[1] >= sizes[0] {
 		t.Errorf("-compresspclntab binary is %d bytes, not smaller than %d", sizes[1], sizes[0])
+	}
+
+	// Corrupt the deflated tables. The program must still run as long as
+	// it asks for no name, file or line, which shows that it inflates
+	// nothing until then, and must report the damage, not crash, when it
+	// asks.
+	ef, err := elf.Open(exes[1])
+	if err != nil {
+		t.Skipf("not ELF, skipping the corrupted-table checks: %v", err)
+	}
+	sect := ef.Section(".gopclntab")
+	if sect == nil {
+		ef.Close()
+		t.Fatal("no .gopclntab section")
+	}
+	data, err := sect.Data()
+	ef.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	word := func(i int) uint64 {
+		off := 8 + i*int(data[7])
+		if data[7] == 8 {
+			return ef.ByteOrder.Uint64(data[off:])
+		}
+		return uint64(ef.ByteOrder.Uint32(data[off:]))
+	}
+	bin, err := os.ReadFile(exes[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Words 8 and 9 locate the deflated tables; see
+	// runtime/symtabcompressed.go:pcHeaderCompressed.
+	start := sect.Offset + word(8)
+	for i := start; i < start+min(16, word(9)); i++ {
+		bin[i] = 0xff
+	}
+	bad := filepath.Join(tmpdir, "bad.exe")
+	if err := os.WriteFile(bad, bin, 0777); err != nil {
+		t.Fatal(err)
+	}
+	out, err := testenv.Command(t, bad, "quiet").CombinedOutput()
+	if err != nil || string(out) != "quiet\n" {
+		t.Errorf("with damaged tables, a program that asks for no line printed %q, err %v; want %q", out, err, "quiet\n")
+	}
+	out, _ = testenv.Command(t, bad).CombinedOutput()
+	if !strings.Contains(string(out), "cannot inflate") || strings.Contains(string(out), "fatal error") {
+		t.Errorf("with damaged tables, a program that asks for lines printed:\n%s\nwant a report that it cannot inflate them, and no fatal error", out)
 	}
 }
