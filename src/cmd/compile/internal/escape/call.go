@@ -127,7 +127,11 @@ func (e *escape) call(ks []hole, call ir.Node) {
 		} else {
 			if recvArg != nil {
 				e.rewriteArgument(recvArg, call, fns)
-				argument(e.mergedTagHole(ks, fns, -1, len(fntype.Params())), recvArg)
+				k := e.mergedTagHole(ks, fns, -1, len(fntype.Params()))
+				if len(fns) == 0 && escCountNoLeakRecv(call, fntype) {
+					k = e.discardHole()
+				}
+				argument(k, recvArg)
 			}
 			for i := range fntype.Params() {
 				e.rewriteArgument(args[i], call, fns)
@@ -491,7 +495,7 @@ func hasNonStringPointers(t *types.Type) bool {
 func escCountNoLeak(call *ir.CallExpr, fntype *types.Type, i int) bool {
 	op := call.Op()
 	switch os.Getenv("ESCCOUNT") {
-	case "iface":
+	case "iface", "ifacerecv":
 		return op == ir.OCALLINTER
 	case "func":
 		return op == ir.OCALLFUNC
@@ -504,6 +508,22 @@ func escCountNoLeak(call *ir.CallExpr, fntype *types.Type, i int) bool {
 		escCountTableOnce.Do(escCountLoadTable)
 		name := call.Fun.(*ir.SelectorExpr).Sel.Name
 		return escCountTable[fmt.Sprintf("%s%s %d", name, escCountSig(fntype), i)]
+	}
+	return false
+}
+
+// escCountNoLeakRecv is escCountNoLeak for an interface call's receiver.
+func escCountNoLeakRecv(call *ir.CallExpr, fntype *types.Type) bool {
+	if call.Op() != ir.OCALLINTER {
+		return false
+	}
+	switch os.Getenv("ESCCOUNT") {
+	case "ifacerecv":
+		return true
+	case "union":
+		escCountTableOnce.Do(escCountLoadTable)
+		name := call.Fun.(*ir.SelectorExpr).Sel.Name
+		return escCountTable[name+escCountSig(fntype)+" r"]
 	}
 	return false
 }

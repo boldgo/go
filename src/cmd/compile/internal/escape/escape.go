@@ -853,6 +853,16 @@ func escCountDumpMethod(fn *ir.Func) {
 	if i := strings.LastIndex(name, "."); i >= 0 {
 		name = name[i+1:]
 	}
+	if r := t.Recv(); r.Type.HasPointers() {
+		esc := parseLeaks(r.Note)
+		h := esc.Heap()
+		for j := 0; j < numEscResults; j++ {
+			if esc.Result(j) >= 0 && h < 0 {
+				h = 0
+			}
+		}
+		fmt.Fprintf(os.Stderr, "ESCMETHOD %s%s r %d %v\n", name, sig, h, r.Type)
+	}
 	for i, p := range t.Params() {
 		if !p.Type.HasPointers() {
 			continue
