@@ -20,8 +20,9 @@ import (
 // instead of the exported methods of every type converted to an interface.
 //
 // The roots come from the environment for now, as a comma-separated list of
-// type symbol names (type:main.T). The outputs of every func type converted to
-// an interface are roots too, which covers template FuncMaps.
+// type symbol names (type:main.T); FuncMap funcs are listed by their func
+// type. GOLINK_REFLECTROOTS_FUNCS=1 makes every func type converted to an
+// interface a root instead.
 
 var reflectSinks = map[string]bool{
 	// MethodByName on the value a template field chain is evaluated on.
@@ -77,11 +78,30 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 		}
 		add(s, 0)
 	}
-	for _, f := range d.ifaceFuncs {
-		relocs := ldr.Relocs(f)
+	if os.Getenv("GOLINK_REFLECTROOTS_FUNCS") != "" {
+		for _, f := range d.ifaceFuncs {
+			add(f, 0)
+		}
+	}
+	errorType := ldr.Lookup("type:error", 0)
+	// funcResult adds what a template can get from calling a func of type f:
+	// its result if it has one, or two with the second an error; the values
+	// a range over f yields if f is an iterator.
+	funcResult := func(f loader.Sym) {
 		p := ldr.Data(f)
-		for i := 0; i < decodetypeFuncOutCount(arch, p); i++ {
-			add(decodetypeFuncOutType(ldr, arch, f, &relocs, i), f)
+		relocs := ldr.Relocs(f)
+		in, out := decodetypeFuncInCount(arch, p), decodetypeFuncOutCount(arch, p)
+		if out == 1 || out == 2 && decodetypeFuncOutType(ldr, arch, f, &relocs, 1) == errorType {
+			add(decodetypeFuncOutType(ldr, arch, f, &relocs, 0), f)
+		}
+		if in == 1 && out == 0 {
+			y := decodetypeFuncInType(ldr, arch, f, &relocs, 0)
+			if yp := ldr.Data(y); len(yp) > 0 && decodetypeKind(arch, yp) == abi.Func {
+				yrel := ldr.Relocs(y)
+				for i := 0; i < decodetypeFuncInCount(arch, yp); i++ {
+					add(decodetypeFuncInType(ldr, arch, y, &yrel, i), f)
+				}
+			}
 		}
 	}
 
@@ -114,9 +134,7 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 					}
 				}
 			case abi.Func:
-				for i := 0; i < decodetypeFuncOutCount(arch, p); i++ {
-					add(decodetypeFuncOutType(ldr, arch, s, &relocs, i), s)
-				}
+				funcResult(s)
 			case abi.Interface:
 				if decodetypeIfaceMethodCount(arch, p) == 0 {
 					if reflectRootsV {
@@ -128,8 +146,8 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 			}
 			if decodetypeHasUncommon(arch, p) {
 				for _, m := range d.decodetypeMethods(ldr, arch, s, &relocs) {
-					if isExportedName(m.name) {
-						add(m.typ, s)
+					if isExportedName(m.name) && m.typ != 0 && ldr.AttrReachable(m.typ) {
+						funcResult(m.typ)
 					}
 				}
 			}
