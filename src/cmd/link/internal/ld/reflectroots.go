@@ -232,6 +232,11 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 		}
 		sort.Strings(names)
 		fmt.Fprintf(os.Stderr, "reflectroots: closure %d types, %d interfaces\n", len(seen), len(ifaces))
+		for _, n := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_WHY"), "|") {
+			if s := ldr.Lookup(n, 0); s != 0 && seen[s] {
+				fmt.Fprintf(os.Stderr, "reflectroots: why %s\n", d.reflectWhy(why, s))
+			}
+		}
 		if os.Getenv("GOLINK_REFLECTROOTS_V") == "2" {
 			for _, n := range names {
 				fmt.Fprintf(os.Stderr, "reflectroots:   %s\n", n)
@@ -243,7 +248,7 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 
 func (d *deadcodePass) reflectWhy(why map[loader.Sym]loader.Sym, s loader.Sym) string {
 	var b []string
-	for i := 0; s != 0 && i < 30; i++ {
+	for i := 0; s != 0 && i < 60; i++ {
 		b = append(b, d.ldr.SymName(s))
 		s = why[s]
 	}
