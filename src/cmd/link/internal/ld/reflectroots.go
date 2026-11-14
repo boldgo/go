@@ -78,6 +78,15 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 		}
 		add(s, 0)
 	}
+	// Shallow roots: only their own methods are called (net/rpc receivers).
+	for _, name := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_SHALLOW"), ",") {
+		if s := ldr.Lookup(name, 0); s != 0 && ldr.AttrReachable(s) {
+			seen[s] = true
+			if ps := ldr.Lookup("type:*"+strings.TrimPrefix(name, "type:"), 0); ps != 0 && ldr.AttrReachable(ps) {
+				seen[ps] = true
+			}
+		}
+	}
 	if os.Getenv("GOLINK_REFLECTROOTS_FUNCS") != "" {
 		for _, f := range d.ifaceFuncs {
 			add(f, 0)
@@ -87,25 +96,26 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 	// funcResult adds what a template can get from calling a func of type f:
 	// its result if it has one, or two with the second an error; the values
 	// a range over f yields if f is an iterator.
-	funcResult := func(f loader.Sym) {
+	funcResult := func(f, from loader.Sym) {
 		p := ldr.Data(f)
 		relocs := ldr.Relocs(f)
 		in, out := decodetypeFuncInCount(arch, p), decodetypeFuncOutCount(arch, p)
 		if out == 1 || out == 2 && decodetypeFuncOutType(ldr, arch, f, &relocs, 1) == errorType {
-			add(decodetypeFuncOutType(ldr, arch, f, &relocs, 0), f)
+			add(decodetypeFuncOutType(ldr, arch, f, &relocs, 0), from)
 		}
 		if in == 1 && out == 0 {
 			y := decodetypeFuncInType(ldr, arch, f, &relocs, 0)
 			if yp := ldr.Data(y); len(yp) > 0 && decodetypeKind(arch, yp) == abi.Func {
 				yrel := ldr.Relocs(y)
 				for i := 0; i < decodetypeFuncInCount(arch, yp); i++ {
-					add(decodetypeFuncInType(ldr, arch, y, &yrel, i), f)
+					add(decodetypeFuncInType(ldr, arch, y, &yrel, i), from)
 				}
 			}
 		}
 	}
 
 	var ifaces []loader.Sym
+	empty := false
 	ifaceDone := make(map[loader.Sym]bool)
 	for {
 		for len(work) > 0 {
@@ -134,20 +144,22 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 					}
 				}
 			case abi.Func:
-				funcResult(s)
+				funcResult(s, s)
 			case abi.Interface:
 				if decodetypeIfaceMethodCount(arch, p) == 0 {
-					if reflectRootsV {
-						fmt.Fprintf(os.Stderr, "reflectroots: empty interface reached: %s\n", d.reflectWhy(why, s))
+					empty = true
+					if !reflectRootsV {
+						return nil
 					}
-					return nil
+					fmt.Fprintf(os.Stderr, "reflectroots: empty interface reached: %s\n", d.reflectWhy(why, s))
+					continue
 				}
 				ifaces = append(ifaces, s)
 			}
 			if decodetypeHasUncommon(arch, p) {
 				for _, m := range d.decodetypeMethods(ldr, arch, s, &relocs) {
 					if isExportedName(m.name) && m.typ != 0 && ldr.AttrReachable(m.typ) {
-						funcResult(m.typ)
+						funcResult(m.typ, s)
 					}
 				}
 			}
@@ -190,6 +202,9 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 		if !grew && len(work) == 0 {
 			break
 		}
+	}
+	if empty {
+		return nil
 	}
 	if reflectRootsV {
 		var names []string
