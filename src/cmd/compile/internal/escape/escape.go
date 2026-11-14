@@ -9,7 +9,9 @@ import (
 	"go/constant"
 	"go/token"
 	"internal/buildcfg"
+	"os"
 	"slices"
+	"strings"
 
 	"cmd/compile/internal/base"
 	"cmd/compile/internal/ir"
@@ -447,6 +449,7 @@ func (b *batch) finish(fns []*ir.Func) {
 		for i, param := range fn.Type().RecvParams() {
 			param.Note = b.paramTag(fn, 1+i, param)
 		}
+		escCountDumpMethod(fn)
 	}
 
 	for _, loc := range b.allLocs {
@@ -835,4 +838,36 @@ func (b *batch) reassignOracle(fn *ir.Func) *ir.ReassignOracle {
 		b.reassignOracles[f] = ro
 	}
 	return ro
+}
+
+// escCountDumpMethod is for measurement only (never merged): with
+// ESCCOUNT_METHODS=1 it prints each method's pointer parameters and
+// whether they leak to the heap (-1 no, 0 yes, >0 their contents).
+func escCountDumpMethod(fn *ir.Func) {
+	t := fn.Type()
+	if os.Getenv("ESCCOUNT_METHODS") != "1" || t.Recv() == nil || fn.Wrapper() {
+		return
+	}
+	var sig strings.Builder
+	sig.WriteString("(")
+	for i, p := range t.Params() {
+		if i > 0 {
+			sig.WriteString(",")
+		}
+		fmt.Fprintf(&sig, "%v", p.Type)
+	}
+	sig.WriteString(")(")
+	for i, r := range t.Results() {
+		if i > 0 {
+			sig.WriteString(",")
+		}
+		fmt.Fprintf(&sig, "%v", r.Type)
+	}
+	sig.WriteString(")")
+	for i, p := range t.Params() {
+		if !p.Type.HasPointers() {
+			continue
+		}
+		fmt.Fprintf(os.Stderr, "ESCMETHOD %s%s %d %d %v\n", fn.Sym().Name, sig.String(), i, parseLeaks(p.Note).Heap(), t.Recv().Type)
+	}
 }
