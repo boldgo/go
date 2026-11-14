@@ -10,8 +10,10 @@ import (
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/src"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 )
 
 // call evaluates a call expressions, including builtin calls. ks
@@ -130,7 +132,7 @@ func (e *escape) call(ks []hole, call ir.Node) {
 			for i := range fntype.Params() {
 				e.rewriteArgument(args[i], call, fns)
 				k := e.mergedTagHole(ks, fns, i, len(fntype.Params()))
-				if len(fns) == 0 && escCountNoLeak(call.Op()) {
+				if len(fns) == 0 && escCountNoLeak(call, fntype, i) {
 					k = e.discardHole()
 				}
 				argument(k, args[i])
@@ -482,7 +484,12 @@ func hasNonStringPointers(t *types.Type) bool {
 // escCountNoLeak is for measurement only (never merged): with ESCCOUNT set,
 // arguments of dynamic calls do not escape, which is unsound. It bounds
 // how many heap allocations interface and func-value calls cause.
-func escCountNoLeak(op ir.Op) bool {
+//
+// ESCCOUNT=union is sound for a closed world described by the table in
+// ESCCOUNT_TABLE (from escCountDumpMethod): an interface call's argument
+// does not escape when no method of that name and signature leaks it.
+func escCountNoLeak(call *ir.CallExpr, fntype *types.Type, i int) bool {
+	op := call.Op()
 	switch os.Getenv("ESCCOUNT") {
 	case "iface":
 		return op == ir.OCALLINTER
@@ -490,6 +497,53 @@ func escCountNoLeak(op ir.Op) bool {
 		return op == ir.OCALLFUNC
 	case "both":
 		return true
+	case "union":
+		if op != ir.OCALLINTER {
+			return false
+		}
+		escCountTableOnce.Do(escCountLoadTable)
+		name := call.Fun.(*ir.SelectorExpr).Sel.Name
+		return escCountTable[fmt.Sprintf("%s%s %d", name, escCountSig(fntype), i)]
 	}
 	return false
+}
+
+var (
+	escCountTableOnce sync.Once
+	escCountTable     map[string]bool // key -> no implementation leaks
+)
+
+func escCountLoadTable() {
+	escCountTable = map[string]bool{}
+	data, err := os.ReadFile(os.Getenv("ESCCOUNT_TABLE"))
+	if err != nil {
+		base.Fatalf("ESCCOUNT_TABLE: %v", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		// "<name><sig> <arg> <leaking impls> <impls>"
+		f := strings.Fields(line)
+		if len(f) == 4 {
+			escCountTable[f[0]+" "+f[1]] = f[2] == "0"
+		}
+	}
+}
+
+func escCountSig(t *types.Type) string {
+	var sig strings.Builder
+	sig.WriteString("(")
+	for i, p := range t.Params() {
+		if i > 0 {
+			sig.WriteString(",")
+		}
+		fmt.Fprintf(&sig, "%v", p.Type)
+	}
+	sig.WriteString(")(")
+	for i, r := range t.Results() {
+		if i > 0 {
+			sig.WriteString(",")
+		}
+		fmt.Fprintf(&sig, "%v", r.Type)
+	}
+	sig.WriteString(")")
+	return strings.ReplaceAll(sig.String(), " ", "_")
 }

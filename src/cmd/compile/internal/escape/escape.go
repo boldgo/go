@@ -848,26 +848,22 @@ func escCountDumpMethod(fn *ir.Func) {
 	if os.Getenv("ESCCOUNT_METHODS") != "1" || t.Recv() == nil || fn.Wrapper() {
 		return
 	}
-	var sig strings.Builder
-	sig.WriteString("(")
-	for i, p := range t.Params() {
-		if i > 0 {
-			sig.WriteString(",")
-		}
-		fmt.Fprintf(&sig, "%v", p.Type)
+	sig := escCountSig(t)
+	name := fn.Sym().Name
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		name = name[i+1:]
 	}
-	sig.WriteString(")(")
-	for i, r := range t.Results() {
-		if i > 0 {
-			sig.WriteString(",")
-		}
-		fmt.Fprintf(&sig, "%v", r.Type)
-	}
-	sig.WriteString(")")
 	for i, p := range t.Params() {
 		if !p.Type.HasPointers() {
 			continue
 		}
-		fmt.Fprintf(os.Stderr, "ESCMETHOD %s%s %d %d %v\n", fn.Sym().Name, sig.String(), i, parseLeaks(p.Note).Heap(), t.Recv().Type)
+		esc := parseLeaks(p.Note)
+		h := esc.Heap()
+		for j := 0; j < numEscResults; j++ {
+			if esc.Result(j) >= 0 && h < 0 {
+				h = 0
+			}
+		}
+		fmt.Fprintf(os.Stderr, "ESCMETHOD %s%s %d %d %v\n", name, sig, i, h, t.Recv().Type)
 	}
 }
