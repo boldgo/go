@@ -38,7 +38,7 @@ var (
 
 var skipIfaces = func() map[string]bool {
 	m := make(map[string]bool)
-	for _, n := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_NOIMPL"), ";") {
+	for _, n := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_NOIMPL"), "|") {
 		m[n] = true
 	}
 	return m
@@ -76,7 +76,7 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 		why[s] = from
 		work = append(work, s)
 	}
-	for _, name := range strings.Split(reflectRootsEnv, ";") {
+	for _, name := range strings.Split(reflectRootsEnv, "|") {
 		if name == "" || name == "-" {
 			continue
 		}
@@ -87,7 +87,7 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 		add(s, 0)
 	}
 	// Shallow roots: only their own methods are called (net/rpc receivers).
-	for _, name := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_SHALLOW"), ";") {
+	for _, name := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_SHALLOW"), "|") {
 		if s := ldr.Lookup(name, 0); s != 0 && ldr.AttrReachable(s) {
 			seen[s] = true
 			if ps := ldr.Lookup("type:*"+strings.TrimPrefix(name, "type:"), 0); ps != 0 && ldr.AttrReachable(ps) {
