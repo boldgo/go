@@ -10,6 +10,7 @@ import (
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/src"
+	"os"
 	"strings"
 )
 
@@ -128,7 +129,11 @@ func (e *escape) call(ks []hole, call ir.Node) {
 			}
 			for i := range fntype.Params() {
 				e.rewriteArgument(args[i], call, fns)
-				argument(e.mergedTagHole(ks, fns, i, len(fntype.Params())), args[i])
+				k := e.mergedTagHole(ks, fns, i, len(fntype.Params()))
+				if len(fns) == 0 && escCountNoLeak(call.Op()) {
+					k = e.discardHole()
+				}
+				argument(k, args[i])
 			}
 		}
 
@@ -472,4 +477,19 @@ func hasNonStringPointers(t *types.Type) bool {
 		return hasNonStringPointers(t.Elem())
 	}
 	return true
+}
+
+// escCountNoLeak is for measurement only (never merged): with ESCCOUNT set,
+// arguments of dynamic calls do not escape, which is unsound. It bounds
+// how many heap allocations interface and func-value calls cause.
+func escCountNoLeak(op ir.Op) bool {
+	switch os.Getenv("ESCCOUNT") {
+	case "iface":
+		return op == ir.OCALLINTER
+	case "func":
+		return op == ir.OCALLFUNC
+	case "both":
+		return true
+	}
+	return false
 }
