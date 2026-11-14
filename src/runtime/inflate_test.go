@@ -7,6 +7,7 @@ package runtime_test
 import (
 	"bytes"
 	"compress/flate"
+	"debug/elf"
 	"io"
 	"math/rand/v2"
 	"os"
@@ -143,6 +144,43 @@ func BenchmarkInflateCompressFlate(b *testing.B) {
 	for b.Loop() {
 		if _, err := io.ReadFull(flate.NewReader(bytes.NewReader(z)), out); err != nil {
 			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkInflatePclntab inflates the test binary's own pclntab, which
+// is closer to the tables -compresspclntab deflates than source text is.
+func BenchmarkInflatePclntab(b *testing.B) {
+	exe, err := os.Executable()
+	if err != nil {
+		b.Fatal(err)
+	}
+	f, err := elf.Open(exe)
+	if err != nil {
+		b.Skip("not ELF:", err)
+	}
+	defer f.Close()
+	s := f.Section(".gopclntab")
+	if s == nil {
+		b.Skip("no .gopclntab")
+	}
+	raw, err := s.Data()
+	if err != nil {
+		b.Fatal(err)
+	}
+	var buf bytes.Buffer
+	w, err := flate.NewWriter(&buf, flate.BestCompression)
+	if err != nil {
+		b.Fatal(err)
+	}
+	w.Write(raw)
+	w.Close()
+	z := buf.Bytes()
+	out := make([]byte, len(raw))
+	b.SetBytes(int64(len(raw)))
+	for b.Loop() {
+		if !runtime.Inflate(z, out) {
+			b.Fatal("inflate failed")
 		}
 	}
 }
