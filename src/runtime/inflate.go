@@ -12,7 +12,7 @@ package runtime
 // checks: a corrupt stream makes it report failure, never panic.
 
 const (
-	inflateFastBits = 9
+	inflateFastBits = 10
 	inflateMaxBits  = 15
 )
 
@@ -61,6 +61,20 @@ func inflate(in, out []byte, scratch *inflateScratch) bool {
 // need reports whether the bit buffer holds n bits, loading more input
 // if it does not.
 func (f *inflater) need(n uint) bool {
+	if f.nbits >= n {
+		return true
+	}
+	if len(f.in)-f.pos >= 8 {
+		// Load whole bytes until the buffer holds at least 56 bits.
+		p := f.in[f.pos : f.pos+8]
+		v := uint64(p[0]) | uint64(p[1])<<8 | uint64(p[2])<<16 | uint64(p[3])<<24 |
+			uint64(p[4])<<32 | uint64(p[5])<<40 | uint64(p[6])<<48 | uint64(p[7])<<56
+		k := (63 - f.nbits) / 8
+		f.bits |= (v & (1<<(8*k) - 1)) << f.nbits
+		f.pos += int(k)
+		f.nbits += 8 * k
+		return f.nbits >= n
+	}
 	for f.nbits < n {
 		if f.pos >= len(f.in) {
 			return false
