@@ -46,8 +46,8 @@ func (b *Builder) copyCheck() {
 
 // String returns the accumulated string.
 func (b *Builder) String() string {
-	b.share()
-	return unsafe.String(unsafe.SliceData(b.buf), len(b.buf))
+	buf := b.stringBuf()
+	return unsafe.String(unsafe.SliceData(buf), len(buf))
 }
 
 // Len returns the number of accumulated bytes; b.Len() == len(b.String()).

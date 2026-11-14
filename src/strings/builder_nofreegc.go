@@ -8,7 +8,7 @@ package strings
 
 type sharedFlag struct{}
 
-func (b *Builder) share() {}
+func (b *Builder) stringBuf() []byte { return b.buf }
 
 func (b *Builder) appendString(s string) { b.buf = append(b.buf, s...) }
 

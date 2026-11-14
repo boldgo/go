@@ -17,10 +17,18 @@ import (
 // write the flag, so it is not tracked in race builds.
 type sharedFlag = bool
 
-func (b *Builder) share() {
+// stringBuf returns the bytes for String, which may then use the buffer.
+// A copy of a Builder, which a write would reject but String accepts,
+// gets bytes of its own: the Builder it was copied from does not know
+// about the string and may free the buffer when it grows.
+func (b *Builder) stringBuf() []byte {
+	if b.addr != b {
+		return append([]byte(nil), b.buf...)
+	}
 	if !b.shared {
 		b.shared = true
 	}
+	return b.buf
 }
 
 // The append methods check for room as append does, so that the compiler
@@ -54,7 +62,7 @@ func (b *Builder) appendByte(c byte) {
 
 // growFree returns b's buffer moved to a larger one with room for n more
 // bytes, as append would grow it, and frees the old buffer unless a
-// string uses it. A Builder must not be copied, so no other Builder does.
+// string from String uses it.
 func (b *Builder) growFree(n int) []byte {
 	buf := bytealg.Grow(b.buf, n, !b.shared)
 	b.shared = false
@@ -69,8 +77,8 @@ func (b *Builder) release(old []byte) {
 	}
 }
 
-// free frees old, a buffer b has just moved off, unless a string uses
-// it. A Builder must not be copied, so no other Builder uses it.
+// free frees old, a buffer b has just moved off, unless a string from
+// String uses it.
 func (b *Builder) free(old []byte) {
 	if !b.shared {
 		bytealg.Free(old)
