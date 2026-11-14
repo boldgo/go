@@ -155,6 +155,12 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 				funcResult(s, s)
 			case abi.Interface:
 				if decodetypeIfaceMethodCount(arch, p) == 0 {
+					// Measurement only, unsound: an empty interface adds no
+					// types, as if a flow analysis showed only types already
+					// in the closure reach it.
+					if os.Getenv("GOLINK_REFLECTROOTS_EMPTYOK") != "" {
+						continue
+					}
 					empty = true
 					if !reflectRootsV {
 						return nil
