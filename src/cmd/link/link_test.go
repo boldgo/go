@@ -2715,7 +2715,14 @@ func f(n int) {
 	f(n - 1)
 }
 
-func main() { f(2) }
+func main() {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	runtime.Caller(0)
+	runtime.ReadMemStats(&after)
+	fmt.Println("lazy", after.OtherSys-before.OtherSys >= 64<<10)
+	f(2)
+}
 `
 
 func TestCompressPclntab(t *testing.T) {
@@ -2778,7 +2785,14 @@ func TestCompressPclntab(t *testing.T) {
 		}
 		sizes[i] = fi.Size()
 	}
-	for _, want := range []string{"main.f 13\n", "main.f 23\n", "main.main 26\n", "x.go:21 ", "x.go:26 "} {
+	// Only the compressed binary inflates its tables, on the first
+	// lookup of a line rather than at startup.
+	if !strings.HasPrefix(outs[0], "lazy false\n") || !strings.HasPrefix(outs[1], "lazy true\n") {
+		t.Errorf("want the tables inflated on first use, and only with -compresspclntab; outputs start\n%.11s\nand\n%.11s", outs[0], outs[1])
+	}
+	outs[0] = strings.TrimPrefix(outs[0], "lazy false\n")
+	outs[1] = strings.TrimPrefix(outs[1], "lazy true\n")
+	for _, want := range []string{"main.f 13\n", "main.f 23\n", "main.main 32\n", "x.go:21 ", "x.go:32 "} {
 		if !strings.Contains(outs[1], want) {
 			t.Errorf("with -compresspclntab, output lacks %q", want)
 		}

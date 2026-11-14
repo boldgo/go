@@ -1003,6 +1003,9 @@ func writeFuncs(ctxt *Link, sb *loader.SymbolBuilder, funcs []loader.Sym, inlSym
 		if fi.Valid() {
 			flag = fi.FuncFlag()
 		}
+		if ctxt.compressPclntab && strings.HasPrefix(ldr.SymName(s), "runtime.") {
+			flag |= abi.FuncFlagRuntime
+		}
 		off = sb.SetUint8(ctxt.Arch, off, uint8(flag))
 
 		off += 1 // pad

@@ -62,6 +62,11 @@ const (
 
 	// FuncFlagAsm indicates that a function was implemented in assembly.
 	FuncFlagAsm
+
+	// FuncFlagRuntime indicates a function whose name starts with
+	// "runtime.". The linker sets it only under -compresspclntab, where
+	// the runtime would otherwise inflate the function names to tell.
+	FuncFlagRuntime
 )
 
 // A FuncID identifies particular functions that need to be treated
