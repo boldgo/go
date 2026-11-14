@@ -65,6 +65,30 @@ func (d *deadcodePass) reflectSinksOnly() bool {
 // can call, or nil if that is every type converted to an interface.
 func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 	ldr, arch := d.ldr, d.ctxt.Arch
+	if f := os.Getenv("GOLINK_REFLECTKEEP"); f != "" {
+		// The closure computed elsewhere (refpta), as type symbol names.
+		data, err := os.ReadFile(f)
+		if err != nil {
+			Exitf("GOLINK_REFLECTKEEP: %v", err)
+		}
+		keep := make(map[loader.Sym]bool)
+		found, missing := 0, 0
+		for _, name := range strings.Split(string(data), "\n") {
+			if name == "" {
+				continue
+			}
+			if s := ldr.Lookup(name, 0); s != 0 {
+				keep[s] = true
+				found++
+			} else {
+				missing++
+			}
+		}
+		if reflectRootsV {
+			fmt.Fprintf(os.Stderr, "reflectroots: keep file: %d types found, %d not in the program\n", found, missing)
+		}
+		return keep
+	}
 	seen := make(map[loader.Sym]bool)
 	var work []loader.Sym
 	why := make(map[loader.Sym]loader.Sym)
