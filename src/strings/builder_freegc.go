@@ -17,6 +17,8 @@ import (
 // write the flag, so it is not tracked in race builds.
 type sharedFlag = bool
 
+const freesBuffers = true
+
 // stringBuf returns the bytes for String, which may then use the buffer.
 // A copy of a Builder, which a write would reject but String accepts,
 // gets bytes of its own: the Builder it was copied from does not know

@@ -46,8 +46,11 @@ func (b *Builder) copyCheck() {
 
 // String returns the accumulated string.
 func (b *Builder) String() string {
-	buf := b.stringBuf()
-	return unsafe.String(unsafe.SliceData(buf), len(buf))
+	if freesBuffers {
+		buf := b.stringBuf()
+		return unsafe.String(unsafe.SliceData(buf), len(buf))
+	}
+	return unsafe.String(unsafe.SliceData(b.buf), len(b.buf))
 }
 
 // Len returns the number of accumulated bytes; b.Len() == len(b.String()).
@@ -91,7 +94,11 @@ func (b *Builder) Grow(n int) {
 // Write always returns len(p), nil.
 func (b *Builder) Write(p []byte) (int, error) {
 	b.copyCheck()
-	b.appendBytes(p)
+	if freesBuffers {
+		b.appendBytes(p)
+	} else {
+		b.buf = append(b.buf, p...)
+	}
 	return len(p), nil
 }
 
@@ -99,7 +106,11 @@ func (b *Builder) Write(p []byte) (int, error) {
 // The returned error is always nil.
 func (b *Builder) WriteByte(c byte) error {
 	b.copyCheck()
-	b.appendByte(c)
+	if freesBuffers {
+		b.appendByte(c)
+	} else {
+		b.buf = append(b.buf, c)
+	}
 	return nil
 }
 
@@ -117,6 +128,10 @@ func (b *Builder) WriteRune(r rune) (int, error) {
 // It returns the length of s and a nil error.
 func (b *Builder) WriteString(s string) (int, error) {
 	b.copyCheck()
-	b.appendString(s)
+	if freesBuffers {
+		b.appendString(s)
+	} else {
+		b.buf = append(b.buf, s...)
+	}
 	return len(s), nil
 }

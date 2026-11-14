@@ -6,15 +6,17 @@
 
 package strings
 
+// freesBuffers reports whether a Builder frees the buffers it moves off.
+// The methods that test it compile, and cost the inliner, exactly as
+// they would without the test: an if on a constant costs nothing.
+const freesBuffers = false
+
 type sharedFlag struct{}
 
-func (b *Builder) stringBuf() []byte { return b.buf }
-
-func (b *Builder) appendString(s string) { b.buf = append(b.buf, s...) }
-
-func (b *Builder) appendBytes(p []byte) { b.buf = append(b.buf, p...) }
-
-func (b *Builder) appendByte(c byte) { b.buf = append(b.buf, c) }
+func (b *Builder) stringBuf() []byte     { panic("unreachable") }
+func (b *Builder) appendString(s string) { panic("unreachable") }
+func (b *Builder) appendBytes(p []byte)  { panic("unreachable") }
+func (b *Builder) appendByte(c byte)     { panic("unreachable") }
 
 func (b *Builder) release(old []byte) {}
 
