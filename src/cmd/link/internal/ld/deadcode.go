@@ -473,7 +473,7 @@ func deadcode(ctxt *Link) {
 		// in the last pass.
 		var closure map[loader.Sym]bool
 		if !d.reflectSeen && len(d.reflectCallers) > 0 {
-			if d.reflectSinksOnly() {
+			if os.Getenv("GOLINK_REFLECTKEEP") != "" || d.reflectSinksOnly() {
 				closure = d.reflectClosure()
 			}
 			if closure == nil {

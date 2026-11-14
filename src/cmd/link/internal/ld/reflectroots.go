@@ -82,6 +82,9 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 				found++
 			} else {
 				missing++
+				if os.Getenv("GOLINK_REFLECTROOTS_V") == "2" {
+					fmt.Fprintf(os.Stderr, "reflectroots: keep: not in the program: %s\n", name)
+				}
 			}
 		}
 		if reflectRootsV {
