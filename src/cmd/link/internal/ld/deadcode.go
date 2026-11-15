@@ -34,6 +34,12 @@ type deadcodePass struct {
 	methodsigstmp []methodsig // scratch buffer for decoding method signatures
 	pkginits      []loader.Sym
 	mapinitnoop   loader.Sym
+
+	// For GOLINK_INITATTR: the package whose init code is followed, and
+	// the index of that package charged with each symbol it reaches.
+	openInit string
+	openIdx  int32
+	attr     []int32
 }
 
 func (d *deadcodePass) init() {
@@ -158,8 +164,10 @@ func (d *deadcodePass) flood() {
 
 		methods = methods[:0]
 		nrel := relocs.Count()
-		if initCeil && isInitCode(d.ldr.SymName(symIdx)) {
-			nrel = 0
+		if initCeil {
+			if name := d.ldr.SymName(symIdx); isInitCode(name) && (d.openInit == "" || initPkg(name) != d.openInit) {
+				nrel = 0
+			}
 		}
 		for i := 0; i < nrel; i++ {
 			r := relocs.At(i)
@@ -365,6 +373,9 @@ func (d *deadcodePass) mark(symIdx, parent loader.Sym) {
 	if symIdx != 0 && !d.ldr.AttrReachable(symIdx) {
 		d.wq.push(symIdx)
 		d.ldr.SetAttrReachable(symIdx, true)
+		if d.attr != nil {
+			d.attr[symIdx] = d.openIdx
+		}
 		if buildcfg.Experiment.FieldTrack && d.ldr.Reachparent[symIdx] == 0 {
 			d.ldr.Reachparent[symIdx] = parent
 		}
@@ -456,7 +467,82 @@ func deadcode(ctxt *Link) {
 		// about yet when dynamically linking.
 		d.reflectSeen = true
 	}
+	d.methodsFixpoint()
+	if *flagPruneWeakMap {
+		d.mapinitcleanup()
+	}
+	if initCeil && os.Getenv("GOLINK_INITATTR") != "" {
+		d.initAttr(os.Getenv("GOLINK_INITATTR"))
+	}
+	if p := os.Getenv("GOLINK_DUMPREACH"); p != "" {
+		f, err := os.Create(p)
+		if err != nil {
+			panic(err)
+		}
+		for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
+			if ldr.AttrReachable(s) {
+				fmt.Fprintf(f, "%s %d %s\n", ldr.SymType(s), ldr.SymSize(s), ldr.SymName(s))
+			}
+		}
+		f.Close()
+		if initCeil {
+			os.Exit(0)
+		}
+	}
+}
 
+// initAttr charges what only initialization keeps to packages: after the
+// flood with init code marking nothing, each package's init code in turn
+// marks what it reaches, and the package is charged with the symbols it
+// reaches first. It writes "package kind size symbol" lines to p and
+// exits. Measurement only.
+func (d *deadcodePass) initAttr(p string) {
+	ldr := d.ldr
+	d.attr = make([]int32, ldr.NSym())
+	var pkgs []string
+	syms := make(map[string][]loader.Sym)
+	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
+		if name := ldr.SymName(s); ldr.AttrReachable(s) && isInitCode(name) {
+			pkg := initPkg(name)
+			if syms[pkg] == nil {
+				pkgs = append(pkgs, pkg)
+			}
+			syms[pkg] = append(syms[pkg], s)
+		}
+	}
+	for i, pkg := range pkgs {
+		d.openInit, d.openIdx = pkg, int32(i+1)
+		for _, s := range syms[pkg] {
+			d.wq.push(s)
+		}
+		d.flood()
+		d.methodsFixpoint()
+	}
+	f, err := os.Create(p)
+	if err != nil {
+		panic(err)
+	}
+	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
+		if i := d.attr[s]; i > 0 {
+			fmt.Fprintf(f, "%s %s %d %s\n", pkgs[i-1], ldr.SymType(s), ldr.SymSize(s), ldr.SymName(s))
+		}
+	}
+	f.Close()
+	os.Exit(0)
+}
+
+// initPkg returns the package part of an init code symbol name.
+func initPkg(name string) string {
+	s := strings.LastIndexByte(name, '/') + 1
+	if i := strings.Index(name[s:], ".init"); i >= 0 {
+		return name[:s+i]
+	}
+	return name
+}
+
+// methodsFixpoint marks the methods that reached interfaces and reflect
+// may call, and floods from them, until nothing new is reached.
+func (d *deadcodePass) methodsFixpoint() {
 	for {
 		// Mark all methods that could satisfy a discovered
 		// interface as reachable. We recheck old marked interfaces
@@ -477,24 +563,6 @@ func deadcode(ctxt *Link) {
 			break
 		}
 		d.flood()
-	}
-	if *flagPruneWeakMap {
-		d.mapinitcleanup()
-	}
-	if p := os.Getenv("GOLINK_DUMPREACH"); p != "" {
-		f, err := os.Create(p)
-		if err != nil {
-			panic(err)
-		}
-		for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
-			if ldr.AttrReachable(s) {
-				fmt.Fprintf(f, "%s %d %s\n", ldr.SymType(s), ldr.SymSize(s), ldr.SymName(s))
-			}
-		}
-		f.Close()
-		if initCeil {
-			os.Exit(0)
-		}
 	}
 }
 
