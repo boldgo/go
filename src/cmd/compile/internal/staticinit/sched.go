@@ -1052,7 +1052,22 @@ func tryWrapGlobalInit(n ir.Node) *ir.Func {
 		return nil
 	}
 	nm := as.X.(*ir.Name)
-	if !nm.Type().IsMap() {
+	all := base.Debug.WrapGlobalInit != 0
+	if !nm.Type().IsMap() && !all {
+		return nil
+	}
+	// The statement moves to another function, so it may not use the init
+	// function's temporaries.
+	if all && ir.Any(as.Y, func(x ir.Node) bool {
+		switch x.Op() {
+		case ir.ONAME:
+			c := x.(*ir.Name).Class
+			return c != ir.PEXTERN && c != ir.PFUNC
+		case ir.OCLOSURE:
+			return true
+		}
+		return false
+	}) {
 		return nil
 	}
 
@@ -1068,7 +1083,7 @@ func tryWrapGlobalInit(n ir.Node) *ir.Func {
 	}
 
 	// Reject smaller candidates if not in stress mode.
-	if rsiz < wrapGlobalMapInitSizeThreshold && base.Debug.WrapGlobalMapCtl != 2 {
+	if rsiz < wrapGlobalMapInitSizeThreshold && base.Debug.WrapGlobalMapCtl != 2 && !all {
 		if base.Debug.WrapGlobalMapDbg > 1 {
 			fmt.Fprintf(os.Stderr, "=-= skipping %v size too small at %d\n",
 				nm, rsiz)
@@ -1077,7 +1092,7 @@ func tryWrapGlobalInit(n ir.Node) *ir.Func {
 	}
 
 	// Reject right hand sides with side effects.
-	if ir.AnySideEffects(as.Y) {
+	if base.Debug.WrapGlobalInit != 2 && ir.AnySideEffects(as.Y) {
 		if base.Debug.WrapGlobalMapDbg > 0 {
 			fmt.Fprintf(os.Stderr, "=-= rejected %v due to side effects\n", nm)
 		}
@@ -1118,8 +1133,52 @@ func tryWrapGlobalInit(n ir.Node) *ir.Func {
 	}
 
 	recordFuncForVar(nm, fn)
+	if all {
+		if outlined == nil {
+			outlined = make(map[*ir.Func]bool)
+		}
+		outlined[fn] = true
+	}
 
 	return fn
+}
+
+// outlined holds the initializers outlined under -d=wrapglobalinit.
+var outlined map[*ir.Func]bool
+
+// OutlinedCall returns the outlined initializer that statement n of a
+// package init function calls, or nil.
+func OutlinedCall(n ir.Node) *ir.Func {
+	if outlined == nil || n.Op() != ir.OCALLFUNC {
+		return nil
+	}
+	f := n.(*ir.CallExpr).Fun
+	if f.Op() != ir.ONAME || f.(*ir.Name).Func == nil || !outlined[f.(*ir.Name).Func] {
+		return nil
+	}
+	return f.(*ir.Name).Func
+}
+
+// ScheduleOutlined statically initializes what it can of outlined
+// initializer fn with s, at fn's place in initialization order, and reports
+// whether no code is left, in which case fn need not be called.
+func (s *Schedule) ScheduleOutlined(fn *ir.Func) bool {
+	out := s.Out
+	s.Out = nil
+	for _, n := range fn.Body {
+		s.StaticInit(fn, n)
+	}
+	fn.Body, s.Out = s.Out, out
+	ir.WithPos(fn, func() {
+		typecheck.Stmts(fn, fn.Body)
+	})
+	if len(fn.Body) > 0 {
+		return false
+	}
+	fn.Body = []ir.Node{ir.NewBlockStmt(src.NoXPos, nil)}
+	delete(varToMapInit, MapInitToVar[fn])
+	delete(MapInitToVar, fn)
+	return true
 }
 
 // mapinitgen is a counter used to uniquify compiler-generated

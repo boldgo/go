@@ -92,6 +92,13 @@ func MakeTask() {
 				Temps: make(map[ir.Node]*ir.Name),
 			}
 			for _, n := range fn.Body {
+				if f := staticinit.OutlinedCall(n); f != nil {
+					// Outlined initializers left with no code need no call.
+					if !s.ScheduleOutlined(f) {
+						s.Out = append(s.Out, n)
+					}
+					continue
+				}
 				s.StaticInit(fn, n)
 			}
 			fn.Body = s.Out

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"internal/buildcfg"
+	"os"
 	"strings"
 	"unicode"
 )
@@ -156,7 +157,11 @@ func (d *deadcodePass) flood() {
 		}
 
 		methods = methods[:0]
-		for i := 0; i < relocs.Count(); i++ {
+		nrel := relocs.Count()
+		if initCeil && isInitCode(d.ldr.SymName(symIdx)) {
+			nrel = 0
+		}
+		for i := 0; i < nrel; i++ {
 			r := relocs.At(i)
 			if r.Weak() {
 				convertWeakToStrong := false
@@ -476,6 +481,35 @@ func deadcode(ctxt *Link) {
 	if *flagPruneWeakMap {
 		d.mapinitcleanup()
 	}
+	if p := os.Getenv("GOLINK_DUMPREACH"); p != "" {
+		f, err := os.Create(p)
+		if err != nil {
+			panic(err)
+		}
+		for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
+			if ldr.AttrReachable(s) {
+				fmt.Fprintf(f, "%s %d %s\n", ldr.SymType(s), ldr.SymSize(s), ldr.SymName(s))
+			}
+		}
+		f.Close()
+		if initCeil {
+			os.Exit(0)
+		}
+	}
+}
+
+// initCeil measures how much only package initialization keeps: init code
+// marks nothing. The output is not linked. Measurement only.
+var initCeil = os.Getenv("GOLINK_INITCEIL") != ""
+
+// isInitCode reports whether name is a package init function, a closure in
+// one, or an outlined initializer.
+func isInitCode(name string) bool {
+	last := name[strings.LastIndexByte(name, '/')+1:]
+	if strings.ContainsAny(last, "([") {
+		return false
+	}
+	return strings.HasSuffix(last, ".init") || strings.Contains(last, ".init.")
 }
 
 // methodsig is a typed method signature (name + type).
