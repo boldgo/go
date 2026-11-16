@@ -34,7 +34,13 @@ type initImage struct {
 		Inits []string
 	}
 	Syms []imageSym
+	// Version, if set, is the runtime.Version the image's initializers
+	// read, which must be the program's.
+	Version string
 }
+
+// runtimeVersion is the program's runtime.Version.
+var runtimeVersion string
 
 type imageSym struct {
 	Name   string
@@ -93,6 +99,9 @@ func (ctxt *Link) initImage() {
 	var img initImage
 	if err := json.Unmarshal(data, &img); err != nil {
 		Exitf("init image %s: %v", file, err)
+	}
+	if img.Version != "" && img.Version != runtimeVersion {
+		Exitf("init image: made for runtime.Version %q, linking %q", img.Version, runtimeVersion)
 	}
 	ldr := ctxt.loader
 	for _, p := range img.Packages {

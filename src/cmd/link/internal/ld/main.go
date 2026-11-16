@@ -199,6 +199,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 		buildVersion += sep + "X:" + goexperiment
 	}
 	addstrdata1(ctxt, "runtime.buildVersion="+buildVersion)
+	runtimeVersion = buildVersion
 
 	// TODO(matloob): define these above and then check flag values here
 	if ctxt.Arch.Family == sys.AMD64 && buildcfg.GOOS == "plan9" {

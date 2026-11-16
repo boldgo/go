@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -96,5 +97,23 @@ func main() { os.Stdout.WriteString(strconv.Itoa(p.X) + "\n") }
 	}
 	if want := "init.1\n52\n"; string(out) != want {
 		t.Errorf("output %q, want %q", out, want)
+	}
+
+	// An image made for another runtime.Version does not link.
+	data, err = json.Marshal(struct {
+		Packages []pkg
+		Version  string
+	}{img.Packages, "go0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgFile, data, 0666); err != nil {
+		t.Fatal(err)
+	}
+	cmd = testenv.Command(t, testenv.GoToolPath(t), "build", "-ldflags=-X=main.image="+strconv.FormatInt(time.Now().UnixNano(), 10), "-o", exe, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOLINK_INITIMAGE="+imgFile, "GOFLAGS=", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), `made for runtime.Version "go0"`) {
+		t.Errorf("build with a go0 image: %v\n%s", err, out)
 	}
 }
