@@ -29,6 +29,9 @@ type initImage struct {
 	Packages []struct {
 		Path  string
 		XVars []string
+		// Inits are the package's initializers, by their names in it,
+		// that still run at startup.
+		Inits []string
 	}
 	Syms []imageSym
 }
@@ -70,9 +73,9 @@ type imageReloc struct {
 }
 
 var (
-	// imageTasks holds the inittask symbols of the packages the image
-	// initializes.
-	imageTasks = map[loader.Sym]bool{}
+	// imageTasks maps the inittask symbols of the packages the image
+	// initializes to the tasks that run what remains, or 0.
+	imageTasks = map[loader.Sym]loader.Sym{}
 	// imageMasks holds the pointer words of the image's new objects,
 	// which have no Go type.
 	imageMasks = map[loader.Sym][]int64{}
@@ -250,9 +253,28 @@ func (ctxt *Link) initImage() {
 		Exitf("init image: no symbols %s", strings.Join(names, " "))
 	}
 	for _, p := range img.Packages {
-		if t := ldr.Lookup(objabi.PathToPrefix(p.Path)+"..inittask", 0); t != 0 {
-			imageTasks[t] = true
+		prefix := objabi.PathToPrefix(p.Path)
+		t := ldr.Lookup(prefix+"..inittask", 0)
+		if t == 0 {
+			continue
 		}
+		imageTasks[t] = 0
+		if len(p.Inits) == 0 {
+			continue
+		}
+		// An initTask (runtime/proc.go) that runs only those.
+		b := ldr.MakeSymbolBuilder("go:initimage.inittask." + prefix)
+		b.SetType(sym.SNOPTRDATA)
+		b.AddUint32(ctxt.Arch, 0)
+		b.AddUint32(ctxt.Arch, uint32(len(p.Inits)))
+		for _, n := range p.Inits {
+			f := ldr.Lookup(prefix+"."+n, abiInternalVer)
+			if f == 0 {
+				Exitf("init image: no initializer %s of %s", n, p.Path)
+			}
+			b.AddAddr(ctxt.Arch, f)
+		}
+		imageTasks[t] = b.Sym()
 	}
 }
 
