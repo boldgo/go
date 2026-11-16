@@ -20,7 +20,7 @@ import (
 
 // Init images. An evaluator run before the link computes the state some
 // packages' initializers leave and writes it as symbol contents: the
-// globals' data and new objects they point to. GOLINK_INITIMAGE names
+// globals' data and new objects they point to. The -initimage flag names
 // that file. The linker writes the image into the program's data and does
 // not schedule those packages' initializers, whose code is then dead
 // unless something else uses it.
@@ -88,7 +88,7 @@ var (
 )
 
 func (ctxt *Link) initImage() {
-	file := os.Getenv("GOLINK_INITIMAGE")
+	file := *flagInitImage
 	if file == "" {
 		return
 	}

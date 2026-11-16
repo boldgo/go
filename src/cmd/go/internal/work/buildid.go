@@ -600,9 +600,9 @@ func (b *Builder) useCache(a *Action, actionHash cache.ActionID, target string, 
 
 	// Check to see if the action output is cached.
 	if file, _, err := cache.GetFile(c, actionHash); err == nil {
-		if a.Mode == "preprocess PGO profile" {
-			// Preprocessed PGO profiles don't embed a build ID, so
-			// skip the build ID lookup.
+		if a.Mode == "preprocess PGO profile" || a.Mode == "init image" {
+			// Preprocessed PGO profiles and init images don't embed a
+			// build ID, so skip the build ID lookup.
 			// TODO(prattmic): better would be to add a build ID to the format.
 			a.built = file
 			a.Target = "DO NOT USE - using cache"

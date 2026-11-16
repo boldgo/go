@@ -135,6 +135,13 @@ and test commands:
 		arguments to pass on each gccgo compiler/linker invocation.
 	-gcflags '[pattern=]arg list'
 		arguments to pass on each go tool compile invocation.
+	-initimage
+		run package initializers at build time where they can run: link
+		the state they leave into the program as data, so that they do not
+		run at startup. An initializer runs at build time only if it reads
+		nothing outside the program, such as the environment, files or the
+		clock. Supported for executables on 64-bit little-endian systems,
+		without -race, -msan, -asan or -cover.
 	-installsuffix suffix
 		a suffix to use in the name of the package installation directory,
 		in order to keep output separate from default builds.
@@ -340,6 +347,7 @@ func AddBuildFlags(cmd *base.Command, mask BuildFlagMask) {
 		// consistency.
 		cmd.Flag.StringVar(&fsys.OverlayFile, "overlay", "", "read a JSON config `file` that provides an overlay for build operations")
 	}
+	cmd.Flag.BoolVar(&cfg.BuildInitImage, "initimage", false, "run package initializers at build time where they can run")
 	cmd.Flag.StringVar(&cfg.BuildContext.InstallSuffix, "installsuffix", "", "a `suffix` to use in the name of the package installation directory, to keep output separate from default builds")
 	if mask&(OmitBuildOnlyFlags|OmitJSONFlag) == 0 {
 		// TODO(#62250): OmitBuildOnlyFlags should apply to many more flags

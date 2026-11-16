@@ -966,6 +966,9 @@ func (b *Builder) LinkAction(s *modload.Loader, mode, depMode BuildMode, p *load
 		// dependencies of a (except a1) must have completed building and have
 		// recorded their build IDs.
 		exportAction.Deps = append(exportAction.Deps, &Action{Mode: "nop", Deps: a.Deps[1:]})
+		if initImageOK(p) {
+			a.Deps = append(a.Deps, b.initImageAction(a))
+		}
 		return a
 	})
 

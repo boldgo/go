@@ -84,10 +84,13 @@ func main() { os.Stdout.WriteString(strconv.Itoa(p.X) + "\n") }
 		t.Fatal(err)
 	}
 	exe := filepath.Join(dir, "prog")
-	// The go command does not key its link cache on the image.
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-ldflags=-X=main.image="+strconv.FormatInt(time.Now().UnixNano(), 10), "-o", exe, ".")
+	// The go command keys its link cache on the flag, not the file.
+	ldflags := func() string {
+		return "-ldflags=-initimage=" + imgFile + " -X=main.image=" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	}
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", ldflags(), "-o", exe, ".")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOLINK_INITIMAGE="+imgFile, "GOFLAGS=", "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
@@ -110,9 +113,9 @@ func main() { os.Stdout.WriteString(strconv.Itoa(p.X) + "\n") }
 	if err := os.WriteFile(imgFile, data, 0666); err != nil {
 		t.Fatal(err)
 	}
-	cmd = testenv.Command(t, testenv.GoToolPath(t), "build", "-ldflags=-X=main.image="+strconv.FormatInt(time.Now().UnixNano(), 10), "-o", exe, ".")
+	cmd = testenv.Command(t, testenv.GoToolPath(t), "build", ldflags(), "-o", exe, ".")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOLINK_INITIMAGE="+imgFile, "GOFLAGS=", "GOWORK=off")
+	cmd.Env = append(os.Environ(), "GOFLAGS=", "GOWORK=off")
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), `made for runtime.Version "go0"`) {
 		t.Errorf("build with a go0 image: %v\n%s", err, out)
 	}

@@ -815,16 +815,7 @@ func (b *Builder) buildExport(ctx context.Context, a *Action) (err error) {
 	// Unlike the import config, it's okay for the embed config to be empty.
 	var embedcfg []byte
 	if len(p.Internal.Embed) > 0 {
-		var embed struct {
-			Patterns map[string][]string
-			Files    map[string]string
-		}
-		embed.Patterns = p.Internal.Embed
-		embed.Files = make(map[string]string)
-		for _, file := range p.EmbedFiles {
-			embed.Files[file] = fsys.Actual(filepath.Join(p.Dir, file))
-		}
-		js, err := json.Marshal(&embed)
+		js, err := json.Marshal(embedCfg(p))
 		if err != nil {
 			return fmt.Errorf("marshal embedcfg: %v", err)
 		}
@@ -1529,6 +1520,21 @@ func (b *Builder) loadCachedCompiledGoFiles(a *Action) error {
 	return nil
 }
 
+// embedConfig is the compiler's -embedcfg: the files each //go:embed
+// pattern of a package matches, and where they are.
+type embedConfig struct {
+	Patterns map[string][]string
+	Files    map[string]string
+}
+
+func embedCfg(p *load.Package) embedConfig {
+	embed := embedConfig{Patterns: p.Internal.Embed, Files: make(map[string]string)}
+	for _, file := range p.EmbedFiles {
+		embed.Files[file] = fsys.Actual(filepath.Join(p.Dir, file))
+	}
+	return embed
+}
+
 // vetConfig is the configuration passed to vet describing a single package.
 type vetConfig struct {
 	ID           string   // package ID (example: "fmt [fmt.test]")
@@ -2091,6 +2097,9 @@ func (b *Builder) linkActionID(a *Action) cache.ActionID {
 
 	// Input files.
 	for _, a1 := range a.Deps {
+		if a1.Mode == "init image" {
+			fmt.Fprintf(h, "initimage %s\n", b.fileHash(a1.built))
+		}
 		p1 := a1.Package
 		if p1 != nil {
 			if a1.built != "" || a1.buildID != "" {
