@@ -151,10 +151,15 @@ func main() {
 
 	order := initOrder(prog)
 	results := map[*ssa.Package]interp.Result{}
-	for _, p := range order {
+	cells := 0
+	for k, p := range order {
 		results[p] = c.Init(p)
+		cells += results[p].Cells
+		if k%100 == 99 {
+			phase(fmt.Sprintf("evaluated %d of %d packages (%d cells)", k+1, len(order), cells))
+		}
 	}
-	phase("evaluate")
+	phase(fmt.Sprintf("evaluate (%d cells)", cells))
 	xset := map[string]bool{}
 	for _, x := range cfg.XVars {
 		xset[prefixName(x)] = true
