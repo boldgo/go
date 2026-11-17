@@ -272,7 +272,7 @@ func (c *Census) Image(pkgs []*ssa.Package, xvars map[*ssa.Package][]string) (*I
 		if cell == nil {
 			cell = &o.elems[0]
 		}
-		if own, ok := cs.owner[cell]; ok {
+		if own, ok := cs.ownerOf(cell); ok {
 			m.cur = m.pkgs[own>>ownShift]
 		}
 		o.sym = &ImageSym{Name: o.name, Global: o.global != nil, Size: m.sizes.Sizeof(o.t), Align: m.sizes.Alignof(o.t), Pkg: m.curPath()}
@@ -493,7 +493,7 @@ func (m *imager) scanPtr(p *value, t types.Type) {
 	if p == nil {
 		return
 	}
-	if o, ok := cs.owner[p]; ok && m.cur != nil {
+	if o, ok := cs.ownerOf(p); ok && m.cur != nil {
 		if op := m.pkgs[o>>ownShift]; op != m.cur {
 			if m.refs[m.cur] == nil {
 				m.refs[m.cur] = map[*ssa.Package]bool{}
@@ -507,7 +507,7 @@ func (m *imager) scanPtr(p *value, t types.Type) {
 	m.targets[p] = t
 	m.seq++
 	m.tseq[p] = m.seq
-	if o, ok := cs.owner[p]; ok {
+	if o, ok := cs.ownerOf(p); ok {
 		if op := m.pkgs[o>>ownShift]; !m.emitted[op] {
 			if !m.shallow[op] {
 				m.shallow[op] = true

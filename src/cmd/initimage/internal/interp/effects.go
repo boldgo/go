@@ -989,7 +989,7 @@ func (r *effectRun) loadFrom(locs map[any]bool, t types.Type) *fset {
 		out.merge(r.sets[l])
 		if c, ok := l.(*value); ok {
 			if !r.trusted(c) && !r.writers(c) {
-				r.why("cell owner %x", cs.owner[c])
+				r.why("cell owner %x", cs.owner[c].o)
 				return unknownFuncs
 			}
 			out.merge(r.concrete(*c))
@@ -1064,16 +1064,16 @@ func (r *effectRun) taintLoc(l any) {
 // trusted reports whether cell holds at startup, when the initializer
 // runs, what it holds now.
 func (r *effectRun) trusted(c *value) bool {
-	o, ok := cs.owner[c]
+	o, ok := cs.ownerOf(c)
 	if !ok || o&ownFailed != 0 {
 		return false
 	}
 	seq := cs.seq[o>>ownShift]
-	for _, f := range cs.failed {
+	for n, f := range cs.failed {
 		if f.pkg == r.own || !f.after(seq) {
 			continue
 		}
-		if f.reach[o>>ownShift] || f.cells[c] {
+		if f.reach[o>>ownShift] || cs.reaches(n, c) {
 			return false
 		}
 	}
@@ -1083,7 +1083,7 @@ func (r *effectRun) trusted(c *value) bool {
 // writers adds to prior the initializers run at startup before this one
 // that can write cell, and reports whether the analysis can follow them.
 func (r *effectRun) writers(c *value) bool {
-	o, ok := cs.owner[c]
+	o, ok := cs.ownerOf(c)
 	if !ok || o&ownExtern != 0 {
 		return false
 	}
@@ -1092,11 +1092,11 @@ func (r *effectRun) writers(c *value) bool {
 		return false
 	}
 	seq := cs.seq[o>>ownShift]
-	for _, f := range cs.failed {
+	for n, f := range cs.failed {
 		if f.pkg == r.own || !f.after(seq) {
 			continue
 		}
-		if (f.reach[o>>ownShift] || f.cells[c]) && !r.before(f.pkg, c) {
+		if (f.reach[o>>ownShift] || cs.reaches(n, c)) && !r.before(f.pkg, c) {
 			return false
 		}
 	}
@@ -1116,7 +1116,7 @@ func (r *effectRun) before(p *ssa.Package, cell *value) bool {
 		if g := r.cellOf[cell]; g != nil {
 			r.priorWhy = append(r.priorWhy, fmt.Sprintf("%s for %s in %s", p.Pkg.Path(), g, r.chain(r.cur, 4)))
 		} else {
-			r.priorWhy = append(r.priorWhy, fmt.Sprintf("%s for %s state in %s", p.Pkg.Path(), r.c.pkgs[cs.owner[cell]>>ownShift].Pkg.Path(), r.chain(r.cur, 4)))
+			r.priorWhy = append(r.priorWhy, fmt.Sprintf("%s for %s state in %s", p.Pkg.Path(), r.c.pkgs[cs.owner[cell].o>>ownShift].Pkg.Path(), r.chain(r.cur, 4)))
 		}
 		r.priorSeen[c] = true
 		r.prior = append(r.prior, c)

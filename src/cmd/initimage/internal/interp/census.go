@@ -20,7 +20,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"unsafe"
@@ -67,7 +66,7 @@ type censusState struct {
 	i      *interpreter
 	cur    int32
 	curPkg *ssa.Package
-	owner  map[*value]int32
+	owner  map[*value]cellState
 	maps   map[unsafe.Pointer]int32
 	undo   []undoRec
 	steps  int64
@@ -94,6 +93,13 @@ type censusState struct {
 	// in that order, with the packages whose state they can reach.
 	seq    map[int32]int32
 	failed []failedInit
+	// mapWalk and stored label, with 1 + an index in failed, the maps a
+	// failed initializer's reach went through and the storage it writes;
+	// pkgReach, the packages whose state a failed initializer run after
+	// them can write.
+	mapWalk  map[unsafe.Pointer]int32
+	stored   map[*value]int32
+	pkgReach []int32
 	// startup lists the initializers of the current package left to run
 	// at startup.
 	startupFns []*ssa.Function
@@ -105,11 +111,24 @@ type failedInit struct {
 	// fns, if not nil, are the only initializers of pkg run at startup,
 	// after the image holds pkg's state.
 	fns []*ssa.Function
-	// reach holds the packages whose state it can write; cells and maps
-	// the state beyond them.
+	// reach holds the packages whose state it can write; via, the
+	// failed initializers whose labeled state beyond them it can (see
+	// walkReach).
 	reach map[int32]bool
-	cells map[*value]bool
-	maps  map[unsafe.Pointer]bool
+	via   intSet
+}
+
+// cellState is what the census knows of a cell: the package that owns it,
+// with flags, and the failed initializer whose reach walked it first (1 +
+// its index in failed, or 0).
+type cellState struct {
+	o    int32
+	walk int32
+}
+
+func (s *censusState) ownerOf(c *value) (int32, bool) {
+	st, ok := s.owner[c]
+	return st.o, ok
 }
 
 var cs *censusState
@@ -208,13 +227,16 @@ func NewCensus(prog *ssa.Program, sizes types.Sizes, extern, xvars []*ssa.Global
 	}
 	syncMapInit(i)
 	cs = &censusState{
-		i:     i,
-		cur:   -1,
-		owner: make(map[*value]int32),
-		maps:  make(map[unsafe.Pointer]int32),
-		xvars: make(map[*value]*ssa.Global),
-		pkgs:  c.pkgs,
-		seq:   make(map[int32]int32),
+		i:        i,
+		cur:      -1,
+		owner:    make(map[*value]cellState),
+		maps:     make(map[unsafe.Pointer]int32),
+		xvars:    make(map[*value]*ssa.Global),
+		pkgs:     c.pkgs,
+		seq:      make(map[int32]int32),
+		mapWalk:  make(map[unsafe.Pointer]int32),
+		stored:   make(map[*value]int32),
+		pkgReach: make([]int32, len(c.pkgs)),
 	}
 	c.linked = map[*ssa.Global]bool{}
 	for _, g := range extern {
@@ -325,7 +347,7 @@ func (c *Census) Init(pkg *ssa.Package) (res Result) {
 	if res.OK {
 		// What the package stored in other packages' state is theirs.
 		for _, cell := range s.fcells {
-			s.sealValue(*cell, s.owner[cell])
+			s.sealValue(*cell, s.owner[cell].o)
 		}
 		for _, f := range s.fmaps {
 			s.sealEntries(f.m, f.o)
@@ -354,13 +376,10 @@ func (c *Census) Init(pkg *ssa.Package) (res Result) {
 				}
 			}
 			s.failed[len(s.failed)-1].reach = r
+			s.walkReach(len(s.failed)-1, nil, nil, nil)
 		} else {
-			f := &s.failed[len(s.failed)-1]
-			f.reach = info.pkgs
-			f.cells, f.maps = s.reachable(info.globals, info.sglobals, info.rglobals, f.seq, fns != nil)
-			if os.Getenv("INITIMAGE_REACH") != "" {
-				fmt.Fprintf(os.Stderr, "reach %s: %d+%d+%d globals, %d cells, %d maps\n", pkg.Pkg.Path(), len(info.globals), len(info.sglobals), len(info.rglobals), len(f.cells), len(f.maps))
-			}
+			s.failed[len(s.failed)-1].reach = info.pkgs
+			s.walkReach(len(s.failed)-1, info.globals, info.sglobals, info.rglobals)
 		}
 	}
 	res.Cells = len(s.owner) - before
@@ -463,7 +482,7 @@ func wcell(cell *value) {
 	if s == nil || s.cur < 0 {
 		return
 	}
-	if o, ok := s.owner[cell]; ok && o>>ownShift != s.cur {
+	if o, ok := s.ownerOf(cell); ok && o>>ownShift != s.cur {
 		s.foreign(o, cell, nil)
 		s.fcells = append(s.fcells, cell)
 	}
@@ -492,7 +511,7 @@ func rcell(cell *value) {
 	if g := s.xvars[cell]; g != nil {
 		s.xreads[g] = true
 	}
-	o, ok := s.owner[cell]
+	o, ok := s.ownerOf(cell)
 	if !ok || o>>ownShift == s.cur {
 		return
 	}
@@ -574,15 +593,15 @@ func (s *censusState) interfere(o int32, cell *value, m unsafe.Pointer) {
 	if o&ownInitOnly != 0 {
 		return
 	}
-	r := s.seq[o>>ownShift]
-	i := sort.Search(len(s.failed), func(k int) bool { return s.failed[k].seq >= r })
-	for _, f := range s.failed[i:] {
-		if !f.after(r) {
-			continue
-		}
-		if f.reach[o>>ownShift] || cell != nil && f.cells[cell] || m != nil && f.maps[m] {
-			abortf("reads state of %s, which %s's initializer, run at startup, can reach", s.pkgName(o), f.pkg.Pkg.Path())
-		}
+	l := s.pkgReach[o>>ownShift]
+	if l == 0 && cell != nil {
+		l = s.reachLabel(cell)
+	}
+	if l == 0 && m != nil {
+		l = s.mapWalk[m]
+	}
+	if l != 0 {
+		abortf("reads state of %s, which %s's initializer, run at startup, can reach", s.pkgName(o), s.failed[l-1].pkg.Pkg.Path())
 	}
 }
 
@@ -593,38 +612,62 @@ func (f *failedInit) after(seq int32) bool {
 	return f.seq > seq || f.seq == seq && f.fns != nil
 }
 
-// reachable returns the cells and maps that code can write through
-// globals, whose address it lets out, in the storage of sglobals, which it
-// stores to, or through the pointers in rglobals, which it loads, that are
-// state of packages initialized before seq, or at seq if incl, which
-// interfere checks.
-func (s *censusState) reachable(globals, sglobals, rglobals []*ssa.Global, seq int32, incl bool) (map[*value]bool, map[unsafe.Pointer]bool) {
-	cells := map[*value]bool{}
-	maps := map[unsafe.Pointer]bool{}
+// walkReach labels the cells and maps that the initializer failed[n], run
+// at startup, can write: through globals, whose address it lets out, in
+// the storage of sglobals, which it stores to, or through the pointers in
+// rglobals, which it loads. What it labels is state of packages
+// initialized before it, and its own if it runs after the image holds
+// that, which interfere checks.
+//
+// No initializer evaluated after failed[n] reads or writes what it labels
+// (interfere stops it), so that state stays as it is: a later walk stops
+// where an earlier one went and takes over the earlier initializer's
+// labels in its via set, as if it could write all the earlier one can.
+// That keeps the work linear in the state. The over-approximation only
+// matters to writers.
+func (s *censusState) walkReach(n int, globals, sglobals, rglobals []*ssa.Global) {
+	f := &s.failed[n]
+	label := int32(n + 1)
+	f.via = f.via.set(n)
+	join := func(l int32) {
+		if l != label {
+			f.via = f.via.or(s.failed[l-1].via)
+		}
+	}
+	// seen holds the cells without an owner it went through.
 	seen := map[*value]bool{}
 	// work holds values in cells it can write; inline, values whose own
 	// storage it cannot, as in rglobals, interfaces and maps.
 	var work, inline []value
-	keep := func(o int32, ok bool) bool {
-		return ok && o&(ownFailed|ownInitOnly) == 0 && (s.seq[o>>ownShift] < seq || incl && s.seq[o>>ownShift] == seq)
-	}
 	cell := func(c *value) {
-		if c == nil || seen[c] {
+		if c == nil {
 			return
 		}
-		seen[c] = true
-		if o, ok := s.owner[c]; keep(o, ok) {
-			cells[c] = true
+		st, ok := s.owner[c]
+		switch {
+		case !ok:
+			if seen[c] {
+				return
+			}
+			seen[c] = true
+		case st.walk != 0:
+			join(st.walk)
+			return
+		default:
+			st.walk = label
+			s.owner[c] = st
 		}
 		work = append(work, *c)
 	}
 	mp := func(p unsafe.Pointer) bool {
-		if p == nil || maps[p] {
+		if p == nil {
 			return false
 		}
-		if o, ok := s.maps[p]; keep(o, ok) {
-			maps[p] = true
+		if l := s.mapWalk[p]; l != 0 {
+			join(l)
+			return false
 		}
+		s.mapWalk[p] = label
 		return true
 	}
 	for _, g := range globals {
@@ -632,8 +675,12 @@ func (s *censusState) reachable(globals, sglobals, rglobals []*ssa.Global, seq i
 	}
 	var own func(c *value)
 	own = func(c *value) {
-		if o, ok := s.owner[c]; keep(o, ok) {
-			cells[c] = true
+		if st, ok := s.owner[c]; ok && kept(st.o) {
+			if l := s.stored[c]; l != 0 {
+				join(l)
+			} else {
+				s.stored[c] = label
+			}
 		}
 		switch x := (*c).(type) {
 		case structure:
@@ -711,7 +758,66 @@ func (s *censusState) reachable(globals, sglobals, rglobals []*ssa.Global, seq i
 			}
 		}
 	}
-	return cells, maps
+	for p := range f.reach {
+		if seq, ok := s.seq[p]; ok && f.after(seq) && s.pkgReach[p] == 0 {
+			s.pkgReach[p] = label
+		}
+	}
+}
+
+// kept reports whether a failed initializer's reach counts state of owner
+// o: state a failed initializer or only its own writes is not in the
+// image.
+func kept(o int32) bool {
+	return o&(ownFailed|ownInitOnly) == 0
+}
+
+// reachLabel returns the label of a failed initializer that can write
+// cell c, or 0.
+func (s *censusState) reachLabel(c *value) int32 {
+	st, ok := s.owner[c]
+	if !ok || !kept(st.o) {
+		return 0
+	}
+	if st.walk != 0 {
+		return st.walk
+	}
+	return s.stored[c]
+}
+
+// reaches reports whether the initializer failed[n] may write cell c.
+func (s *censusState) reaches(n int, c *value) bool {
+	st, ok := s.owner[c]
+	if !ok || !kept(st.o) {
+		return false
+	}
+	via := s.failed[n].via
+	return st.walk != 0 && via.has(int(st.walk-1)) || s.stored[c] != 0 && via.has(int(s.stored[c]-1))
+}
+
+// intSet is a set of small integers.
+type intSet []uint64
+
+func (b intSet) set(i int) intSet {
+	for len(b) <= i/64 {
+		b = append(b, 0)
+	}
+	b[i/64] |= 1 << (i % 64)
+	return b
+}
+
+func (b intSet) has(i int) bool {
+	return i/64 < len(b) && b[i/64]&(1<<(i%64)) != 0
+}
+
+func (b intSet) or(c intSet) intSet {
+	for len(b) < len(c) {
+		b = append(b, 0)
+	}
+	for i, w := range c {
+		b[i] |= w
+	}
+	return b
 }
 
 func mapRestore(m, key, old value, had bool) {
@@ -762,11 +868,11 @@ func (s *censusState) seal(cell *value, o int32) {
 		return
 	}
 	if x, ok := (*cell).(opaque); ok {
-		s.owner[cell] = o | ownFailed | ownExtern
+		s.owner[cell] = cellState{o: o | ownFailed | ownExtern}
 		s.startup = x.what
 		return
 	}
-	s.owner[cell] = o
+	s.owner[cell] = cellState{o: o}
 	s.sealValue(*cell, o)
 }
 

@@ -52,7 +52,7 @@ func syncTable(p *value) *syncMap {
 		if cs == nil || t.cache {
 			return t
 		}
-		if o, ok := cs.owner[key]; ok {
+		if o, ok := cs.ownerOf(key); ok {
 			cs.maps[mapPtr(t.h)] = o
 		}
 	}
