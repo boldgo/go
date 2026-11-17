@@ -115,16 +115,19 @@ func main() {
 
 	prog, pkgs := load(&cfg)
 	phase("load")
-	byPkg := map[*ssa.Package]*pkg{}
 	var extern, xvars []*ssa.Global
 	embeds := map[*ssa.Global][]interp.EmbedFile{}
 	for _, p := range pkgs {
 		p.ssa = prog.Package(p.types)
-		byPkg[p.ssa] = p
 		e, x := scanVars(p)
 		extern = append(extern, e...)
 		xvars = append(xvars, x...)
 		scanEmbeds(p, embeds)
+	}
+	linkPkgs, linkFuncs := links(pkgs)
+	// The SSA is built: the syntax and type information can go.
+	for _, p := range pkgs {
+		p.files, p.info = nil, nil
 	}
 	externPkg := func(path string) bool {
 		return path == "runtime" || strings.HasPrefix(path, "internal/runtime/") ||
@@ -132,7 +135,7 @@ func main() {
 	}
 	c := interp.NewCensus(prog, types.SizesFor("gc", cfg.GOARCH), extern, xvars, externPkg)
 	c.Budget = *budget
-	c.Links, c.LinkFuncs = links(pkgs)
+	c.Links, c.LinkFuncs = linkPkgs, linkFuncs
 	work := map[*ssa.Package]bool{}
 	for _, p := range pkgs {
 		if p.ssa != nil && hasInitTask(p) {
