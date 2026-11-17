@@ -113,22 +113,15 @@ func main() {
 	}
 	interp.RuntimeVersion = runtimeVersion()
 
-	prog, pkgs := load(&cfg)
+	embeds := map[*ssa.Global][]interp.EmbedFile{}
+	prog, pkgs := load(&cfg, embeds)
 	phase("load")
 	var extern, xvars []*ssa.Global
-	embeds := map[*ssa.Global][]interp.EmbedFile{}
 	for _, p := range pkgs {
-		p.ssa = prog.Package(p.types)
-		e, x := scanVars(p)
-		extern = append(extern, e...)
-		xvars = append(xvars, x...)
-		scanEmbeds(p, embeds)
+		extern = append(extern, p.extern...)
+		xvars = append(xvars, p.xvars...)
 	}
 	linkPkgs, linkFuncs := links(pkgs)
-	// The SSA is built: the syntax and type information can go.
-	for _, p := range pkgs {
-		p.files, p.info = nil, nil
-	}
 	externPkg := func(path string) bool {
 		return path == "runtime" || strings.HasPrefix(path, "internal/runtime/") ||
 			path == "internal/cpu" || path == "golang.org/x/sys/cpu" || path == "vendor/golang.org/x/sys/cpu"
@@ -221,14 +214,19 @@ func prefixName(x string) string {
 type pkg struct {
 	cfg   *pkgConfig
 	types *types.Package
-	files []*ast.File
-	info  *types.Info
 	ssa   *ssa.Package
+	// extern and xvars are what scanVars finds; linknames, the
+	// //go:linkname directives that name a target, as local and target.
+	extern, xvars []*ssa.Global
+	linknames     [][2]string
 }
 
 // load type-checks the program's packages from source and builds their
-// SSA. Each types.Package has the path the linker knows the package by.
-func load(cfg *config) (*ssa.Program, []*pkg) {
+// SSA, in dependency order, and adds their //go:embed files to embeds.
+// Each types.Package has the path the linker knows the package by. The
+// syntax and type information of a package go once its SSA is built, so
+// that one package's are held at a time, but for generic functions'.
+func load(cfg *config, embeds map[*ssa.Global][]interp.EmbedFile) (*ssa.Program, []*pkg) {
 	fset := token.NewFileSet()
 	byPath := map[string]*pkgConfig{}
 	for i := range cfg.Packages {
@@ -239,6 +237,8 @@ func load(cfg *config) (*ssa.Program, []*pkg) {
 	if sizes == nil {
 		log.Fatalf("unknown GOARCH %s", cfg.GOARCH)
 	}
+	prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
+	prog.CreatePackage(types.Unsafe, nil, nil, true)
 	done := map[string]*pkg{}
 	var pkgs []*pkg
 	var check func(path string, stack []string) *types.Package
@@ -294,7 +294,12 @@ func load(cfg *config) (*ssa.Program, []*pkg) {
 		if err != nil {
 			log.Fatalf("%s: %v", path, err)
 		}
-		p := &pkg{cfg: pc, types: tp, files: files, info: info}
+		p := &pkg{cfg: pc, types: tp}
+		p.ssa = prog.CreatePackage(tp, files, info, true)
+		p.ssa.Build()
+		p.extern, p.xvars = scanVars(p, files, info)
+		scanEmbeds(p, files, embeds)
+		p.linknames = linknames(files)
 		done[path] = p
 		pkgs = append(pkgs, p)
 		return tp
@@ -302,12 +307,6 @@ func load(cfg *config) (*ssa.Program, []*pkg) {
 	for i := range cfg.Packages {
 		check(cfg.Packages[i].ImportPath, nil)
 	}
-	prog := ssa.NewProgram(fset, ssa.InstantiateGenerics)
-	prog.CreatePackage(types.Unsafe, nil, nil, true)
-	for _, p := range pkgs {
-		prog.CreatePackage(p.types, p.files, p.info, true)
-	}
-	prog.Build()
 	return prog, pkgs
 }
 
@@ -348,9 +347,9 @@ func hasInitTask(p *pkg) bool {
 // scanVars finds p's variables whose values are set outside Go
 // initialization (linknamed) and the strings the linker may set with -X:
 // those with no initializer or a constant one.
-func scanVars(p *pkg) (extern, xvars []*ssa.Global) {
+func scanVars(p *pkg, files []*ast.File, info *types.Info) (extern, xvars []*ssa.Global) {
 	sp := p.ssa
-	for _, file := range p.files {
+	for _, file := range files {
 		for _, cg := range file.Comments {
 			for _, cm := range cg.List {
 				f := strings.Fields(cm.Text)
@@ -363,8 +362,8 @@ func scanVars(p *pkg) (extern, xvars []*ssa.Global) {
 		}
 	}
 	inited := map[*types.Var]bool{}
-	for _, in := range p.info.InitOrder {
-		constant := len(in.Lhs) == 1 && p.info.Types[in.Rhs].Value != nil
+	for _, in := range info.InitOrder {
+		constant := len(in.Lhs) == 1 && info.Types[in.Rhs].Value != nil
 		for _, v := range in.Lhs {
 			inited[v] = !constant
 		}
@@ -390,11 +389,11 @@ func scanVars(p *pkg) (extern, xvars []*ssa.Global) {
 
 // scanEmbeds finds p's //go:embed variables and their files, which the
 // go command matched with the patterns as it does for the compiler.
-func scanEmbeds(p *pkg, embeds map[*ssa.Global][]interp.EmbedFile) {
+func scanEmbeds(p *pkg, files []*ast.File, embeds map[*ssa.Global][]interp.EmbedFile) {
 	if len(p.cfg.Embed.Patterns) == 0 {
 		return
 	}
-	for _, file := range p.files {
+	for _, file := range files {
 		for _, d := range file.Decls {
 			gd, ok := d.(*ast.GenDecl)
 			if !ok || gd.Tok != token.VAR {
@@ -444,6 +443,22 @@ func scanEmbeds(p *pkg, embeds map[*ssa.Global][]interp.EmbedFile) {
 	}
 }
 
+// linknames returns the //go:linkname directives in files that name a
+// target.
+func linknames(files []*ast.File) [][2]string {
+	var out [][2]string
+	for _, file := range files {
+		for _, cg := range file.Comments {
+			for _, cm := range cg.List {
+				if f := strings.Fields(cm.Text); len(f) == 3 && f[0] == "//go:linkname" {
+					out = append(out, [2]string{f[1], f[2]})
+				}
+			}
+		}
+	}
+	return out
+}
+
 // links returns, for each package, the packages its //go:linkname
 // directives name, in either direction: a package reaches a package whose
 // function it pulls, and one whose function it implements reaches it.
@@ -456,35 +471,27 @@ func links(pkgs []*pkg) (map[*ssa.Package][]*ssa.Package, map[*ssa.Function]*ssa
 	funcs := map[*ssa.Function]*ssa.Function{}
 	for _, p := range pkgs {
 		self := p.ssa
-		for _, file := range p.files {
-			for _, cg := range file.Comments {
-				for _, cm := range cg.List {
-					f := strings.Fields(cm.Text)
-					if len(f) != 3 || f[0] != "//go:linkname" {
-						continue
-					}
-					target := f[2]
-					slash := strings.LastIndex(target, "/")
-					dot := strings.Index(target[slash+1:], ".")
-					if dot < 0 {
-						continue
-					}
-					dot += slash + 1
-					other := byPath[target[:dot]]
-					if self == nil || other == nil || other == self {
-						continue
-					}
-					out[self] = append(out[self], other)
-					out[other] = append(out[other], self)
-					local, remote := self.Func(f[1]), other.Func(target[dot+1:])
-					switch {
-					case local == nil || remote == nil:
-					case len(local.Blocks) == 0 && len(remote.Blocks) > 0:
-						funcs[local] = remote
-					case len(local.Blocks) > 0 && len(remote.Blocks) == 0:
-						funcs[remote] = local
-					}
-				}
+		for _, ln := range p.linknames {
+			target := ln[1]
+			slash := strings.LastIndex(target, "/")
+			dot := strings.Index(target[slash+1:], ".")
+			if dot < 0 {
+				continue
+			}
+			dot += slash + 1
+			other := byPath[target[:dot]]
+			if self == nil || other == nil || other == self {
+				continue
+			}
+			out[self] = append(out[self], other)
+			out[other] = append(out[other], self)
+			local, remote := self.Func(ln[0]), other.Func(target[dot+1:])
+			switch {
+			case local == nil || remote == nil:
+			case len(local.Blocks) == 0 && len(remote.Blocks) > 0:
+				funcs[local] = remote
+			case len(local.Blocks) > 0 && len(remote.Blocks) == 0:
+				funcs[remote] = local
 			}
 		}
 	}
