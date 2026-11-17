@@ -182,7 +182,13 @@ func (c *Census) Image(pkgs []*ssa.Package, xvars map[*ssa.Package][]string) (*I
 				// Untouched: the compiler's zero value stands.
 				continue
 			}
-			o := &imgObj{name: linkPrefix(g.Pkg.Pkg) + "." + g.Name(), t: mustDeref(g.Type()), root: c.i.globals[g], global: g, emit: emit[p]}
+			name := linkPrefix(g.Pkg.Pkg) + "." + g.Name()
+			if n, ok := c.GlobalNames[g]; ok {
+				name = n
+			}
+			// What the linker or the runtime gives a linked global is
+			// not the image's to write.
+			o := &imgObj{name: name, t: mustDeref(g.Type()), root: c.i.globals[g], global: g, emit: emit[p] && !c.linked[g]}
 			m.globals[o.root] = o
 			m.objs = append(m.objs, o)
 		}

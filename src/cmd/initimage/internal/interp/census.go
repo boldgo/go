@@ -146,6 +146,9 @@ type Census struct {
 	// Links holds, for each package, the packages it reaches by
 	// //go:linkname rather than by import.
 	Links map[*ssa.Package][]*ssa.Package
+	// GlobalNames holds the linker's names of the globals //go:linkname
+	// renames.
+	GlobalNames map[*ssa.Global]string
 	// LinkFuncs maps a function declared without a body to the function
 	// //go:linkname gives it as its body.
 	LinkFuncs map[*ssa.Function]*ssa.Function
@@ -183,7 +186,8 @@ type Result struct {
 	// Writes counts the writes of other packages' state: the image holds
 	// them with those packages' state, so it holds both or neither.
 	Writes map[*ssa.Package]int
-	// XReads lists the strings read that the linker may set with -X.
+	// XReads lists the strings read or written that the linker may set
+	// with -X.
 	XReads []*ssa.Global
 	// Maps and MapEntries count the maps reachable from the package's
 	// globals, which static data cannot hold as they are.
@@ -294,6 +298,7 @@ func (c *Census) Init(pkg *ssa.Package) (res Result) {
 	for g := range s.xreads {
 		res.XReads = append(res.XReads, g)
 	}
+	slices.SortFunc(res.XReads, func(a, b *ssa.Global) int { return strings.Compare(a.RelString(nil), b.RelString(nil)) })
 	res.Reads = make(map[*ssa.Package]int)
 	for o, n := range s.reads {
 		res.Reads[c.pkgs[o]] = n
@@ -384,7 +389,9 @@ func (c *Census) Init(pkg *ssa.Package) (res Result) {
 	}
 	res.Cells = len(s.owner) - before
 	res.Maps, res.MapEntries = s.nmaps, s.nent
-	s.undo = s.undo[:0]
+	// The log of the largest initializer would stay for the rest.
+	s.undo = nil
+	s.fcells, s.fmaps = nil, nil
 	s.cur, s.curPkg = -1, nil
 	return res
 }
@@ -482,9 +489,18 @@ func wcell(cell *value) {
 	if s == nil || s.cur < 0 {
 		return
 	}
-	if o, ok := s.ownerOf(cell); ok && o>>ownShift != s.cur {
-		s.foreign(o, cell, nil)
-		s.fcells = append(s.fcells, cell)
+	if g := s.xvars[cell]; g != nil {
+		s.xreads[g] = true
+	}
+	if o, ok := s.ownerOf(cell); ok {
+		if o&ownExtern != 0 {
+			// The image does not hold it: see [Census.Image].
+			abortf("writes state of %s set outside initialization", s.pkgName(o))
+		}
+		if o>>ownShift != s.cur {
+			s.foreign(o, cell, nil)
+			s.fcells = append(s.fcells, cell)
+		}
 	}
 	s.undo = append(s.undo, undoRec{cell: cell, old: *cell})
 }

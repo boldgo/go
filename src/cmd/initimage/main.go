@@ -129,6 +129,14 @@ func main() {
 	c := interp.NewCensus(prog, types.SizesFor("gc", cfg.GOARCH), extern, xvars, externPkg)
 	c.Budget = *budget
 	c.Links, c.LinkFuncs = linkPkgs, linkFuncs
+	c.GlobalNames = map[*ssa.Global]string{}
+	for _, p := range pkgs {
+		for _, ln := range p.linknames {
+			if g, ok := p.ssa.Members[ln[0]].(*ssa.Global); ok {
+				c.GlobalNames[g] = ln[1]
+			}
+		}
+	}
 	work := map[*ssa.Package]bool{}
 	for _, p := range pkgs {
 		if p.ssa != nil && hasInitTask(p) {
