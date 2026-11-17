@@ -38,6 +38,7 @@ import (
 	"maps"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"runtime/pprof"
 	"slices"
 	"sort"
@@ -89,10 +90,20 @@ func main() {
 	budget := flag.Int64("budget", 500_000_000, "the most instructions a package's initializer may run")
 	cpuprofile := flag.String("cpuprofile", "", "write a CPU profile to `file`")
 	memprofile := flag.String("memprofile", "", "write a heap profile to `file` before writing the image")
+	memory := flag.Int64("memory", 0, "keep the heap near `MB` megabytes where it can, as GOMEMLIMIT does (default: 3/4 of the memory available)")
+	cellBudget := flag.Int("cells", 0, "evaluate no more initializers once the state holds `n` cells, and leave the rest to startup (0: no limit)")
 	flag.Usage = usage
 	flag.Parse()
 	if flag.NArg() != 1 || *out == "" {
 		usage()
+	}
+	switch {
+	case *memory > 0:
+		debug.SetMemoryLimit(*memory << 20)
+	case os.Getenv("GOMEMLIMIT") == "":
+		if n := memAvailable(); n > 0 {
+			debug.SetMemoryLimit(n / 4 * 3)
+		}
 	}
 	if *cpuprofile != "" {
 		f, err := os.Create(*cpuprofile)
@@ -153,6 +164,13 @@ func main() {
 	results := map[*ssa.Package]interp.Result{}
 	cells := 0
 	for k, p := range order {
+		// The image is the same whatever the machine: the budget counts
+		// cells, not bytes. An initializer left to startup runs after
+		// those before it, whose state the image holds, as it would.
+		if *cellBudget > 0 && cells > *cellBudget {
+			results[p] = interp.Result{Abort: &interp.Abort{Reason: fmt.Sprintf("the evaluation reached its budget of %d cells", *cellBudget)}}
+			continue
+		}
 		results[p] = c.Init(p)
 		cells += results[p].Cells
 		if k%100 == 99 {
@@ -186,6 +204,25 @@ func main() {
 	if err := f.Close(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// memAvailable returns the memory the system has available for new
+// work, or 0 if it does not know.
+func memAvailable() int64 {
+	data, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for line := range strings.Lines(string(data)) {
+		if rest, ok := strings.CutPrefix(line, "MemAvailable:"); ok {
+			kb, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
+			if err != nil {
+				return 0
+			}
+			return kb << 10
+		}
+	}
+	return 0
 }
 
 var start = time.Now()
