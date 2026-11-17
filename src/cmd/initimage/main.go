@@ -24,6 +24,7 @@ package main
 import (
 	"cmd/internal/objabi"
 	"cmd/internal/objfile"
+	"cmp"
 	"container/heap"
 	"encoding/json"
 	"flag"
@@ -308,6 +309,7 @@ func load(cfg *config, embeds map[*ssa.Global][]interp.EmbedFile) (*ssa.Program,
 		p.extern, p.xvars = scanVars(p, files, info)
 		scanEmbeds(p, files, embeds)
 		p.linknames = linknames(files)
+		shed(files, info)
 		done[path] = p
 		pkgs = append(pkgs, p)
 		return tp
@@ -316,6 +318,101 @@ func load(cfg *config, embeds map[*ssa.Global][]interp.EmbedFile) (*ssa.Program,
 		check(cfg.Packages[i].ImportPath, nil)
 	}
 	return prog, pkgs
+}
+
+// shed lets go what the syntax and type information of a package whose
+// SSA is built hold beyond what the SSA builder still needs: the syntax
+// and type information of generic functions, from which it builds
+// instances. An ssa.Function keeps the syntax it was built from, so the
+// bodies of the others are cut from it.
+func shed(files []*ast.File, info *types.Info) {
+	type span struct{ lo, hi token.Pos }
+	var generic []span
+	var cut []ast.Node
+	for _, f := range files {
+		for _, d := range f.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && isGeneric(fd) {
+				generic = append(generic, span{fd.Pos(), fd.End()})
+				continue
+			}
+			ast.Inspect(d, func(n ast.Node) bool {
+				switch n.(type) {
+				case *ast.FuncDecl, *ast.FuncLit, *ast.RangeStmt:
+					cut = append(cut, n)
+				}
+				return true
+			})
+		}
+	}
+	for _, n := range cut {
+		switch n := n.(type) {
+		case *ast.FuncDecl:
+			n.Body = nil
+		case *ast.FuncLit:
+			n.Body = nil
+		case *ast.RangeStmt:
+			n.Body = nil
+		}
+	}
+	info.InitOrder, info.FileVersions = nil, nil
+	if len(generic) == 0 {
+		return
+	}
+	slices.SortFunc(generic, func(a, b span) int { return cmp.Compare(a.lo, b.lo) })
+	in := func(n ast.Node) bool {
+		p := n.Pos()
+		i, _ := slices.BinarySearchFunc(generic, p, func(s span, p token.Pos) int { return cmp.Compare(s.lo, p) })
+		if i < len(generic) && generic[i].lo == p {
+			return true
+		}
+		return i > 0 && p < generic[i-1].hi
+	}
+	info.Types = within(info.Types, in)
+	info.Defs = within(info.Defs, in)
+	info.Uses = within(info.Uses, in)
+	info.Implicits = within(info.Implicits, in)
+	info.Instances = within(info.Instances, in)
+	info.Scopes = within(info.Scopes, in)
+	info.Selections = within(info.Selections, in)
+}
+
+// isGeneric reports whether fd declares a generic function or a method of
+// a generic type.
+func isGeneric(fd *ast.FuncDecl) bool {
+	if fd.Type.TypeParams != nil {
+		return true
+	}
+	if fd.Recv == nil || len(fd.Recv.List) == 0 {
+		return false
+	}
+	t := fd.Recv.List[0].Type
+	for {
+		switch x := t.(type) {
+		case *ast.StarExpr:
+			t = x.X
+			continue
+		case *ast.ParenExpr:
+			t = x.X
+			continue
+		case *ast.IndexExpr, *ast.IndexListExpr:
+			return true
+		}
+		return false
+	}
+}
+
+// within returns the entries of m whose keys in reports true for.
+func within[K interface {
+	comparable
+	ast.Node
+}, V any](m map[K]V, in func(ast.Node) bool) map[K]V {
+	out := make(map[K]V)
+	for k, v := range m {
+		if in(k) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func resolve(p *pkgConfig, path string) string {
