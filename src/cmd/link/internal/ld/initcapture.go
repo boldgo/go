@@ -43,6 +43,9 @@ var captureHooks = []captureHook{
 	{"time.Sleep", "runtime.captureSleep", nil},
 	{"time.newTimer", "runtime.captureNewTimer", nil},
 	{"syscall.runtime_envs", "runtime.captureEnvs", nil},
+	// syscall copies the environment once, in its own initializer.
+	{"syscall.Getenv", "syscall.captureGetenv", nil},
+	{"syscall.Environ", "syscall.captureEnviron", nil},
 	{"os.runtime_args", "runtime.captureArgs", nil},
 	{"syscall.Getpagesize", "runtime.captureGetpagesize", nil},
 	{"syscall.runtimeSetenv", "runtime.captureSetenv", nil},
@@ -118,7 +121,7 @@ func (ctxt *Link) initCapture() {
 		}
 		w := ldr.Lookup(h.wrapper, abiInternalVer)
 		if w == 0 {
-			Exitf("-initcapture: the runtime has no %s", h.wrapper)
+			Exitf("-initcapture: no %s", h.wrapper)
 		}
 		r := route{wrapper: w}
 		if h.from != nil {
@@ -131,7 +134,7 @@ func (ctxt *Link) initCapture() {
 	}
 	captureTo = func(s, rs loader.Sym) loader.Sym {
 		r, ok := routes[rs]
-		if !ok {
+		if !ok || s == r.wrapper {
 			return 0
 		}
 		pkg := ldr.SymPkg(s)

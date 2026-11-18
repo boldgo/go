@@ -239,6 +239,9 @@ func captureStack(buf []byte, all bool) int {
 	return Stack(buf, all)
 }
 
+//go:linkname syscall_runtime_captureEnviron syscall.runtime_captureEnviron
+func syscall_runtime_captureEnviron() { captureNote(capEnviron, 0) }
+
 func captureNewproc(fn *funcval) {
 	captureNote(capGoroutine, 0)
 	newproc(fn)
