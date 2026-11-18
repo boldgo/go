@@ -9,3 +9,5 @@ package runtime
 func captureWrite(b []byte) {
 	throw("initcapture: not supported on " + GOOS)
 }
+
+func captureProtect(close bool) {}

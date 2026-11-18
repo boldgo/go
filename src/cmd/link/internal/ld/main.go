@@ -440,8 +440,15 @@ func Main(arch *sys.Arch, theArch Arch) {
 	bench.Start("Gentext")
 	thearch.Gentext(ctxt, ctxt.loader) // trampolines, call stubs, etc.
 
+	if *flagInitCapture != "" {
+		bench.Start("captureLayout")
+		ctxt.captureLayout()
+	}
 	bench.Start("textaddress")
 	ctxt.textaddress()
+	if *flagInitCapture != "" {
+		ctxt.captureTextEnd()
+	}
 	bench.Start("buildinfo")
 	ctxt.buildinfo()
 	bench.Start("pclntab")

@@ -6,6 +6,7 @@ package ld
 
 import (
 	"cmd/link/internal/loader"
+	"cmd/link/internal/sym"
 	"strings"
 )
 
@@ -46,6 +47,8 @@ var captureHooks = []captureHook{
 	// syscall copies the environment once, in its own initializer.
 	{"syscall.Getenv", "syscall.captureGetenv", nil},
 	{"syscall.Environ", "syscall.captureEnviron", nil},
+	{"internal/godebug.(*Setting).Value", "internal/godebug.captureValue", nil},
+	{"runtime.cputicks", "runtime.captureCputicks", nil},
 	{"os.runtime_args", "runtime.captureArgs", nil},
 	{"syscall.Getpagesize", "runtime.captureGetpagesize", nil},
 	{"syscall.runtimeSetenv", "runtime.captureSetenv", nil},
@@ -144,4 +147,123 @@ func (ctxt *Link) initCapture() {
 		return r.wrapper
 	}
 	addstrdata1(ctxt, "runtime.initCapture="+*flagInitCapture)
+}
+
+// capturePage bounds the page size of the targets, as the runtime closes
+// what captureLayout lays out by pages.
+const capturePage = 64 << 10
+
+// captureLabeled lists the globals that hold what the process was started
+// with, which a capture lays out on pages of their own.
+var captureLabeled = []string{"os.Args", "time.localLoc"}
+
+// captureLayout gathers at the end of the text the code that reads the
+// machine, and lays out each global of captureLabeled on pages of its own,
+// for the runtime to close while initializers run: the assembly outside the
+// standard library and in its packages that make system calls or read the
+// processor, and the functions that read what the processor or the number
+// of CPUs was found to be.
+func (ctxt *Link) captureLayout() {
+	ldr := ctxt.loader
+	machine := func(name string) bool {
+		return strings.HasPrefix(name, "internal/cpu.") ||
+			strings.HasPrefix(name, "golang.org/x/sys/cpu.") ||
+			strings.HasPrefix(name, "vendor/golang.org/x/sys/cpu.") ||
+			name == "runtime.ncpu"
+	}
+	seen := map[loader.Sym]bool{}
+	code := func(s loader.Sym) bool {
+		pkg := ldr.SymPkg(s)
+		if runtimeOwn(pkg) {
+			return false
+		}
+		if ldr.IsFromAssembly(s) {
+			return !ldr.IsStd(s) || pkg == "syscall" || machine(pkg+".")
+		}
+		relocs := ldr.Relocs(s)
+		for i := 0; i < relocs.Count(); i++ {
+			t := relocs.At(i).Sym()
+			if t == 0 {
+				continue
+			}
+			m, ok := seen[t]
+			if !ok {
+				m = machine(ldr.SymName(t))
+				seen[t] = m
+			}
+			if m {
+				return true
+			}
+		}
+		return false
+	}
+	var keep, moved []loader.Sym
+	for _, s := range ctxt.Textp {
+		if s != 0 && ldr.SymType(s) == sym.STEXT && ldr.SubSym(s) == 0 && !ldr.AttrSubSymbol(s) && code(s) {
+			moved = append(moved, s)
+		} else {
+			keep = append(keep, s)
+		}
+	}
+	var ranges [][2]loader.Sym
+	if len(moved) > 0 {
+		ldr.SetSymAlign(moved[0], capturePage)
+		// What textaddress puts after them starts a page.
+		next := loader.Sym(0)
+		for _, s := range keep {
+			if t := ldr.SymType(s); s != 0 && t > sym.STEXT && (next == 0 || t < ldr.SymType(next)) {
+				next = s
+			}
+		}
+		if next != 0 {
+			ldr.SetSymAlign(next, capturePage)
+		}
+		ctxt.Textp = append(keep, moved...)
+		captureRange(ctxt, "runtime.captureText", [][2]loader.Sym{{moved[0], moved[len(moved)-1]}})
+	}
+	for _, name := range captureLabeled {
+		s := ldr.Lookup(name, 0)
+		if s == 0 || !ldr.AttrReachable(s) {
+			continue
+		}
+		sb := ldr.MakeSymbolUpdater(s)
+		sb.SetAlign(capturePage)
+		sb.SetSize(Rnd(sb.Size(), capturePage))
+		if len(sb.Data()) > 0 {
+			sb.SetData(append(sb.Data(), make([]byte, sb.Size()-int64(len(sb.Data())))...))
+		}
+		ranges = append(ranges, [2]loader.Sym{s, s})
+	}
+	captureRange(ctxt, "runtime.captureLabels", ranges)
+}
+
+// captureRange sets the runtime's array name to the address ranges from
+// the start of each first symbol to the end of each second.
+func captureRange(ctxt *Link, name string, ranges [][2]loader.Sym) {
+	ldr := ctxt.loader
+	s := ldr.Lookup(name, 0)
+	if s == 0 || len(ranges) == 0 {
+		return
+	}
+	sb := ldr.MakeSymbolUpdater(s)
+	n := int64(len(ranges)) * 2 * int64(ctxt.Arch.PtrSize)
+	if n > sb.Size() {
+		Exitf("-initcapture: %s holds %d bytes, not %d", name, sb.Size(), n)
+	}
+	sb.SetType(sym.SNOPTRDATA)
+	sb.SetData(make([]byte, sb.Size()))
+	sb.SetReadOnly(false)
+	sb.ResetRelocs()
+	for i, r := range ranges {
+		off := int64(i) * 2 * int64(ctxt.Arch.PtrSize)
+		sb.SetAddrPlus(ctxt.Arch, off, r[0], 0)
+		sb.SetAddrPlus(ctxt.Arch, off+int64(ctxt.Arch.PtrSize), r[1], ldr.SymSize(r[1]))
+	}
+}
+
+// captureTextEnd, after textaddress, ends the text on a page, so that the
+// runtime can close the last of it.
+func (ctxt *Link) captureTextEnd() {
+	sect := Segtext.Sections[len(Segtext.Sections)-1]
+	sect.Length = uint64(Rnd(int64(sect.Vaddr+sect.Length), capturePage)) - sect.Vaddr
 }

@@ -36,9 +36,22 @@ const (
 	capCgo
 	capExit
 	capGodebug
+	capCode
+	capState
 )
 
-var captureKinds = [...]string{"", "syscall", "clock", "random", "environ", "machine", "callers", "goroutine", "timer", "signal", "finalizer", "thread", "cgo", "exit", "godebug"}
+var captureKinds = [...]string{"", "syscall", "clock", "random", "environ", "machine", "callers", "goroutine", "timer", "signal", "finalizer", "thread", "cgo", "exit", "godebug", "code", "state"}
+
+// captureText and captureLabels, which the linker sets, hold page-aligned
+// ranges: of the code that reads the machine, by its own instructions or
+// from state that holds what was read, and of the state that holds what the
+// process was started with. While an initializer function that did nothing
+// else yet runs, a capture keeps them closed, and its first touch of them
+// is what it did.
+var (
+	captureText   [2]uintptr
+	captureLabels [4][2]uintptr
+)
 
 type captureEffect struct {
 	kind captureKind
@@ -55,11 +68,12 @@ type captureTask struct {
 }
 
 var capture struct {
-	on    bool
-	g     *g
-	fn    uint32
-	cur   *captureTask
-	tasks []*captureTask
+	on     bool
+	closed bool
+	g      *g
+	fn     uint32
+	cur    *captureTask
+	tasks  []*captureTask
 }
 
 // captureBegin starts the capture, which is the same every run: with the
@@ -83,6 +97,11 @@ func captureStart(t *initTask) {
 	c.start = nanotime()
 	capture.fn = 0
 	capture.cur = c
+}
+
+func captureFn(i uint32) {
+	capture.fn = i
+	captureProtect(true)
 }
 
 func captureEnd() {
@@ -109,6 +128,7 @@ func captureNote(k captureKind, arg uintptr) {
 		return
 	}
 	e.kind, e.arg = k, arg
+	captureProtect(false)
 	pc, sp := sys.GetCallerPC(), sys.GetCallerSP()
 	systemstack(func() {
 		var u unwinder
@@ -119,6 +139,7 @@ func captureNote(k captureKind, arg uintptr) {
 
 // captureReport writes the report and exits.
 func captureReport(code int32) {
+	captureProtect(false)
 	capture.on = false
 	capture.cur = nil
 	var b []byte

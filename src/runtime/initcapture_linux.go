@@ -99,6 +99,12 @@ func captureNanotime() int64 {
 	return nanotime()
 }
 
+//go:nosplit
+func captureCputicks() int64 {
+	captureNote(capClock, 0)
+	return cputicks()
+}
+
 func captureRuntimeNow() (int64, int32, int64) {
 	captureNote(capClock, 0)
 	return time_runtimeNow()
@@ -239,8 +245,71 @@ func captureStack(buf []byte, all bool) int {
 	return Stack(buf, all)
 }
 
+// captureProtect closes or opens the ranges of captureText and
+// captureLabels.
+//
+//go:nosplit
+func captureProtect(close bool) {
+	if capture.closed == close {
+		return
+	}
+	capture.closed = close
+	text, state := uintptr(_PROT_READ|_PROT_EXEC), uintptr(_PROT_READ|_PROT_WRITE)
+	if close {
+		text, state = _PROT_READ, _PROT_NONE
+	}
+	if r := captureText; r[0] != r[1] {
+		linux.Syscall6(linux.SYS_MPROTECT, r[0], r[1]-r[0], text, 0, 0, 0)
+	}
+	for _, r := range captureLabels {
+		if r[0] != r[1] {
+			linux.Syscall6(linux.SYS_MPROTECT, r[0], r[1]-r[0], state, 0, 0, 0)
+		}
+	}
+}
+
+// captureFault reports whether the fault c describes is a touch of a
+// closed range; if so, it records it for the running initializer
+// function, with the stack of gp, which touched it, and opens them.
+//
+//go:nowritebarrierrec
+func captureFault(c *sigctxt, gp *g) bool {
+	if !capture.closed {
+		return false
+	}
+	a := c.fault()
+	var k captureKind
+	if a >= captureText[0] && a < captureText[1] {
+		k = capCode
+	}
+	for _, r := range captureLabels {
+		if a >= r[0] && a < r[1] {
+			k = capState
+		}
+	}
+	if k == 0 {
+		return false
+	}
+	if t := capture.cur; t != nil {
+		e := &t.effects[capture.fn]
+		if e.kind == 0 {
+			e.kind, e.arg = k, a
+			if sp := c.sigsp(); gp != nil && sp >= gp.stack.lo && sp < gp.stack.hi {
+				var u unwinder
+				u.initAt(c.sigpc(), sp, c.siglr(), gp, unwindSilentErrors|unwindTrap)
+				e.n = tracebackPCs(&u, 0, e.pcs[:])
+			}
+		}
+	}
+	captureProtect(false)
+	return true
+}
+
 //go:linkname syscall_runtime_captureEnviron syscall.runtime_captureEnviron
 func syscall_runtime_captureEnviron() { captureNote(capEnviron, 0) }
+
+//go:linkname godebug_runtime_captureGodebug internal/godebug.runtime_captureGodebug
+func godebug_runtime_captureGodebug() { captureNote(capGodebug, 0) }
 
 func captureNewproc(fn *funcval) {
 	captureNote(capGoroutine, 0)

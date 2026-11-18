@@ -8181,7 +8181,9 @@ func doInit1(t *initTask) {
 		}
 		firstFunc := add(unsafe.Pointer(t), 8)
 		for i := uint32(0); i < t.nfns; i++ {
-			capture.fn = i
+			if capture.on {
+				captureFn(i)
+			}
 			p := add(firstFunc, uintptr(i)*goarch.PtrSize)
 			f := *(*func())(unsafe.Pointer(&p))
 			f()
