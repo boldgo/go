@@ -240,11 +240,8 @@ func captureStack(buf []byte, all bool) int {
 }
 
 func captureNewproc(fn *funcval) {
-	if capture.cur == nil {
-		newproc(fn)
-		return
-	}
 	captureNote(capGoroutine, 0)
+	newproc(fn)
 }
 
 func captureLockOSThread() {

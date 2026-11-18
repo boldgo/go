@@ -6735,7 +6735,7 @@ func retake(now int64) uint32 {
 		if int64(pd.schedtick) != schedt {
 			pd.schedtick = uint32(schedt)
 			pd.schedwhen = now
-		} else if pd.schedwhen+forcePreemptNS <= now {
+		} else if pd.schedwhen+forcePreemptNS <= now && !capture.on {
 			preemptone(pp)
 			// If pp is in a syscall, preemptone doesn't work.
 			// The goroutine nor the thread can respond to a
