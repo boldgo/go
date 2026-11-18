@@ -198,25 +198,32 @@ func (ctxt *Link) initImage() {
 	}
 	var hashed map[string]loader.Sym
 	missing := map[string]string{} // by name, the package of the copy wanted
-	// A function some packages have copies of, local to each, such as a
-	// closure inlined, is the one of the package the image names.
-	var copies map[[2]string]loader.Sym
-	inPkg := func(name, pkg string) loader.Sym {
+	// A function can have copies by the same name that are not in the
+	// name table, content-addressed, such as a closure in a generic
+	// function's instantiation for a shape, or one inlined in several
+	// places: they are of the same code, and the image takes the one of
+	// the package its run had, if any.
+	var copies map[string][]loader.Sym
+	textCopy := func(name, pkg string) loader.Sym {
 		if copies == nil {
-			copies = map[[2]string]loader.Sym{}
+			copies = map[string][]loader.Sym{}
 			for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
-				if !ldr.SymType(i).IsText() {
-					continue
-				}
-				k := [2]string{ldr.SymName(i), ldr.SymPkg(i)}
-				if _, dup := copies[k]; dup {
-					copies[k] = 0
-				} else {
-					copies[k] = i
+				if ldr.SymType(i).IsText() {
+					n := ldr.SymName(i)
+					copies[n] = append(copies[n], i)
 				}
 			}
 		}
-		return copies[[2]string{name, pkg}]
+		cs := copies[name]
+		for _, c := range cs {
+			if ldr.SymPkg(c) == pkg {
+				return c
+			}
+		}
+		if len(cs) > 0 {
+			return cs[0]
+		}
+		return 0
 	}
 	target := func(name, pkg string, text bool) loader.Sym {
 		if s, ok := byName[name]; ok && s != 0 {
@@ -248,8 +255,8 @@ func (ctxt *Link) initImage() {
 		if s == 0 && img.Strict {
 			s = anyName(name)
 		}
-		if s == 0 && text && pkg != "" {
-			s = inPkg(name, pkg)
+		if s == 0 && text {
+			s = textCopy(name, pkg)
 		}
 		if s == 0 {
 			missing[name] = pkg
