@@ -113,6 +113,7 @@ var (
 	flagEntrySymbol   = flag.String("E", "", "set `entry` symbol name")
 	flagPruneWeakMap  = flag.Bool("pruneweakmap", true, "prune weak mapinit refs")
 	flagInitImage     = flag.String("initimage", "", "place the package state the init image `file` holds in the program's data, instead of running those initializers")
+	flagInitCapture   = flag.String("initcapture", "", "link a binary that runs the initializers, writes a report of what each did to `file`, and exits")
 	flagRandLayout    = flag.Int64("randlayout", 0, "randomize function layout")
 	flagAllErrors     = flag.Bool("e", false, "no limit on number of errors reported")
 	cpuprofile        = flag.String("cpuprofile", "", "write cpu profile to `file`")
@@ -378,6 +379,11 @@ func Main(arch *sys.Arch, theArch Arch) {
 
 	bench.Start("initimage")
 	ctxt.initImage()
+
+	if *flagInitCapture != "" {
+		bench.Start("initcapture")
+		ctxt.initCapture()
+	}
 
 	bench.Start("inittasks")
 	ctxt.inittasks()

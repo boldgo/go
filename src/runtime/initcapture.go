@@ -1,0 +1,177 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package runtime
+
+import (
+	"internal/goarch"
+	"internal/runtime/sys"
+	"unsafe"
+)
+
+// A capture binary runs the program's initializers and reports, for each
+// initializer function, the first thing it did that reads or changes the
+// machine, the process or the runtime, which an image of the state the
+// initializers leave cannot hold. The linker's -initcapture flag sets
+// initCapture to the file the report goes to, and routes the program's
+// calls of the functions that do such things to the capture wrappers. The
+// program stops before main.main.
+var initCapture string
+
+type captureKind uint8
+
+const (
+	capSyscall captureKind = 1 + iota
+	capClock
+	capRandom
+	capEnviron
+	capMachine
+	capCallers
+	capGoroutine
+	capTimer
+	capSignal
+	capFinalizer
+	capThread
+	capCgo
+	capExit
+	capGodebug
+)
+
+var captureKinds = [...]string{"", "syscall", "clock", "random", "environ", "machine", "callers", "goroutine", "timer", "signal", "finalizer", "thread", "cgo", "exit", "godebug"}
+
+type captureEffect struct {
+	kind captureKind
+	arg  uintptr
+	n    int
+	pcs  [16]uintptr
+}
+
+type captureTask struct {
+	t             *initTask
+	start, end    int64
+	allocs, bytes uint64
+	effects       []captureEffect // by initializer function
+}
+
+var capture struct {
+	on    bool
+	g     *g
+	fn    uint32
+	cur   *captureTask
+	tasks []*captureTask
+}
+
+func captureBegin() {
+	capture.on = true
+	capture.g = getg()
+	inittrace.id = getg().goid
+	inittrace.active = true
+}
+
+func captureStart(t *initTask) {
+	c := &captureTask{t: t, effects: make([]captureEffect, t.nfns)}
+	capture.tasks = append(capture.tasks, c)
+	c.allocs, c.bytes = inittrace.allocs, inittrace.bytes
+	c.start = nanotime()
+	capture.fn = 0
+	capture.cur = c
+}
+
+func captureEnd() {
+	c := capture.cur
+	c.end = nanotime()
+	c.allocs = inittrace.allocs - c.allocs
+	c.bytes = inittrace.bytes - c.bytes
+	capture.cur = nil
+}
+
+// captureNote records that the running initializer function did something
+// of kind k, unless it did something already, with the stack of the wrapper
+// that calls captureNote.
+//
+//go:nosplit
+func captureNote(k captureKind, arg uintptr) {
+	gp := getg()
+	c := capture.cur
+	if gp != capture.g || c == nil {
+		return
+	}
+	e := &c.effects[capture.fn]
+	if e.kind != 0 {
+		return
+	}
+	e.kind, e.arg = k, arg
+	pc, sp := sys.GetCallerPC(), sys.GetCallerSP()
+	systemstack(func() {
+		var u unwinder
+		u.initAt(pc, sp, 0, gp, unwindSilentErrors)
+		e.n = tracebackPCs(&u, 0, e.pcs[:])
+	})
+}
+
+// captureReport writes the report and exits.
+func captureReport(code int32) {
+	capture.on = false
+	capture.cur = nil
+	var b []byte
+	var sbuf [24]byte
+	num := func(v uint64) {
+		b = append(b, itoa(sbuf[:], v)...)
+	}
+	for _, c := range capture.tasks {
+		first := add(unsafe.Pointer(c.t), 8)
+		pkg := funcpkgpath(findfunc(*(*uintptr)(first)))
+		b = append(b, "init\t"...)
+		b = append(b, pkg...)
+		b = append(b, '\t')
+		num(uint64(c.start - runtimeInitTime))
+		b = append(b, '\t')
+		if c.end != 0 {
+			num(uint64(c.end - c.start))
+		} else {
+			b = append(b, '-')
+		}
+		b = append(b, '\t')
+		num(c.allocs)
+		b = append(b, '\t')
+		num(c.bytes)
+		b = append(b, '\n')
+		for i := range c.effects {
+			fn := *(*uintptr)(add(first, uintptr(i)*goarch.PtrSize))
+			b = append(b, "fn\t"...)
+			num(uint64(i))
+			b = append(b, '\t')
+			b = append(b, funcname(findfunc(fn))...)
+			b = append(b, '\n')
+			e := &c.effects[i]
+			if e.kind == 0 {
+				continue
+			}
+			b = append(b, "effect\t"...)
+			num(uint64(i))
+			b = append(b, '\t')
+			b = append(b, captureKinds[e.kind]...)
+			b = append(b, '\t')
+			num(uint64(e.arg))
+			b = append(b, '\t')
+			frames := CallersFrames(e.pcs[:e.n])
+			for k := 0; ; k++ {
+				f, more := frames.Next()
+				if k > 0 {
+					b = append(b, ';')
+				}
+				b = append(b, f.Function...)
+				if !more {
+					break
+				}
+			}
+			b = append(b, '\n')
+		}
+	}
+	b = append(b, "exit\t"...)
+	num(uint64(code))
+	b = append(b, '\n')
+	captureWrite(b)
+	exit(code)
+}

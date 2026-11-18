@@ -263,12 +263,18 @@ func main() {
 	// by package plugin). Run through the modules in dependency
 	// order (the order they are initialized by the dynamic
 	// loader, i.e. they are added to the moduledata linked list).
+	if initCapture != "" && GOOS == "linux" {
+		captureBegin()
+	}
 	last := lastmoduledatap // grab before loop starts. Any added modules after this point will do their own doInit calls.
 	for m := &firstmoduledata; true; m = m.next {
 		doInit(m.inittasks)
 		if m == last {
 			break
 		}
+	}
+	if capture.on {
+		captureReport(0)
 	}
 
 	// Disable init tracing after main init done to avoid overhead
@@ -8170,14 +8176,21 @@ func doInit1(t *initTask) {
 			throw("inittask with no functions")
 		}
 
+		if capture.on {
+			captureStart(t)
+		}
 		firstFunc := add(unsafe.Pointer(t), 8)
 		for i := uint32(0); i < t.nfns; i++ {
+			capture.fn = i
 			p := add(firstFunc, uintptr(i)*goarch.PtrSize)
 			f := *(*func())(unsafe.Pointer(&p))
 			f()
 		}
+		if capture.on {
+			captureEnd()
+		}
 
-		if inittrace.active {
+		if inittrace.active && debug.inittrace != 0 {
 			end := nanotime()
 			// Load stats non-atomically since tracinit is updated only by this init goroutine.
 			after := inittrace
