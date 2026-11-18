@@ -10,6 +10,7 @@ import (
 	"internal/abi"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -56,11 +57,17 @@ type Options struct {
 	// whether it must run at startup, as another analysis found.
 	Kept func(pkg, name string) bool
 	Log  io.Writer // if set, gets a report of what stays out and why
+	// Plan, if set, is the file to write what the next run must close
+	// for each initializer, for reads of the reach of those that run at
+	// startup.
+	Plan string
 }
 
 type conv struct {
 	in    *input
 	opt   Options
+	graph *graph // nil without the linker's graph
+	reach *reach
 	types map[uint64]*rtype
 	// patched holds the words the undo of the startup initializers'
 	// writes changed, with what they held.
@@ -124,10 +131,20 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 				f.kept, f.why = true, "kept by the analysis"
 			}
 		}
+	} else if _, err := os.Stat(report + ".graph"); err == nil {
+		if c.graph, err = readGraph(report + ".graph"); err != nil {
+			return nil, err
+		}
 	}
 	for pass := 1; ; pass++ {
 		c.keep = map[int32]string{}
-		c.undo()
+		c.restore()
+		if c.graph != nil {
+			c.reachPass()
+		}
+		if len(c.keep) == 0 {
+			c.undo()
+		}
 		if len(c.keep) == 0 {
 			c.walk()
 		}
@@ -139,6 +156,11 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		}
 		for f, why := range c.keep {
 			in.fns[f].kept, in.fns[f].why = true, why
+		}
+	}
+	if opt.Plan != "" && c.reach != nil {
+		if err := c.writePlan(opt.Plan); err != nil {
+			return nil, err
 		}
 	}
 	img := &Image{Strict: true, Syms: c.syms}
@@ -202,10 +224,6 @@ func runtimePkg(p string) bool {
 // not written yet when the capture ran them, and finds the others that
 // wrote over or into what those wrote or allocated.
 func (c *conv) undo() {
-	for i := len(c.patched) - 1; i >= 0; i-- {
-		c.put(c.patched[i].addr, c.patched[i].old)
-	}
-	c.patched = c.patched[:0]
 	in := c.in
 	keptWrote := map[uint64]int32{}
 	trans := make([]bool, len(in.writes))
@@ -252,6 +270,14 @@ func (c *conv) undo() {
 			c.put(w.addr, w.old)
 		}
 	}
+}
+
+// restore brings memory back to what the capture left.
+func (c *conv) restore() {
+	for i := len(c.patched) - 1; i >= 0; i-- {
+		c.put(c.patched[i].addr, c.patched[i].old)
+	}
+	c.patched = c.patched[:0]
 }
 
 func (c *conv) put(a, v uint64) {
@@ -729,14 +755,7 @@ func (c *conv) report(img *Image) {
 			byWhy["effect: "+f.effect]++
 			continue
 		}
-		k := f.why
-		if i := strings.Index(k, " in "); i > 0 {
-			k = k[:i]
-		}
-		if i := strings.Index(k, " after "); i > 0 {
-			k = k[:i]
-		}
-		byWhy[k]++
+		byWhy[whyKind(f.why)]++
 	}
 	var size, nobj int64
 	for _, s := range img.Syms {
@@ -747,6 +766,10 @@ func (c *conv) report(img *Image) {
 	}
 	fmt.Fprintf(w, "native image: %d initializers, %d run at startup (%d for their effects); %d packages imaged; %d symbols, %d new, %d bytes\n",
 		len(in.fns), kept, effect, len(img.Packages), len(img.Syms), nobj, size)
+	if c.reach != nil {
+		fmt.Fprintf(w, "native image: startup initializers reach %d globals and %d objects; %d symbols in the graph\n",
+			len(c.reach.globals), len(c.reach.objs), len(c.graph.syms))
+	}
 	for _, k := range slices.SortedFunc(maps.Keys(byWhy), func(a, b string) int { return byWhy[b] - byWhy[a] }) {
 		fmt.Fprintf(w, "  %5d %s\n", byWhy[k], k)
 	}
@@ -758,4 +781,24 @@ func (c *conv) report(img *Image) {
 	for _, u := range c.unblamed {
 		fmt.Fprintf(w, "unblamed: %s\n", u)
 	}
+}
+
+// whyKind is the kind of reason why, for counts.
+func whyKind(why string) string {
+	switch {
+	case strings.Contains(why, " after "):
+		return "writes over what a startup initializer wrote"
+	case strings.HasPrefix(why, "writes into an object of"):
+		return "writes into an object of a startup initializer"
+	case strings.HasSuffix(why, "can reach at startup"):
+		return "writes what a startup initializer can reach"
+	case strings.HasPrefix(why, "sets "):
+		return "sets a runtime setting"
+	}
+	for _, sep := range []string{" in ", " of ", ", which"} {
+		if i := strings.Index(why, sep); i > 0 {
+			why = why[:i]
+		}
+	}
+	return why
 }

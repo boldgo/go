@@ -50,6 +50,7 @@ type region struct {
 
 type allocRec struct {
 	addr, size, typ uint64
+	seq             uint64 // its place in the order of allocation
 	fn              int32
 }
 
@@ -279,8 +280,8 @@ func (in *input) readMem(file string) error {
 	}
 	na := u64()
 	in.allocs = make([]allocRec, 0, min(na, uint64(len(d))/32))
-	for range na {
-		a := allocRec{addr: u64(), size: u64(), typ: u64()}
+	for i := range na {
+		a := allocRec{addr: u64(), size: u64(), typ: u64(), seq: i}
 		a.fn = fnOf(u64())
 		in.allocs = append(in.allocs, a)
 	}

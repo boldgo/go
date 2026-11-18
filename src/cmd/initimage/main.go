@@ -97,13 +97,14 @@ func main() {
 	capture := flag.String("capture", "", "make the image from the run of a binary linked with -initcapture=`report`")
 	binary := flag.String("binary", "", "with -capture, the binary that ran")
 	keepFrom := flag.String("keep", "", "with -capture, leave to startup what the image `file` leaves to it")
+	plan := flag.String("plan", "", "with -capture, write to `file` what the next capture run must close, for each initializer")
 	flag.Usage = usage
 	flag.Parse()
 	if *capture != "" {
 		if *binary == "" || *out == "" || flag.NArg() != 0 {
 			usage()
 		}
-		captureImage(*capture, *binary, *keepFrom, *out)
+		captureImage(*capture, *binary, *keepFrom, *plan, *out)
 		return
 	}
 	if flag.NArg() != 1 || *out == "" {
@@ -863,8 +864,8 @@ func setXRead(r interp.Result, xset map[string]bool) string {
 }
 
 // captureImage writes the image of a capture's run.
-func captureImage(report, binary, keepFrom, out string) {
-	var opt native.Options
+func captureImage(report, binary, keepFrom, plan, out string) {
+	opt := native.Options{Plan: plan}
 	if *verbose {
 		opt.Log = os.Stderr
 	}

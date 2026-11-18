@@ -1,0 +1,628 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package native
+
+// The reach of the initializers that run at startup. Such an initializer
+// may take another path at startup than it took in the capture, and do
+// whatever its code can; the state the image holds must not depend on
+// that. Its reach is what the code it can run refers to, as the linker's
+// deadcode pass finds it from the program's entry, and what the globals
+// among that point to at that point of the run, through which it can also
+// call func values and the methods of types in interfaces. An imaged
+// initializer after it must neither write what it reaches nor read it;
+// writes are in the capture's log, and reads are caught by another run,
+// with that state on closed pages.
+
+import (
+	"bufio"
+	"cmd/internal/objabi"
+	"encoding/binary"
+	"fmt"
+	"internal/abi"
+	"io"
+	"os"
+	"slices"
+	"unicode"
+	"unicode/utf8"
+)
+
+type gsym struct {
+	name    string
+	flags   uint8
+	refs    []uint32
+	ifaces  []uint32
+	calls   []msig
+	named   []string
+	methods []gmethod
+}
+
+type msig struct {
+	name string
+	typ  uint32
+}
+
+type gmethod struct {
+	msig
+	ifn, tfn uint32
+}
+
+const (
+	gType    = 1
+	gUsed    = 2
+	gReflect = 4
+	gText    = 8
+	gNone    = ^uint32(0)
+)
+
+type graph struct {
+	syms   []gsym
+	byName map[string][]uint32
+}
+
+func readGraph(file string) (*graph, error) {
+	fd, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer fd.Close()
+	r := bufio.NewReaderSize(fd, 1<<20)
+	const magic = "initcapture graph 1\n"
+	head := make([]byte, len(magic))
+	if _, err := io.ReadFull(r, head); err != nil || string(head) != magic {
+		return nil, fmt.Errorf("%s: not a capture's graph", file)
+	}
+	var rerr error
+	var buf [4]byte
+	u32 := func() uint32 {
+		if _, err := io.ReadFull(r, buf[:]); err != nil && rerr == nil {
+			rerr = err
+		}
+		return binary.LittleEndian.Uint32(buf[:])
+	}
+	str := func() string {
+		n := u32()
+		if rerr != nil || n > 1<<24 {
+			rerr = fmt.Errorf("%s: corrupt", file)
+			return ""
+		}
+		b := make([]byte, n)
+		if _, err := io.ReadFull(r, b); err != nil && rerr == nil {
+			rerr = err
+		}
+		return string(b)
+	}
+	list := func() []uint32 {
+		n := u32()
+		if n == 0 || rerr != nil {
+			return nil
+		}
+		l := make([]uint32, n)
+		for i := range l {
+			l[i] = u32()
+		}
+		return l
+	}
+	n := u32()
+	g := &graph{syms: make([]gsym, n), byName: make(map[string][]uint32, n)}
+	for i := range g.syms {
+		s := &g.syms[i]
+		s.name = str()
+		f, err := r.ReadByte()
+		if err != nil && rerr == nil {
+			rerr = err
+		}
+		s.flags = f
+		s.refs = list()
+		s.ifaces = list()
+		for range u32() {
+			s.calls = append(s.calls, msig{str(), u32()})
+		}
+		for range u32() {
+			s.named = append(s.named, str())
+		}
+		for range u32() {
+			m := gmethod{msig: msig{str(), u32()}}
+			m.ifn, m.tfn = u32(), u32()
+			s.methods = append(s.methods, m)
+		}
+		if rerr != nil {
+			return nil, fmt.Errorf("%s: %v", file, rerr)
+		}
+		g.byName[s.name] = append(g.byName[s.name], uint32(i))
+	}
+	return g, nil
+}
+
+// A flood is deadcode's, from the roots it is given as it goes.
+type flood struct {
+	g       *graph
+	marked  []bool
+	used    []bool // converted to an interface
+	queue   []uint32
+	reflect bool
+	calls   map[msig]bool
+	named   map[string]bool
+	pending []gmethod
+	// globals are the data symbols marked since the last take.
+	globals []uint32
+}
+
+func newFlood(g *graph) *flood {
+	return &flood{g: g, marked: make([]bool, len(g.syms)), used: make([]bool, len(g.syms)),
+		calls: map[msig]bool{}, named: map[string]bool{}}
+}
+
+func (f *flood) mark(s uint32) {
+	if s == gNone || f.marked[s] {
+		return
+	}
+	f.marked[s] = true
+	f.queue = append(f.queue, s)
+}
+
+func (f *flood) markName(name string) {
+	for _, s := range f.g.byName[name] {
+		f.mark(s)
+	}
+}
+
+// use marks t converted to an interface; a type marked before is visited
+// again for its methods.
+func (f *flood) use(t uint32) {
+	if t == gNone || f.used[t] {
+		return
+	}
+	f.used[t] = true
+	if f.marked[t] {
+		f.queue = append(f.queue, t)
+	} else {
+		f.mark(t)
+	}
+}
+
+func (f *flood) run() {
+	for {
+		for len(f.queue) > 0 {
+			s := f.queue[len(f.queue)-1]
+			f.queue = f.queue[:len(f.queue)-1]
+			gs := &f.g.syms[s]
+			if gs.flags&gReflect != 0 {
+				f.reflect = true
+			}
+			isType := gs.flags&gType != 0
+			used := isType && f.used[s]
+			for _, r := range gs.refs {
+				if used && f.g.syms[r].flags&gType != 0 {
+					// Reflection gets from a type in an interface to its
+					// parts.
+					f.use(r)
+				} else {
+					f.mark(r)
+				}
+			}
+			for _, t := range gs.ifaces {
+				f.use(t)
+			}
+			for _, m := range gs.calls {
+				f.calls[m] = true
+			}
+			for _, n := range gs.named {
+				f.named[n] = true
+			}
+			if used {
+				for _, m := range gs.methods {
+					f.use(m.typ)
+					f.pending = append(f.pending, m)
+				}
+			}
+			if gs.flags&(gType|gText) == 0 && !used {
+				f.globals = append(f.globals, s)
+			}
+		}
+		rem := f.pending[:0]
+		for _, m := range f.pending {
+			if f.reflect && exported(m.name) || f.calls[m.msig] || f.named[m.name] {
+				f.mark(m.ifn)
+				f.mark(m.tfn)
+			} else {
+				rem = append(rem, m)
+			}
+		}
+		f.pending = rem
+		if len(f.queue) == 0 {
+			return
+		}
+	}
+}
+
+func exported(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
+}
+
+// reach is the state of a reach pass.
+type reach struct {
+	f   *flood
+	cur int32 // what is reached now is frozen from this function on
+	// Frozen globals, by address, and objects, by their start, with the
+	// function they are frozen from.
+	globals map[uint64]int32
+	objs    map[uint64]int32
+	work    []reachItem
+}
+
+type reachItem struct {
+	a uint64
+	t *rtype
+}
+
+// reachPass finds the state the initializers that run at startup reach,
+// in the order the program runs them, and keeps those imaged ones that
+// write it. It starts and ends with memory as the capture left it.
+func (c *conv) reachPass() {
+	in := c.in
+	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}}
+	c.reach = rs
+	for i := len(in.writes) - 1; i >= 0; i-- {
+		c.put(in.writes[i].addr, in.writes[i].old)
+	}
+	wi := 0
+	var dirty []uint64
+	for fi, fn := range in.fns {
+		start := wi
+		for wi < len(in.writes) && in.writes[wi].fn == int32(fi) {
+			wi++
+		}
+		ws := in.writes[start:wi]
+		if !fn.kept && c.keep[int32(fi)] == "" {
+			for _, w := range ws {
+				if c.transparent(w.addr) {
+					continue
+				}
+				if from, ok := c.frozenAt(w.addr); ok {
+					c.keep[int32(fi)] = "writes " + c.where(w.addr) + ", which " + c.fnName(from) + " can reach at startup"
+					break
+				}
+			}
+		}
+		rs.cur = int32(fi)
+		if fn.kept || c.keep[int32(fi)] != "" {
+			rs.f.markName(c.rootName(fn))
+			c.reachDrain()
+		}
+		dirty = dirty[:0]
+		for _, w := range ws {
+			c.put(w.addr, w.nw)
+			if a, ok := c.frozenStart(w.addr); ok {
+				dirty = append(dirty, a)
+			}
+		}
+		// What the writes put in frozen state is reached from the next
+		// function on.
+		rs.cur = int32(fi + 1)
+		slices.Sort(dirty)
+		for _, a := range slices.Compact(dirty) {
+			c.reachAgain(a)
+		}
+		c.reachDrain()
+	}
+	if wi != len(in.writes) {
+		panic("native: writes out of order")
+	}
+}
+
+func (c *conv) rootName(fn *fnInfo) string {
+	return objabi.PathToPrefix(fn.pkg) + "." + fn.name
+}
+
+// frozenAt returns the function from which the state at a is frozen.
+func (c *conv) frozenAt(a uint64) (int32, bool) {
+	rs := c.reach
+	if r := c.in.region(a); r != nil && r.heap {
+		o, _ := c.in.object(a)
+		if o == nil {
+			return 0, false
+		}
+		f, ok := rs.objs[o.addr]
+		return f, ok
+	}
+	s, _ := c.in.symAt(a)
+	if s == nil {
+		return 0, false
+	}
+	f, ok := rs.globals[s.addr]
+	return f, ok
+}
+
+// frozenStart returns the start of the frozen object or global holding a.
+func (c *conv) frozenStart(a uint64) (uint64, bool) {
+	rs := c.reach
+	if r := c.in.region(a); r != nil && r.heap {
+		o, _ := c.in.object(a)
+		if o == nil {
+			return 0, false
+		}
+		_, ok := rs.objs[o.addr]
+		return o.addr, ok
+	}
+	s, _ := c.in.symAt(a)
+	if s == nil {
+		return 0, false
+	}
+	_, ok := rs.globals[s.addr]
+	return s.addr, ok
+}
+
+// reachAgain walks a frozen object or global again, for what writes put
+// in it.
+func (c *conv) reachAgain(a uint64) {
+	if r := c.in.region(a); r != nil && r.heap {
+		o, end := c.in.object(a)
+		c.reachObjWalk(o, end)
+		return
+	}
+	s, _ := c.in.symAt(a)
+	if t := c.globalType(s); t != nil {
+		c.reach.work = append(c.reach.work, reachItem{s.addr, t})
+	}
+}
+
+func (c *conv) globalType(s *symInfo) *rtype {
+	ts, ok := c.in.byName[s.gotype]
+	if s.gotype == "" || !ok {
+		return nil
+	}
+	t, err := c.typeAt(c.in.syms[ts].addr)
+	if err != nil {
+		return nil
+	}
+	return t
+}
+
+// reachDrain floods from what was marked and walks the memory of what
+// that reaches, until neither finds more.
+func (c *conv) reachDrain() {
+	rs := c.reach
+	for {
+		rs.f.run()
+		for _, g := range rs.f.globals {
+			if i, ok := c.in.byName[rs.f.g.syms[g].name]; ok {
+				c.reachGlobal(&c.in.syms[i])
+			}
+		}
+		rs.f.globals = rs.f.globals[:0]
+		if len(rs.work) == 0 {
+			return
+		}
+		for len(rs.work) > 0 {
+			it := rs.work[len(rs.work)-1]
+			rs.work = rs.work[:len(rs.work)-1]
+			c.reachVal(it.a, it.t)
+		}
+	}
+}
+
+// reachGlobal freezes the global s, if it is program state, and walks it.
+func (c *conv) reachGlobal(s *symInfo) {
+	rs := c.reach
+	sec := c.in.section(s.addr)
+	if sec == nil || !sec.write || c.transparent(s.addr) {
+		return
+	}
+	if _, ok := rs.globals[s.addr]; ok {
+		return
+	}
+	rs.globals[s.addr] = rs.cur
+	if t := c.globalType(s); t != nil {
+		rs.work = append(rs.work, reachItem{s.addr, t})
+	}
+}
+
+func (c *conv) reachObj(o *allocRec, end uint64) {
+	if o == nil || o.fn < 0 || c.runtimeObj(o) {
+		return
+	}
+	if _, ok := c.reach.objs[o.addr]; ok {
+		return
+	}
+	c.reach.objs[o.addr] = c.reach.cur
+	c.reachObjWalk(o, end)
+}
+
+func (c *conv) reachObjWalk(o *allocRec, end uint64) {
+	if o == nil || o.typ == 0 {
+		return
+	}
+	t, err := c.typeAt(o.typ)
+	if err != nil || t.size == 0 {
+		return
+	}
+	c.layout(t)
+	if len(t.ptrs) == 0 && !t.closure {
+		return
+	}
+	for off := uint64(0); off+t.size <= end-o.addr; off += t.size {
+		c.reach.work = append(c.reach.work, reachItem{o.addr + off, t})
+		if t.closure {
+			break
+		}
+	}
+}
+
+// reachPtr adds what p points to, a value of type t if known.
+func (c *conv) reachPtr(p uint64) {
+	if p == 0 {
+		return
+	}
+	if c.in.isHeap(p) {
+		c.reachObj(c.in.object(p))
+		return
+	}
+	s, _ := c.in.symAt(p)
+	sec := c.in.section(p)
+	if s == nil || sec == nil || sec.exec {
+		return
+	}
+	// Static data refers to what the graph has; a global is also state.
+	c.reach.f.markName(s.name)
+	c.reachGlobal(s)
+}
+
+// reachVal adds what the value of type t at a points to.
+func (c *conv) reachVal(a uint64, t *rtype) {
+	c.layout(t)
+	if len(t.ptrs) == 0 && !t.closure {
+		return
+	}
+	f := c.reach.f
+	switch t.kind {
+	case abi.String:
+		// Bytes.
+	case abi.Slice, abi.Pointer, abi.UnsafePointer, abi.Map, abi.Chan:
+		p, _ := c.word(a)
+		c.reachPtr(p)
+	case abi.Func:
+		p, _ := c.word(a)
+		if p == 0 {
+			return
+		}
+		if c.in.isHeap(p) {
+			c.reachPtr(p)
+			return
+		}
+		if code, ok := c.word(p); ok {
+			if name, ok := c.funcAt(code); ok {
+				f.markName(name)
+			}
+		}
+	case abi.Interface:
+		tw, _ := c.word(a)
+		dw, _ := c.word(a + 8)
+		if tw == 0 {
+			return
+		}
+		var dyn *rtype
+		if t.iface {
+			typ, ok := uint64(0), false
+			if s, off := c.in.symAt(tw); s != nil && off == 0 {
+				f.markName(s.name)
+				typ, ok = c.word(tw + 8)
+			} else if it, found := c.in.itabs[tw]; found {
+				typ, ok = it[1], true
+			}
+			if !ok {
+				return
+			}
+			dyn, _ = c.typeAt(typ)
+		} else {
+			dyn, _ = c.typeAt(tw)
+		}
+		if dyn == nil {
+			return
+		}
+		if dyn.name != "" {
+			for _, s := range f.g.byName["type:"+dyn.name] {
+				f.use(s)
+			}
+		}
+		if dw == 0 {
+			return
+		}
+		if dyn.tflag&abi.TFlagDirectIface != 0 {
+			c.reachVal(a+8, dyn)
+		} else {
+			c.reachPtr(dw)
+		}
+	case abi.Array:
+		c.layout(t.elem)
+		if len(t.elem.ptrs) == 0 && !t.elem.closure {
+			return
+		}
+		for i := range t.len {
+			c.reachVal(a+i*t.elem.size, t.elem)
+		}
+	case abi.Struct:
+		if t.closure {
+			if code, ok := c.word(a); ok {
+				if name, ok := c.funcAt(code); ok {
+					f.markName(name)
+				}
+			}
+		}
+		for _, fd := range t.fields {
+			c.reachVal(a+fd.off, fd.typ)
+		}
+	}
+}
+
+// writePlan writes what a run must close for each initializer, for the
+// linker (globals by name) and the runtime: "g from name", "a from seq"
+// and "k fn" for the initializers that run at startup.
+func (c *conv) writePlan(file string) error {
+	in := c.in
+	rs := c.reach
+	fd, err := os.Create(file)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(fd)
+	type ent struct {
+		from int32
+		key  string
+	}
+	var gs []ent
+	for a, from := range rs.globals {
+		if s, _ := in.symAt(a); s != nil {
+			gs = append(gs, ent{from, s.name})
+		}
+	}
+	slices.SortFunc(gs, func(x, y ent) int {
+		if x.from != y.from {
+			return int(x.from - y.from)
+		}
+		if x.key < y.key {
+			return -1
+		}
+		if x.key > y.key {
+			return 1
+		}
+		return 0
+	})
+	for _, g := range gs {
+		fmt.Fprintf(w, "g %d %s\n", g.from, g.key)
+	}
+	type oent struct {
+		from int32
+		seq  uint64
+	}
+	var objs []oent
+	for a, from := range rs.objs {
+		if o, _ := in.object(a); o != nil {
+			objs = append(objs, oent{from, o.seq})
+		}
+	}
+	slices.SortFunc(objs, func(x, y oent) int {
+		if x.seq < y.seq {
+			return -1
+		}
+		if x.seq > y.seq {
+			return 1
+		}
+		return 0
+	})
+	for _, o := range objs {
+		fmt.Fprintf(w, "a %d %d\n", o.from, o.seq)
+	}
+	for i, f := range in.fns {
+		if f.kept {
+			fmt.Fprintf(w, "k %d\n", i)
+		}
+	}
+	if err := w.Flush(); err != nil {
+		fd.Close()
+		return err
+	}
+	return fd.Close()
+}

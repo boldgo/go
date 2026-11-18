@@ -486,6 +486,9 @@ func deadcode(ctxt *Link) {
 	if *flagPruneWeakMap {
 		d.mapinitcleanup()
 	}
+	if *flagInitCapture != "" {
+		d.captureGraph()
+	}
 }
 
 // methodsig is a typed method signature (name + type).
