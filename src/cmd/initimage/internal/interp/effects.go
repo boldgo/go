@@ -310,6 +310,7 @@ type effectRun struct {
 	// store through a pointer the analysis does not follow can reach.
 	gesc    map[*ssa.Global]bool
 	changed bool
+	passes  int
 	// prior holds the code of the initializers run at startup before
 	// this one that can write state it loads func values from, which the
 	// analysis follows for the values it stores, as it is not of the reach;
@@ -379,6 +380,7 @@ func (c *Census) effectReach(idx int32, fns []*ssa.Function) reachInfo {
 		}
 		for r.changed = true; r.changed; {
 			r.changed = false
+			r.passes++
 			for k := 0; k < len(r.list); k++ {
 				r.scan(r.list[k])
 			}
@@ -396,7 +398,7 @@ func (c *Census) effectReach(idx int32, fns []*ssa.Function) reachInfo {
 		}
 	}
 	if whyReach {
-		fmt.Fprintf(os.Stderr, "reach %s: %d functions, %d prior, %d types, refl %v, wild %q\n", pkg.Pkg.Path(), len(r.list), len(r.prior), r.types.Len(), r.refl, r.wildAt)
+		fmt.Fprintf(os.Stderr, "reach %s: %d functions, %d prior, %d types, %d passes, refl %v, wild %q\n", pkg.Pkg.Path(), len(r.list), len(r.prior), r.types.Len(), r.passes, r.refl, r.wildAt)
 		if r.reflAt != nil {
 			fmt.Fprintf(os.Stderr, "\treflection call via %s; %d names\n", r.chain(*r.reflAt, 30), len(r.names))
 			if r.anyMethod {
