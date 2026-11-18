@@ -83,7 +83,8 @@ type section struct {
 	addr, size uint64
 	exec       bool
 	write      bool
-	prog       *elf.Section
+	prog       *elf.Section // read-only data
+	code       *elf.Section
 	data       []byte
 }
 
@@ -205,6 +206,9 @@ func (in *input) readBinary(file string) error {
 		sec := section{addr: s.Addr, size: s.Size, exec: s.Flags&elf.SHF_EXECINSTR != 0, write: s.Flags&elf.SHF_WRITE != 0}
 		if s.Type != elf.SHT_NOBITS && !sec.exec && !sec.write {
 			sec.prog = s
+		}
+		if s.Type != elf.SHT_NOBITS && sec.exec {
+			sec.code = s
 		}
 		in.secs = append(in.secs, sec)
 	}
@@ -360,6 +364,16 @@ func (in *input) bytes(a, n uint64) []byte {
 		s.data = d
 	}
 	return s.data[a-s.addr : a-s.addr+n]
+}
+
+// text fills b with the code at a.
+func (in *input) text(a uint64, b []byte) bool {
+	s := in.section(a)
+	if s == nil || s.code == nil || a+uint64(len(b)) > s.addr+s.size {
+		return false
+	}
+	_, err := s.code.ReadAt(b, int64(a-s.addr))
+	return err == nil
 }
 
 func (in *input) word(a uint64) (uint64, bool) {

@@ -90,12 +90,16 @@ type conv struct {
 	maps   map[uint64]string
 	n      int
 	// keep is what this pass found must run at startup, and why.
-	keep      map[int32]string
-	paths     map[int32]string // how what a kept one writes is reached, for the log
-	unblamed  []string
-	semantic  map[string]bool
-	transpSym map[string]bool
-	rtTypes   map[uint64]bool // types of the runtime's own objects
+	keep  map[int32]string
+	paths map[int32]string // how what a kept one writes is reached, for the log
+	// initOnlyAt holds the globals of initOnlyState the program does not
+	// write but in their initializers; texts are functions by name.
+	initOnlyAt map[uint64]bool
+	texts      map[string][]*symInfo
+	unblamed   []string
+	semantic   map[string]bool
+	transpSym  map[string]bool
+	rtTypes    map[uint64]bool // types of the runtime's own objects
 }
 
 type root struct {
@@ -158,6 +162,7 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		if c.graph, err = readGraph(report + ".graph"); err != nil {
 			return nil, err
 		}
+		c.initOnly()
 	}
 	c.paths = map[int32]string{}
 	for pass := 1; ; pass++ {
@@ -219,6 +224,10 @@ func (c *conv) transparent(a uint64) bool {
 	}
 	if c.semantic[s.name] {
 		return false
+	}
+	if strings.Contains(s.name, "..typeAssert.") || strings.Contains(s.name, "..interfaceSwitch.") {
+		// The runtime's caches of type switches and assertions.
+		return true
 	}
 	return runtimePkg(s.pkg) || c.transpSym[s.name]
 }

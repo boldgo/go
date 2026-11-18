@@ -55,7 +55,10 @@ const (
 	gUsed    = 2
 	gReflect = 4
 	gText    = 8
-	gNone    = ^uint32(0)
+	// gInitOnly marks state that startup initializers cannot change,
+	// which the flood does not follow but to code.
+	gInitOnly = 16
+	gNone     = ^uint32(0)
 )
 
 type graph struct {
@@ -229,7 +232,11 @@ func (f *flood) run() {
 			}
 			isType := gs.flags&gType != 0
 			used := isType && f.used[s]
+			initOnly := gs.flags&gInitOnly != 0
 			for _, r := range gs.refs {
+				if initOnly && f.g.syms[r].flags&gText == 0 {
+					continue
+				}
 				if used && f.g.syms[r].flags&gType != 0 {
 					// Reflection gets from a type in an interface to its
 					// parts.
@@ -253,7 +260,7 @@ func (f *flood) run() {
 					f.pending = append(f.pending, pendingMethod{m, s})
 				}
 			}
-			if gs.flags&(gType|gText) == 0 && !used {
+			if gs.flags&(gType|gText) == 0 && !used && !initOnly {
 				f.globals = append(f.globals, s)
 			}
 		}
@@ -506,7 +513,7 @@ func (c *conv) reachDrain() {
 func (c *conv) reachGlobal(s *symInfo) bool {
 	rs := c.reach
 	sec := c.in.section(s.addr)
-	if sec == nil || !sec.write || c.transparent(s.addr) {
+	if sec == nil || !sec.write || c.transparent(s.addr) || c.initOnlyAt[s.addr] {
 		return false
 	}
 	if _, ok := rs.globals[s.addr]; ok {
