@@ -62,7 +62,12 @@ var capture struct {
 	tasks []*captureTask
 }
 
+// captureBegin starts the capture, which is the same every run: with the
+// fixed seed randinit uses, one P, no collections and, as
+// captureNewproc does not start them, no goroutines but this one.
 func captureBegin() {
+	GOMAXPROCS(1)
+	setGCPercent(-1)
 	capture.on = true
 	capture.g = getg()
 	inittrace.id = getg().goid

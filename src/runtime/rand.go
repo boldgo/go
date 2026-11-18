@@ -58,6 +58,10 @@ func randinit() {
 			readTimeRandom(seed[:])
 		}
 	}
+	if initCapture != "" {
+		// A capture run is the same every time.
+		*seed = [32]byte{1}
+	}
 	globalRand.state.Init(*seed)
 	clear(seed[:])
 
