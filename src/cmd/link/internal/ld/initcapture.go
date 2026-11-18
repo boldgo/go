@@ -293,6 +293,24 @@ func (ctxt *Link) captureFreezeLayout() {
 		}
 		return a < b
 	}
+	// The runtime reads its state and that of the packages it imports
+	// from any thread, the signal handler's too: none of it is closed.
+	rtPkgs := map[string]bool{"runtime/cgo": true}
+	var addDeps func(l *sym.Library)
+	addDeps = func(l *sym.Library) {
+		if l == nil || rtPkgs[l.Pkg] {
+			return
+		}
+		rtPkgs[l.Pkg] = true
+		for _, d := range l.Imports {
+			addDeps(d)
+		}
+	}
+	addDeps(ctxt.LibraryByPkg["runtime"])
+	runtimeState := func(s loader.Sym) bool {
+		n := ldr.SymName(s)
+		return strings.HasPrefix(n, "runtime.") || strings.HasPrefix(n, "internal/runtime/") || rtPkgs[ldr.SymPkg(s)]
+	}
 	captureFreezeRank = map[loader.Sym]int32{}
 	sc := bufio.NewScanner(f)
 	sc.Buffer(nil, 1<<20)
@@ -306,7 +324,7 @@ func (ctxt *Link) captureFreezeLayout() {
 			Exitf("-initcapturefreeze: bad line %q", sc.Text())
 		}
 		s := byName[fs[2]]
-		if s == 0 || ldr.SymSize(s) == 0 {
+		if s == 0 || ldr.SymSize(s) == 0 || runtimeState(s) {
 			continue
 		}
 		switch k := ldr.SymType(s); k {

@@ -91,6 +91,7 @@ type conv struct {
 	n      int
 	// keep is what this pass found must run at startup, and why.
 	keep      map[int32]string
+	paths     map[int32]string // how what a kept one writes is reached, for the log
 	unblamed  []string
 	semantic  map[string]bool
 	transpSym map[string]bool
@@ -158,6 +159,7 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 			return nil, err
 		}
 	}
+	c.paths = map[int32]string{}
 	for pass := 1; ; pass++ {
 		c.keep = map[int32]string{}
 		c.restore()
@@ -819,6 +821,11 @@ func (c *conv) report(img *Image) {
 	for _, f := range in.fns {
 		if f.kept && f.effect == "" {
 			fmt.Fprintf(w, "keep %s.%s: %s\n", f.pkg, f.name, f.why)
+		}
+	}
+	for i, f := range in.fns {
+		if p, ok := c.paths[int32(i)]; ok && f.kept {
+			fmt.Fprintf(w, "path %s.%s: %s\n", f.pkg, f.name, p)
 		}
 	}
 	for _, u := range c.unblamed {

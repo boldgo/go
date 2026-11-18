@@ -146,14 +146,25 @@ type flood struct {
 	reflect bool
 	calls   map[msig]bool
 	named   map[string]bool
-	pending []gmethod
+	pending []pendingMethod
 	// globals are the data symbols marked since the last take.
 	globals []uint32
+	// parent is what marked each symbol: the symbol it was reached
+	// from, or gNone for a root or one reached from memory, at mem's.
+	parent []uint32
+	mem    map[uint32]uint64
+	cur    uint32
+}
+
+type pendingMethod struct {
+	gmethod
+	owner uint32
 }
 
 func newFlood(g *graph) *flood {
 	return &flood{g: g, marked: make([]bool, len(g.syms)), used: make([]bool, len(g.syms)),
-		calls: map[msig]bool{}, named: map[string]bool{}}
+		calls: map[msig]bool{}, named: map[string]bool{},
+		parent: make([]uint32, len(g.syms)), mem: map[uint32]uint64{}, cur: gNone}
 }
 
 func (f *flood) mark(s uint32) {
@@ -161,6 +172,7 @@ func (f *flood) mark(s uint32) {
 		return
 	}
 	f.marked[s] = true
+	f.parent[s] = f.cur
 	f.queue = append(f.queue, s)
 }
 
@@ -168,6 +180,24 @@ func (f *flood) markName(name string) {
 	for _, s := range f.g.byName[name] {
 		f.mark(s)
 	}
+}
+
+// markFrom marks the symbols of a name memory at a refers to.
+func (f *flood) markFrom(name string, a uint64) {
+	for _, s := range f.g.byName[name] {
+		if !f.marked[s] {
+			f.mem[s] = a
+		}
+		f.mark(s)
+	}
+}
+
+// useFrom marks t converted to an interface in memory at a.
+func (f *flood) useFrom(t uint32, a uint64) {
+	if t != gNone && !f.marked[t] {
+		f.mem[t] = a
+	}
+	f.use(t)
 }
 
 // use marks t converted to an interface; a type marked before is visited
@@ -189,6 +219,7 @@ func (f *flood) run() {
 		for len(f.queue) > 0 {
 			s := f.queue[len(f.queue)-1]
 			f.queue = f.queue[:len(f.queue)-1]
+			f.cur = s
 			gs := &f.g.syms[s]
 			if gs.flags&gReflect != 0 {
 				f.reflect = true
@@ -216,7 +247,7 @@ func (f *flood) run() {
 			if used {
 				for _, m := range gs.methods {
 					f.use(m.typ)
-					f.pending = append(f.pending, m)
+					f.pending = append(f.pending, pendingMethod{m, s})
 				}
 			}
 			if gs.flags&(gType|gText) == 0 && !used {
@@ -226,6 +257,7 @@ func (f *flood) run() {
 		rem := f.pending[:0]
 		for _, m := range f.pending {
 			if f.reflect && exported(m.name) || f.calls[m.msig] || f.named[m.name] {
+				f.cur = m.owner
 				f.mark(m.ifn)
 				f.mark(m.tfn)
 			} else {
@@ -234,6 +266,7 @@ func (f *flood) run() {
 		}
 		f.pending = rem
 		if len(f.queue) == 0 {
+			f.cur = gNone
 			return
 		}
 	}
@@ -256,6 +289,12 @@ type reach struct {
 	// image clears.
 	pools map[uint64]bool
 	work  []reachItem
+	// via is, for a frozen object or global reached through memory, where
+	// the pointer to it is, and gsym, for a global the code reaches, its
+	// symbol in the graph; from is where the pointer the walk follows is.
+	via  map[uint64]uint64
+	gsym map[uint64]uint32
+	from uint64
 }
 
 type reachItem struct {
@@ -268,7 +307,8 @@ type reachItem struct {
 // write it. It starts and ends with memory as the capture left it.
 func (c *conv) reachPass() {
 	in := c.in
-	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, pools: map[uint64]bool{}}
+	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, pools: map[uint64]bool{},
+		via: map[uint64]uint64{}, gsym: map[uint64]uint32{}}
 	c.reach = rs
 	for i := len(in.writes) - 1; i >= 0; i-- {
 		c.put(in.writes[i].addr, in.writes[i].old)
@@ -291,6 +331,9 @@ func (c *conv) reachPass() {
 					}
 					if from, ok := c.frozenAt(a); ok {
 						c.keep[int32(fi)] = "writes " + c.where(a) + ", which " + c.fnName(from-1) + " can reach at startup"
+						if c.opt.Log != nil {
+							c.paths[int32(fi)] = c.reachPath(a)
+						}
 						break check
 					}
 				}
@@ -362,6 +405,47 @@ func (c *conv) frozenStart(a uint64) (uint64, bool) {
 	return s.addr, ok
 }
 
+// reachPath tells how the initializers that run at startup reach a.
+func (c *conv) reachPath(a uint64) string {
+	rs, f := c.reach, c.reach.f
+	var b strings.Builder
+	b.WriteString(c.where(a))
+	hops := 0
+	for hops < 64 {
+		start, ok := c.frozenStart(a)
+		if !ok {
+			break
+		}
+		if v, ok := rs.via[start]; ok {
+			a = v
+			b.WriteString(" <- " + c.where(a))
+			hops++
+			continue
+		}
+		g, ok := rs.gsym[start]
+		if !ok {
+			break
+		}
+		a = 0
+		for s := g; hops < 64; hops++ {
+			p := f.parent[s]
+			if p == gNone {
+				if m, ok := f.mem[s]; ok && m != 0 {
+					a = m
+					b.WriteString(" <- " + c.where(a))
+				}
+				break
+			}
+			b.WriteString(" <- " + f.g.syms[p].name)
+			s = p
+		}
+		if a == 0 {
+			break
+		}
+	}
+	return b.String()
+}
+
 // reachAgain walks a frozen object or global again, for what writes put
 // in it.
 func (c *conv) reachAgain(a uint64) {
@@ -394,9 +478,12 @@ func (c *conv) reachDrain() {
 	rs := c.reach
 	for {
 		rs.f.run()
+		rs.from = 0
 		for _, g := range rs.f.globals {
 			if i, ok := c.in.byName[rs.f.g.syms[g].name]; ok {
-				c.reachGlobal(&c.in.syms[i])
+				if a := c.in.syms[i].addr; c.reachGlobal(&c.in.syms[i]) {
+					rs.gsym[a] = g
+				}
 			}
 		}
 		rs.f.globals = rs.f.globals[:0]
@@ -412,19 +499,24 @@ func (c *conv) reachDrain() {
 }
 
 // reachGlobal freezes the global s, if it is program state, and walks it.
-func (c *conv) reachGlobal(s *symInfo) {
+// It reports whether s is new to the frozen.
+func (c *conv) reachGlobal(s *symInfo) bool {
 	rs := c.reach
 	sec := c.in.section(s.addr)
 	if sec == nil || !sec.write || c.transparent(s.addr) {
-		return
+		return false
 	}
 	if _, ok := rs.globals[s.addr]; ok {
-		return
+		return false
 	}
 	rs.globals[s.addr] = rs.cur
+	if rs.from != 0 {
+		rs.via[s.addr] = rs.from
+	}
 	if t := c.globalType(s); t != nil {
 		rs.work = append(rs.work, reachItem{s.addr, t})
 	}
+	return true
 }
 
 func (c *conv) reachObj(o *allocRec, end uint64) {
@@ -435,6 +527,9 @@ func (c *conv) reachObj(o *allocRec, end uint64) {
 		return
 	}
 	c.reach.objs[o.addr] = c.reach.cur
+	if c.reach.from != 0 {
+		c.reach.via[o.addr] = c.reach.from
+	}
 	c.reachObjWalk(o, end)
 }
 
@@ -473,7 +568,7 @@ func (c *conv) reachPtr(p uint64) {
 		return
 	}
 	// Static data refers to what the graph has; a global is also state.
-	c.reach.f.markName(s.name)
+	c.reach.f.markFrom(s.name, c.reach.from)
 	c.reachGlobal(s)
 }
 
@@ -484,6 +579,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 		return
 	}
 	f := c.reach.f
+	c.reach.from = a
 	switch t.kind {
 	case abi.String:
 		// Bytes.
@@ -501,7 +597,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 		}
 		if code, ok := c.word(p); ok {
 			if name, _, ok := c.funcAt(code); ok {
-				f.markName(name)
+				f.markFrom(name, a)
 			}
 		}
 	case abi.Interface:
@@ -531,7 +627,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 		}
 		if dyn.name != "" {
 			for _, s := range f.g.byName["type:"+dyn.name] {
-				f.use(s)
+				f.useFrom(s, a)
 			}
 		}
 		if dw == 0 {
@@ -554,7 +650,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 		if t.closure {
 			if code, ok := c.word(a); ok {
 				if name, _, ok := c.funcAt(code); ok {
-					f.markName(name)
+					f.markFrom(name, a)
 				}
 			}
 		}
