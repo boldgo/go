@@ -182,6 +182,12 @@ func (m *captureMemState) sync(log bool) {
 					continue
 				}
 				p := s.base + off + uintptr(k)*physPageSize
+				if captureFrozenAt(p) {
+					// Closed since the last clear, so not written; the
+					// kernel may still say it was, for the whole of a
+					// mapping changed since.
+					continue
+				}
 				sh := add(s.copy, p-s.base)
 				if heap {
 					if sp := spanOf(p); sp == nil || sp.state.get() != mSpanInUse {

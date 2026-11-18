@@ -160,7 +160,12 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	noscan := typ == nil || !typ.Pointers()
 	rec := roundupsize(size, noscan)
 	if noscan && size < maxTinySize {
+		// The tiny allocator records a new block's size, and nothing
+		// for an object in one it has.
 		rec = 0
+		if o.size == maxTinySize {
+			rec = o.size
+		}
 	}
 	if rec != o.size && f.bad == 0 {
 		f.bad = o.seq + 1
