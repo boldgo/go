@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"internal/runtime/sys"
 	"internal/runtime/syscall/linux"
 	"unsafe"
 )
@@ -311,9 +312,23 @@ func syscall_runtime_captureEnviron() { captureNote(capEnviron, 0) }
 //go:linkname godebug_runtime_captureGodebug internal/godebug.runtime_captureGodebug
 func godebug_runtime_captureGodebug() { captureNote(capGodebug, 0) }
 
+// captureNewproc starts a goroutine and, in an initializer function,
+// notes it, with the stack that started it; newproc leaves it in runnext.
 func captureNewproc(fn *funcval) {
-	captureNote(capGoroutine, 0)
 	newproc(fn)
+	gp := getg()
+	ng := gp.m.p.ptr().runnext.ptr()
+	if capture.cur == nil || ng == nil {
+		return
+	}
+	k := captureKid{g: ng, goid: ng.goid}
+	pc, sp := sys.GetCallerPC(), sys.GetCallerSP()
+	systemstack(func() {
+		var u unwinder
+		u.initAt(pc, sp, 0, gp, unwindSilentErrors)
+		k.n = tracebackPCs(&u, 0, k.pcs[:])
+	})
+	capture.kids = append(capture.kids, k)
 }
 
 func captureLockOSThread() {

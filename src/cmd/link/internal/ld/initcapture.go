@@ -90,6 +90,13 @@ func runtimeOwn(pkg string) bool {
 	return pkg == "runtime" || strings.HasPrefix(pkg, "internal/runtime/")
 }
 
+// captureExcept lists, by function, packages whose calls keep going to it.
+var captureExcept = map[string][]string{
+	// sync.Pool sizes its per-P array by it; an image holds no pool's
+	// contents.
+	"runtime.GOMAXPROCS": {"sync"},
+}
+
 // captureTo, in a capture link, returns the wrapper that a call from s to
 // rs goes to instead, or 0.
 var captureTo func(s, rs loader.Sym) loader.Sym
@@ -113,8 +120,8 @@ func (ctxt *Link) initCapture() {
 	}
 	ldr := ctxt.loader
 	type route struct {
-		wrapper loader.Sym
-		from    map[string]bool
+		wrapper      loader.Sym
+		from, except map[string]bool
 	}
 	routes := map[loader.Sym]route{}
 	for _, h := range captureHooks {
@@ -126,7 +133,10 @@ func (ctxt *Link) initCapture() {
 		if w == 0 {
 			Exitf("-initcapture: no %s", h.wrapper)
 		}
-		r := route{wrapper: w}
+		r := route{wrapper: w, except: map[string]bool{}}
+		for _, p := range captureExcept[h.fn] {
+			r.except[p] = true
+		}
 		if h.from != nil {
 			r.from = map[string]bool{}
 			for _, p := range h.from {
@@ -141,7 +151,7 @@ func (ctxt *Link) initCapture() {
 			return 0
 		}
 		pkg := ldr.SymPkg(s)
-		if r.from != nil && !r.from[pkg] || r.from == nil && runtimeOwn(pkg) {
+		if r.from != nil && !r.from[pkg] || r.from == nil && runtimeOwn(pkg) || r.except[pkg] {
 			return 0
 		}
 		return r.wrapper

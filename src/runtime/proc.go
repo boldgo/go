@@ -8187,6 +8187,9 @@ func doInit1(t *initTask) {
 			p := add(firstFunc, uintptr(i)*goarch.PtrSize)
 			f := *(*func())(unsafe.Pointer(&p))
 			f()
+			if capture.on {
+				captureFnDone()
+			}
 		}
 		if capture.on {
 			captureEnd()

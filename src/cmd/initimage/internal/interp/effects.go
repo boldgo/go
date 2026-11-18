@@ -264,7 +264,7 @@ type effectRun struct {
 	// code of prior; with refl, as reflection makes interfaces of what
 	// values of those types hold, the types they are made of. named
 	// holds those that are named types or pointers to them, not
-	// instances, by identity.
+	// instances, by declaration, which is how they are identical.
 	types typeutil.Map
 	named map[namedKey]bool
 	// invokes holds the methods an interface call can reach, as of
@@ -513,7 +513,7 @@ func (r *effectRun) addc(c callee, anyArgs bool) {
 }
 
 type namedKey struct {
-	t   *types.Named
+	obj *types.TypeName
 	ptr bool
 }
 
@@ -532,7 +532,7 @@ func keyOf(t types.Type) (namedKey, bool) {
 	if !ok || n.TypeArgs().Len() > 0 {
 		return namedKey{}, false
 	}
-	return namedKey{n, ptr}, true
+	return namedKey{n.Obj(), ptr}, true
 }
 
 func (r *effectRun) hasType(t types.Type) bool {

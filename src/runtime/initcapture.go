@@ -60,6 +60,14 @@ type captureEffect struct {
 	pcs  [16]uintptr
 }
 
+// A captureKid is a goroutine the running initializer function started.
+type captureKid struct {
+	g    *g
+	goid uint64
+	n    int
+	pcs  [16]uintptr
+}
+
 type captureTask struct {
 	t             *initTask
 	start, end    int64
@@ -74,6 +82,7 @@ var capture struct {
 	fn     uint32
 	cur    *captureTask
 	tasks  []*captureTask
+	kids   []captureKid
 }
 
 // captureBegin starts the capture, which is the same every run: with the
@@ -88,6 +97,7 @@ func captureBegin() {
 	inittrace.id = getg().goid
 	inittrace.active = true
 	debug.malloc = true
+	capture.kids = make([]captureKid, 0, 64)
 }
 
 func captureStart(t *initTask) {
@@ -101,7 +111,39 @@ func captureStart(t *initTask) {
 
 func captureFn(i uint32) {
 	capture.fn = i
+	capture.kids = capture.kids[:0]
 	captureProtect(true)
+}
+
+// captureFnDone records, for an initializer function that did nothing
+// else, a goroutine it started that has not exited, which it leaves to the
+// program.
+func captureFnDone() {
+	e := &capture.cur.effects[capture.fn]
+	for i := range capture.kids {
+		k := &capture.kids[i]
+		if e.kind == 0 && k.g.goid == k.goid && readgstatus(k.g) != _Gdead {
+			e.kind, e.n, e.pcs = capGoroutine, k.n, k.pcs
+		}
+	}
+	capture.kids = capture.kids[:0]
+}
+
+// captureOurs reports whether gp runs for the running initializer
+// function: it is the goroutine running the initializers, or one the
+// function started.
+//
+//go:nosplit
+func captureOurs(gp *g) bool {
+	if gp == capture.g {
+		return true
+	}
+	for i := range capture.kids {
+		if k := &capture.kids[i]; k.g == gp && k.goid == gp.goid {
+			return true
+		}
+	}
+	return false
 }
 
 func captureEnd() {
@@ -120,7 +162,7 @@ func captureEnd() {
 func captureNote(k captureKind, arg uintptr) {
 	gp := getg()
 	c := capture.cur
-	if gp != capture.g || c == nil {
+	if c == nil || !captureOurs(gp) {
 		return
 	}
 	e := &c.effects[capture.fn]
