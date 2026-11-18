@@ -6,8 +6,16 @@
 
 package runtime
 
+import "unsafe"
+
 func captureWrite(b []byte) {
 	throw("initcapture: not supported on " + GOOS)
 }
 
 func captureProtect(close bool) {}
+
+func captureMemBegin()                                        {}
+func captureMemFn()                                           {}
+func captureMemFnDone()                                       {}
+func captureMemDump()                                         {}
+func captureAlloc(x unsafe.Pointer, size uintptr, typ *_type) {}

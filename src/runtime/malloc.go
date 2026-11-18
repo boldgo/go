@@ -1926,6 +1926,9 @@ func postMallocgcDebug(x unsafe.Pointer, elemsize uintptr, typ *_type) {
 		// Init functions are executed sequentially in a single goroutine.
 		inittrace.bytes += uint64(elemsize)
 	}
+	if capture.on {
+		captureAlloc(x, elemsize, typ)
+	}
 
 	if traceAllocFreeEnabled() {
 		trace := traceAcquire()

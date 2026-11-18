@@ -98,6 +98,7 @@ func captureBegin() {
 	inittrace.active = true
 	debug.malloc = true
 	capture.kids = make([]captureKid, 0, 64)
+	captureMemBegin()
 }
 
 func captureStart(t *initTask) {
@@ -112,6 +113,7 @@ func captureStart(t *initTask) {
 func captureFn(i uint32) {
 	capture.fn = i
 	capture.kids = capture.kids[:0]
+	captureMemFn()
 	captureProtect(true)
 }
 
@@ -119,6 +121,8 @@ func captureFn(i uint32) {
 // else, a goroutine it started that has not exited, which it leaves to the
 // program.
 func captureFnDone() {
+	captureProtect(false)
+	captureMemFnDone()
 	e := &capture.cur.effects[capture.fn]
 	for i := range capture.kids {
 		k := &capture.kids[i]
@@ -243,5 +247,6 @@ func captureReport(code int32) {
 	num(uint64(code))
 	b = append(b, '\n')
 	captureWrite(b)
+	captureMemDump()
 	exit(code)
 }
