@@ -187,6 +187,13 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 			in.fns[f].kept, in.fns[f].why = true, why
 		}
 	}
+	if opt.Log != nil && c.reach != nil {
+		for i, f := range in.fns {
+			if _, ok := c.frozenAt(f.arg); ok && f.effect == "frozen" && c.paths[int32(i)] == "" {
+				c.paths[int32(i)] = c.reachPath(f.arg)
+			}
+		}
+	}
 	if opt.Plan != "" && c.reach != nil {
 		if err := c.writePlan(opt.Plan); err != nil {
 			return nil, err
