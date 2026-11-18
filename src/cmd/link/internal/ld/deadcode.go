@@ -149,6 +149,13 @@ func (d *deadcodePass) flood() {
 		relocs := d.ldr.Relocs(symIdx)
 		var usedInIface bool
 
+		// A capture's image is made by the types of the globals.
+		if *flagInitCapture != "" && !isgotype {
+			if t := d.ldr.SymGoType(symIdx); t != 0 {
+				d.mark(t, symIdx)
+			}
+		}
+
 		if isgotype {
 			if d.dynlink {
 				// When dynamic linking, a type may be passed across DSO

@@ -544,8 +544,14 @@ func funcLitOf(name string) (pkg, shapes string, ok bool) {
 // tab-separated. Comparing the lines of two links tells what an init
 // image costs or saves for each package, static data the symbol table
 // leaves out too, and the addresses show the padding between symbols.
+// A capture link writes them to its report's file plus ".syms", with the
+// Go type of each global as a sixth field.
 func (ctxt *Link) dumpSizes() {
 	file := os.Getenv("GOLINK_SYMSIZES")
+	capture := *flagInitCapture != ""
+	if capture {
+		file = *flagInitCapture + ".syms"
+	}
 	if file == "" {
 		return
 	}
@@ -565,6 +571,14 @@ func (ctxt *Link) dumpSizes() {
 		b.WriteString(ldr.SymPkg(s))
 		b.WriteByte('\t')
 		b.WriteString(strconv.FormatInt(ldr.SymValue(s), 10))
+		if capture {
+			b.WriteByte('\t')
+			if t := ldr.SymGoType(s); t != 0 {
+				b.WriteString(ldr.SymName(t))
+			} else {
+				b.WriteByte('-')
+			}
+		}
 		b.WriteByte('\n')
 	}
 	if err := os.WriteFile(file, []byte(b.String()), 0o666); err != nil {
