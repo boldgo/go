@@ -246,7 +246,7 @@ func (in *input) readSyms(file string) error {
 	}
 	sort.SliceStable(in.syms, func(a, b int) bool { return in.syms[a].addr < in.syms[b].addr })
 	for i, s := range in.syms {
-		if _, ok := in.byName[s.name]; !ok {
+		if _, ok := in.byName[s.name]; !ok && s.name != "" {
 			in.byName[s.name] = i
 		}
 	}

@@ -132,7 +132,10 @@ func readGraph(file string) (*graph, error) {
 		if rerr != nil {
 			return nil, fmt.Errorf("%s: %v", file, rerr)
 		}
-		g.byName[s.name] = append(g.byName[s.name], uint32(i))
+		// The many symbols without a name are not one.
+		if s.name != "" {
+			g.byName[s.name] = append(g.byName[s.name], uint32(i))
+		}
 	}
 	return g, nil
 }
