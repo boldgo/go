@@ -26,7 +26,7 @@ import (
 // reflective call, 8 code), its references, its interface conversions,
 // its interface calls as name and type, its calls by name, and its
 // methods as name, type, and the two functions. Symbols are numbered in
-// the order of the file; a symbol the link dropped is 1<<32-1. Numbers
+// the order of the file; a symbol the link dropped, or DWARF, is 1<<32-1. Numbers
 // are little-endian uint32s, strings a length then the bytes.
 func (d *deadcodePass) captureGraph() {
 	ldr := d.ldr
@@ -35,7 +35,8 @@ func (d *deadcodePass) captureGraph() {
 	var syms []loader.Sym
 	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
 		ids[s] = none
-		if ldr.AttrReachable(s) {
+		// DWARF is never mapped, so no code reaches anything through it.
+		if ldr.AttrReachable(s) && !ldr.SymType(s).IsDWARF() {
 			ids[s] = uint32(len(syms))
 			syms = append(syms, s)
 		}
