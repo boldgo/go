@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unsafe"
 
 	"golang.org/x/tools/go/ssa"
@@ -175,6 +176,9 @@ type Result struct {
 	Steps int64
 	Reads map[*ssa.Package]int // loads of other packages' state
 	Cells int                  // cells reachable from the package's globals
+	// Reach is the time spent finding what the initializer, left to
+	// startup, can write.
+	Reach time.Duration
 	// Residual lists calls that must still run at startup, such as
 	// registrations with the runtime, whose arguments are static.
 	Residual []string
@@ -364,6 +368,8 @@ func (c *Census) Init(pkg *ssa.Package) (res Result) {
 	}
 	if len(s.failed) > 0 && s.failed[len(s.failed)-1].pkg == pkg && (flag != 0 || s.failed[len(s.failed)-1].fns != nil) {
 		fns := s.failed[len(s.failed)-1].fns
+		t := time.Now()
+		defer func() { res.Reach = time.Since(t) }()
 		info := c.effectReach(idx, fns)
 		if w, ok := writesOf(pkg.Pkg.Path()); ok && fns == nil {
 			r := map[int32]bool{idx: true}

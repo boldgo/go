@@ -171,13 +171,34 @@ func main() {
 			results[p] = interp.Result{Abort: &interp.Abort{Reason: fmt.Sprintf("the evaluation reached its budget of %d cells", *cellBudget)}}
 			continue
 		}
+		t := time.Now()
 		results[p] = c.Init(p)
 		cells += results[p].Cells
+		if d := time.Since(t); *verbose && d > 2*time.Second {
+			r := results[p]
+			what := "evaluated"
+			if r.Abort != nil {
+				what = r.Abort.Reason
+				if len(what) > 80 {
+					what = what[:80] + "..."
+				}
+			}
+			fmt.Fprintf(os.Stderr, "slow: %s: %v (%d steps; %v finding its reach): %s\n", p.Pkg.Path(), d.Round(time.Millisecond), r.Steps, r.Reach.Round(time.Millisecond), what)
+		}
 		if k%100 == 99 {
 			phase(fmt.Sprintf("evaluated %d of %d packages (%d cells)", k+1, len(order), cells))
 		}
 	}
 	phase(fmt.Sprintf("evaluate (%d cells)", cells))
+	if *verbose {
+		built := 0
+		for fn := range interp.AllFunctions(prog) {
+			if len(fn.Blocks) > 0 {
+				built++
+			}
+		}
+		fmt.Fprintf(os.Stderr, "functions: %d built, %d run\n", built, len(interp.Called))
+	}
 	xset := map[string]bool{}
 	for _, x := range cfg.XVars {
 		xset[prefixName(x)] = true

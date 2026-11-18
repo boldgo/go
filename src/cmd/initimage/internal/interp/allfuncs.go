@@ -68,3 +68,6 @@ func allFunctions(prog *ssa.Program) map[*ssa.Function]bool {
 	}
 	return seen
 }
+
+// AllFunctions returns every function of prog, as allFunctions does.
+func AllFunctions(prog *ssa.Program) map[*ssa.Function]bool { return allFunctions(prog) }
