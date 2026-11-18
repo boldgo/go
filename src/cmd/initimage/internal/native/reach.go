@@ -160,6 +160,7 @@ type flood struct {
 	parent []uint32
 	mem    map[uint32]uint64
 	cur    uint32
+	texts  int // functions marked
 }
 
 type pendingMethod struct {
@@ -180,6 +181,9 @@ func (f *flood) mark(s uint32) {
 	f.marked[s] = true
 	f.parent[s] = f.cur
 	f.queue = append(f.queue, s)
+	if f.g.syms[s].flags&gText != 0 {
+		f.texts++
+	}
 }
 
 func (f *flood) markName(name string) {
@@ -320,6 +324,7 @@ func (c *conv) reachPass() {
 	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, pools: map[uint64]bool{},
 		via: map[uint64]uint64{}, gsym: map[uint64]uint32{}}
 	c.reach = rs
+	c.floodSeen = map[string]bool{}
 	for i := len(in.writes) - 1; i >= 0; i-- {
 		c.put(in.writes[i].addr, in.writes[i].old)
 	}
@@ -352,8 +357,24 @@ func (c *conv) reachPass() {
 		// What a function reaches is frozen for those after it.
 		rs.cur = int32(fi + 1)
 		if fn.kept || c.keep[int32(fi)] != "" {
+			n, refl := rs.f.texts, rs.f.reflect
 			rs.f.markName(c.rootName(fn))
 			c.reachDrain()
+			if c.opt.Log != nil {
+				fmt.Fprintf(c.opt.Log, "flood %s: %d functions more, %d in all", c.rootName(fn), rs.f.texts-n, rs.f.texts)
+				for _, w := range []string{"reflect.Value.Set", "reflect.Value.SetMapIndex"} {
+					for _, g := range rs.f.g.byName[w] {
+						if rs.f.marked[g] && rs.f.parent[g] != gNone && !c.floodSeen[w] {
+							c.floodSeen[w] = true
+							fmt.Fprintf(c.opt.Log, ", reaches %s", w)
+						}
+					}
+				}
+				if rs.f.reflect && !refl {
+					fmt.Fprintf(c.opt.Log, ", calls methods by reflection")
+				}
+				fmt.Fprintln(c.opt.Log)
+			}
 		}
 		dirty = dirty[:0]
 		for _, w := range ws {

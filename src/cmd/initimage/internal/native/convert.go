@@ -96,6 +96,7 @@ type conv struct {
 	// write but in their initializers; texts are functions by name.
 	initOnlyAt map[uint64]bool
 	texts      map[string][]*symInfo
+	floodSeen  map[string]bool // for the log
 	unblamed   []string
 	semantic   map[string]bool
 	transpSym  map[string]bool
