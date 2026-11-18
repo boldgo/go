@@ -49,6 +49,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 
 	"cmd/initimage/internal/interp"
+	"cmd/initimage/internal/native"
 )
 
 // config is what the go command writes for the tool.
@@ -78,6 +79,7 @@ var verbose = flag.Bool("v", false, "report the packages without an image, and w
 
 func usage() {
 	fmt.Fprintf(os.Stderr, "usage: go tool initimage [-v] -o image.json config.json\n")
+	fmt.Fprintf(os.Stderr, "       go tool initimage [-v] -capture report -binary file [-keep image.json] -o image.json\n")
 	flag.PrintDefaults()
 	os.Exit(2)
 }
@@ -92,8 +94,18 @@ func main() {
 	memprofile := flag.String("memprofile", "", "write a heap profile to `file` before writing the image")
 	memory := flag.Int64("memory", 0, "keep the heap near `MB` megabytes where it can, as GOMEMLIMIT does (default: 3/4 of the memory available)")
 	cellBudget := flag.Int("cells", 0, "evaluate no more initializers once the state holds `n` cells, and leave the rest to startup (0: no limit)")
+	capture := flag.String("capture", "", "make the image from the run of a binary linked with -initcapture=`report`")
+	binary := flag.String("binary", "", "with -capture, the binary that ran")
+	keepFrom := flag.String("keep", "", "with -capture, leave to startup what the image `file` leaves to it")
 	flag.Usage = usage
 	flag.Parse()
+	if *capture != "" {
+		if *binary == "" || *out == "" || flag.NArg() != 0 {
+			usage()
+		}
+		captureImage(*capture, *binary, *keepFrom, *out)
+		return
+	}
 	if flag.NArg() != 1 || *out == "" {
 		usage()
 	}
@@ -848,4 +860,43 @@ func setXRead(r interp.Result, xset map[string]bool) string {
 		}
 	}
 	return ""
+}
+
+// captureImage writes the image of a capture's run.
+func captureImage(report, binary, keepFrom, out string) {
+	var opt native.Options
+	if *verbose {
+		opt.Log = os.Stderr
+	}
+	if keepFrom != "" {
+		data, err := os.ReadFile(keepFrom)
+		if err != nil {
+			log.Fatal(err)
+		}
+		var img interp.Image
+		if err := json.Unmarshal(data, &img); err != nil {
+			log.Fatalf("%s: %v", keepFrom, err)
+		}
+		// The packages it has an image of, and their initializers that
+		// still run.
+		imaged := map[string][]string{}
+		for _, p := range img.Packages {
+			imaged[p.Path] = p.Inits
+		}
+		opt.Kept = func(pkg, name string) bool {
+			inits, ok := imaged[pkg]
+			return !ok || slices.Contains(inits, name)
+		}
+	}
+	img, err := native.Convert(report, binary, opt)
+	if err != nil {
+		log.Fatal(err)
+	}
+	data, err := json.Marshal(img)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := os.WriteFile(out, data, 0o666); err != nil {
+		log.Fatal(err)
+	}
 }

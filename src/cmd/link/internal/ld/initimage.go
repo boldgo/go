@@ -37,6 +37,10 @@ type initImage struct {
 	// Version, if set, is the runtime.Version the image's initializers
 	// read, which must be the program's.
 	Version string
+	// Strict makes a global the image names that the program lacks an
+	// error: an image made from a capture of this program holds only
+	// globals it has.
+	Strict bool
 }
 
 // runtimeVersion is the program's runtime.Version.
@@ -114,6 +118,24 @@ func (ctxt *Link) initImage() {
 	}
 	syms := make([]loader.Sym, len(img.Syms))
 	byName := ctxt.imageClosures(img.Syms)
+	// Symbols local to their package, such as the compiler's static
+	// temporaries, are not in the name table; a name of one only is
+	// unambiguous.
+	var all map[string]loader.Sym
+	anyName := func(name string) loader.Sym {
+		if all == nil {
+			all = map[string]loader.Sym{}
+			for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
+				n := ldr.SymName(i)
+				if _, dup := all[n]; dup {
+					all[n] = 0
+				} else {
+					all[n] = i
+				}
+			}
+		}
+		return all[name]
+	}
 	// Read-only objects without pointers, such as strings, share the
 	// program's string data, or each other's, when their contents and
 	// alignment match.
@@ -153,6 +175,11 @@ func (ctxt *Link) initImage() {
 		}
 		if s.Global {
 			g := ldr.Lookup(s.Name, 0)
+			if g == 0 && img.Strict {
+				if g = anyName(s.Name); g == 0 {
+					Exitf("init image: no global %s", s.Name)
+				}
+			}
 			if g == 0 {
 				continue
 			}
@@ -193,6 +220,9 @@ func (ctxt *Link) initImage() {
 		}
 		if s == 0 && strings.HasPrefix(name, "go:itab.") {
 			s = ctxt.synthItab(name, hashed)
+		}
+		if s == 0 && img.Strict {
+			s = anyName(name)
 		}
 		if s == 0 {
 			missing[name] = true

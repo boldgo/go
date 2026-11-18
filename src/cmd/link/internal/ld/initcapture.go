@@ -272,8 +272,15 @@ func captureRange(ctxt *Link, name string, ranges [][2]loader.Sym) {
 }
 
 // captureTextEnd, after textaddress, ends the text on a page, so that the
-// runtime can close the last of it.
+// runtime can close the last of it. The symbols textaddress aligned to
+// pages are at their addresses already; the sections they are in must not
+// move to align them again.
 func (ctxt *Link) captureTextEnd() {
+	for _, sect := range Segtext.Sections {
+		if sect.Align == capturePage {
+			sect.Align = int32(Funcalign)
+		}
+	}
 	sect := Segtext.Sections[len(Segtext.Sections)-1]
 	sect.Length = uint64(Rnd(int64(sect.Vaddr+sect.Length), capturePage)) - sect.Vaddr
 }

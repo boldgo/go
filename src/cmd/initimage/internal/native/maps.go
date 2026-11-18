@@ -1,0 +1,290 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package native
+
+// Maps: the image holds a map as the runtime's static map
+// (internal/runtime/maps/static.go), a header marked static and a
+// read-only table of its entries in hash buckets, since a map's hashes
+// depend on keys the runtime picks at startup.
+
+import (
+	"encoding/binary"
+	"fmt"
+	"internal/abi"
+	"math/bits"
+	"sort"
+)
+
+const (
+	staticWriting = 0x80
+	staticWide    = 1 << 16
+	mapHeaderSize = 48
+	slotsPerGroup = 8
+
+	staticKey0 = 0x243f6a8885a308d3
+	staticKey1 = 0x13198a2e03707344
+	staticKey2 = 0xa4093822299f31d0
+	staticKey3 = 0x082efa98ec4e6c89
+	staticKey4 = 0x452821e638d01377
+)
+
+// mapSym returns the name of the image's map for the map header at p,
+// of type t, which the word at at points to.
+func (c *conv) mapSym(at, p uint64, t *rtype) (string, bool) {
+	if name, ok := c.maps[p]; ok {
+		return name, name != ""
+	}
+	c.maps[p] = ""
+	o, _ := c.in.object(p)
+	switch {
+	case o == nil || o.addr != p:
+		c.reject(at, "a map outside the objects the initializers allocated")
+		return "", false
+	case c.in.fns[o.fn].kept:
+		c.reject(at, "a map of "+c.fnName(o.fn)+", which runs at startup")
+		return "", false
+	}
+	hdr := c.bytes(p, mapHeaderSize)
+	le := binary.LittleEndian
+	used := le.Uint64(hdr)
+	dirPtr := le.Uint64(hdr[16:])
+	dirLen := le.Uint64(hdr[24:])
+	if hdr[34] != 0 {
+		c.reject(p+34, "a map being written")
+		return "", false
+	}
+	if used > 0 && !staticKey(t.key) {
+		c.reject(at, "a map keyed by "+t.key.name+", which the image cannot hash")
+		return "", false
+	}
+	type entry struct{ k, e uint64 }
+	var ents []entry
+	m := &t.m
+	group := func(g uint64) bool {
+		ctrl, ok := c.word(g)
+		if !ok {
+			return false
+		}
+		for i := range uint64(slotsPerGroup) {
+			if byte(ctrl>>(8*i))&0x80 != 0 {
+				continue
+			}
+			k := g + m.keysOff + i*m.keyStride
+			e := g + m.elemsOff + i*m.elemStride
+			if m.flags&abi.MapIndirectKey != 0 {
+				k, _ = c.word(k)
+			}
+			if m.flags&abi.MapIndirectElem != 0 {
+				e, _ = c.word(e)
+			}
+			ents = append(ents, entry{k, e})
+		}
+		return true
+	}
+	ok := true
+	switch {
+	case dirPtr == 0:
+	case dirLen == 0:
+		ok = group(dirPtr)
+	default:
+		seen := map[uint64]bool{}
+		for i := range dirLen {
+			tp, _ := c.word(dirPtr + 8*i)
+			if tp == 0 || seen[tp] {
+				continue
+			}
+			seen[tp] = true
+			data, _ := c.word(tp + 16)
+			mask, _ := c.word(tp + 24)
+			for g := uint64(0); g <= mask && ok; g++ {
+				ok = group(data + g*m.groupSize)
+			}
+		}
+	}
+	if !ok || uint64(len(ents)) != used {
+		c.reject(at, fmt.Sprintf("a map of %d entries with %d found", used, len(ents)))
+		return "", false
+	}
+	c.n++
+	name := fmt.Sprintf("go:initimage.%d", c.n)
+	c.maps[p] = name
+	n := uint64(len(ents))
+	pkg := c.in.fns[o.fn].pkg
+	tname := "map[" + t.key.name + "]" + t.elem.name
+	hdrSym := &ImageSym{Name: name, Size: mapHeaderSize, Data: make([]byte, mapHeaderSize), Pkg: pkg, Type: tname}
+	le.PutUint64(hdrSym.Data, n)
+	hdrSym.Data[34] = staticWriting
+	// The first write makes dirPtr point to the heap.
+	hdrSym.Ptrs = []int64{16}
+	c.add(hdrSym)
+	if n == 0 {
+		return name, true
+	}
+	kt, et := t.key, t.elem
+	ks, es := kt.size, et.size
+	type hashed struct {
+		entry
+		h   uint64
+		enc string
+	}
+	hs := make([]hashed, len(ents))
+	for i, e := range ents {
+		hs[i] = hashed{e, c.keyHash(e.k, kt), string(c.bytes(e.k, ks))}
+	}
+	buckets := uint64(1)
+	for buckets < n {
+		buckets <<= 1
+	}
+	mask := buckets - 1
+	sort.Slice(hs, func(a, b int) bool {
+		ba, bb := hs[a].h&mask, hs[b].h&mask
+		if ba != bb {
+			return ba < bb
+		}
+		if hs[a].h != hs[b].h {
+			return hs[a].h < hs[b].h
+		}
+		return hs[a].enc < hs[b].enc
+	})
+	keys := &ImageSym{Name: name + ".k", Size: int64(n * ks), RO: true, Align: int64(max(kt.align(), 1)), Pkg: pkg, Type: tname}
+	keys.Data = make([]byte, keys.Size)
+	elems := &ImageSym{Name: name + ".e", Size: int64(n * es), RO: true, Align: int64(max(et.align(), 1)), Pkg: pkg, Type: tname}
+	elems.Data = make([]byte, elems.Size)
+	tags := &ImageSym{Name: name + ".t", Size: int64(n), Data: make([]byte, n), RO: true, Align: 1, Pkg: pkg, Type: tname}
+	w := uint64(2)
+	if n >= staticWide {
+		w = 4
+	}
+	off := &ImageSym{Name: name + ".o", Size: int64((buckets + 1) * w), RO: true, Align: int64(w), Pkg: pkg, Type: tname}
+	off.Data = make([]byte, off.Size)
+	count := make([]uint64, buckets+1)
+	for i, e := range hs {
+		i := uint64(i)
+		copy(keys.Data[i*ks:], c.bytes(e.k, ks))
+		copy(elems.Data[i*es:], c.bytes(e.e, es))
+		tags.Data[i] = byte(e.h >> 56)
+		count[e.h&mask+1]++
+	}
+	for b := range buckets {
+		count[b+1] += count[b]
+	}
+	for b, n := range count {
+		if w == 2 {
+			le.PutUint16(off.Data[uint64(b)*w:], uint16(n))
+		} else {
+			le.PutUint32(off.Data[uint64(b)*w:], uint32(n))
+		}
+	}
+	tab := &ImageSym{Name: name + ".s", Size: 48, Data: make([]byte, 48), RO: true, Pkg: pkg, Type: tname}
+	le.PutUint64(tab.Data, n)
+	le.PutUint64(tab.Data[8:], mask)
+	reloc(tab, 16, keys.Name, 0, "")
+	if es > 0 {
+		reloc(tab, 24, elems.Name, 0, "")
+	} else {
+		reloc(tab, 24, keys.Name, 0, "")
+	}
+	reloc(tab, 32, tags.Name, 0, "")
+	reloc(tab, 40, off.Name, 0, "")
+	reloc(hdrSym, 16, tab.Name, 0, "")
+	c.add(tab, keys, tags, off)
+	if es > 0 {
+		c.add(elems)
+	}
+	// What the keys and elements point to.
+	for i, e := range hs {
+		i := uint64(i)
+		c.fix(keys, i*ks, e.k, kt)
+		c.fix(elems, i*es, e.e, et)
+	}
+	return name, true
+}
+
+// keyHash is the runtime's staticTypeHash of the key at a, of type t. A
+// struct of one field and an array of one element hash as that field or
+// element.
+func (c *conv) keyHash(a uint64, t *rtype) uint64 {
+	if t.tflag&abi.TFlagRegularMemory != 0 {
+		return staticHash(c.bytes(a, t.size))
+	}
+	h := uint64(staticKey2)
+	switch t.kind {
+	case abi.String:
+		p, _ := c.word(a)
+		n, _ := c.word(a + 8)
+		if n == 0 {
+			return staticHash(nil)
+		}
+		return staticHash(c.bytes(p, n))
+	case abi.Struct:
+		if len(t.fields) == 1 && t.fields[0].name != "_" {
+			return c.keyHash(a+t.fields[0].off, t.fields[0].typ)
+		}
+		for _, f := range t.fields {
+			if f.name != "_" {
+				h = staticMix(h^staticKey1, c.keyHash(a+f.off, f.typ)^staticKey3)
+			}
+		}
+	case abi.Array:
+		if t.len == 1 {
+			return c.keyHash(a, t.elem)
+		}
+		for i := range t.len {
+			h = staticMix(h^staticKey1, c.keyHash(a+i*t.elem.size, t.elem)^staticKey3)
+		}
+	}
+	return h
+}
+
+// staticHash is the runtime's hash of a static map's key bytes.
+func staticHash(p []byte) uint64 {
+	const (
+		key0 = staticKey0
+		key1 = staticKey1
+		key2 = staticKey2
+		key3 = staticKey3
+		key4 = staticKey4
+	)
+	mix := staticMix
+	le := binary.LittleEndian
+	r4 := func(b []byte) uint64 { return uint64(le.Uint32(b)) }
+	r8 := le.Uint64
+	n := len(p)
+	seed := uint64(key0)
+	var a, b uint64
+	switch {
+	case n == 0:
+		return seed
+	case n < 4:
+		a = uint64(p[0]) | uint64(p[n>>1])<<8 | uint64(p[n-1])<<16
+	case n < 8:
+		a, b = r4(p), r4(p[n-4:])
+	case n <= 16:
+		a, b = r8(p), r8(p[n-8:])
+	default:
+		off, l := 0, n
+		if l > 48 {
+			seed1, seed2 := seed, seed
+			for ; l > 48; l -= 48 {
+				seed = mix(r8(p[off:])^key1, r8(p[off+8:])^seed)
+				seed1 = mix(r8(p[off+16:])^key2, r8(p[off+24:])^seed1)
+				seed2 = mix(r8(p[off+32:])^key3, r8(p[off+40:])^seed2)
+				off += 48
+			}
+			seed ^= seed1 ^ seed2
+		}
+		for ; l > 16; l -= 16 {
+			seed = mix(r8(p[off:])^key1, r8(p[off+8:])^seed)
+			off += 16
+		}
+		a, b = r8(p[off+l-16:]), r8(p[off+l-8:])
+	}
+	return mix(key4^uint64(n), mix(a^key1, b^seed))
+}
+
+func staticMix(a, b uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	return hi ^ lo
+}
