@@ -81,6 +81,7 @@ type conv struct {
 	unblamed  []string
 	semantic  map[string]bool
 	transpSym map[string]bool
+	rtTypes   map[uint64]bool // types of the runtime's own objects
 }
 
 type root struct {
@@ -103,9 +104,10 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		return nil, err
 	}
 	c := &conv{
-		in:    in,
-		opt:   opt,
-		types: map[uint64]*rtype{},
+		in:      in,
+		opt:     opt,
+		types:   map[uint64]*rtype{},
+		rtTypes: map[uint64]bool{},
 		// Settings of the runtime a program sets as variables.
 		semantic: map[string]bool{"runtime.MemProfileRate": true},
 		// Registries of state the runtime's users keep for themselves
@@ -163,7 +165,7 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 func (c *conv) transparent(a uint64) bool {
 	if r := c.in.region(a); r != nil && r.heap {
 		o, _ := c.in.object(a)
-		return o == nil || o.fn < 0
+		return o == nil || o.fn < 0 || c.runtimeObj(o)
 	}
 	s, _ := c.in.symAt(a)
 	if s == nil {
@@ -173,6 +175,23 @@ func (c *conv) transparent(a uint64) bool {
 		return false
 	}
 	return runtimePkg(s.pkg) || c.transpSym[s.name]
+}
+
+// runtimeObj reports whether o is one the runtime allocated for itself
+// while an initializer ran, such as a goroutine's.
+func (c *conv) runtimeObj(o *allocRec) bool {
+	if o.typ == 0 {
+		return false
+	}
+	rt, ok := c.rtTypes[o.typ]
+	if !ok {
+		if t, err := c.typeAt(o.typ); err == nil {
+			n := strings.TrimLeft(t.name, "*[]0123456789")
+			rt = strings.HasPrefix(n, "runtime.")
+		}
+		c.rtTypes[o.typ] = rt
+	}
+	return rt
 }
 
 func runtimePkg(p string) bool {
