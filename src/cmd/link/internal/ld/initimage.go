@@ -80,6 +80,8 @@ type imageReloc struct {
 	Add  int64
 	Text bool
 	Kind string
+	// Pkg, for a function, is the package whose copy of it this is.
+	Pkg string
 }
 
 var (
@@ -194,7 +196,27 @@ func (ctxt *Link) initImage() {
 	}
 	var hashed map[string]loader.Sym
 	missing := map[string]bool{}
-	target := func(name string, text bool) loader.Sym {
+	// A function some packages have copies of, local to each, such as a
+	// closure inlined, is the one of the package the image names.
+	var copies map[[2]string]loader.Sym
+	inPkg := func(name, pkg string) loader.Sym {
+		if copies == nil {
+			copies = map[[2]string]loader.Sym{}
+			for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
+				if !ldr.SymType(i).IsText() {
+					continue
+				}
+				k := [2]string{ldr.SymName(i), ldr.SymPkg(i)}
+				if _, dup := copies[k]; dup {
+					copies[k] = 0
+				} else {
+					copies[k] = i
+				}
+			}
+		}
+		return copies[[2]string{name, pkg}]
+	}
+	target := func(name, pkg string, text bool) loader.Sym {
 		if s, ok := byName[name]; ok && s != 0 {
 			return s
 		}
@@ -223,6 +245,9 @@ func (ctxt *Link) initImage() {
 		}
 		if s == 0 && img.Strict {
 			s = anyName(name)
+		}
+		if s == 0 && text && pkg != "" {
+			s = inPkg(name, pkg)
 		}
 		if s == 0 {
 			missing[name] = true
@@ -259,7 +284,7 @@ func (ctxt *Link) initImage() {
 		}
 		sb.SetReadOnly(false)
 		for _, r := range s.Relocs {
-			t := target(r.Sym, r.Text)
+			t := target(r.Sym, r.Pkg, r.Text)
 			if t == 0 {
 				continue
 			}

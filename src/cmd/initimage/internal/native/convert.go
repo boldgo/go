@@ -50,6 +50,9 @@ type ImageReloc struct {
 	Add  int64  `json:",omitempty"`
 	Text bool   `json:",omitempty"`
 	Kind string `json:",omitempty"`
+	// Pkg, for a function, is the package whose copy of it this is, for
+	// one of which several have their own, such as a closure inlined.
+	Pkg string `json:",omitempty"`
 }
 
 type Options struct {
@@ -386,14 +389,15 @@ func (c *conv) drain() {
 		es := o.typ.size
 		if o.typ.closure {
 			code, _ := c.word(o.addr)
-			name, ok := c.funcAt(code)
+			name, pkg, ok := c.funcAt(code)
 			if !ok {
 				c.reject(o.addr, "a closure whose code the tool cannot find")
 				continue
 			}
 			zero(o.sym, 0)
 			reloc(o.sym, 0, name, 0, "")
-			o.sym.Relocs[len(o.sym.Relocs)-1].Text = true
+			r := &o.sym.Relocs[len(o.sym.Relocs)-1]
+			r.Text, r.Pkg = true, pkg
 			// Its variables.
 			for _, f := range o.typ.fields[1:] {
 				c.fix(o.sym, f.off, o.addr+f.off, f.typ)
@@ -666,29 +670,31 @@ func (c *conv) funcval(a, p uint64) (string, bool) {
 		c.reject(a, "a func value outside the program's memory")
 		return "", false
 	}
-	fn, ok := c.funcAt(code)
+	fn, pkg, ok := c.funcAt(code)
 	if !ok {
 		c.reject(a, "a func value whose code the tool cannot find")
 		return "", false
 	}
-	if name, ok := c.fvals[fn]; ok {
+	key := fn + "\x00" + pkg
+	if name, ok := c.fvals[key]; ok {
 		return name, true
 	}
 	name := fmt.Sprintf("go:initimage.f%d", len(c.fvals))
-	c.fvals[fn] = name
+	c.fvals[key] = name
 	c.add(&ImageSym{Name: name, Size: 8, Data: make([]byte, 8), RO: true,
-		Relocs: []ImageReloc{{Off: 0, Sym: fn, Text: true}}})
+		Relocs: []ImageReloc{{Off: 0, Sym: fn, Text: true, Pkg: pkg}}})
 	return name, true
 }
 
-// funcAt returns the function whose code starts at pc.
-func (c *conv) funcAt(pc uint64) (string, bool) {
+// funcAt returns the function whose code starts at pc, and the package
+// whose copy it is.
+func (c *conv) funcAt(pc uint64) (name, pkg string, ok bool) {
 	s, off := c.in.symAt(pc)
 	sec := c.in.section(pc)
 	if s == nil || off != 0 || sec == nil || !sec.exec {
-		return "", false
+		return "", "", false
 	}
-	return s.name, true
+	return s.name, s.pkg, true
 }
 
 // itab returns the symbol of the itab at p, held at a, and its type.

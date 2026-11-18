@@ -500,7 +500,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 			return
 		}
 		if code, ok := c.word(p); ok {
-			if name, ok := c.funcAt(code); ok {
+			if name, _, ok := c.funcAt(code); ok {
 				f.markName(name)
 			}
 		}
@@ -553,7 +553,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 	case abi.Struct:
 		if t.closure {
 			if code, ok := c.word(a); ok {
-				if name, ok := c.funcAt(code); ok {
+				if name, _, ok := c.funcAt(code); ok {
 					f.markName(name)
 				}
 			}
