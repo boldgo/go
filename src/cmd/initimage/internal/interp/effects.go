@@ -35,6 +35,7 @@ type effects struct {
 	prog    *ssa.Program
 	methods map[string][]*ssa.Function
 	invoke  typeutil.Map // interface → map[string][]*ssa.Function
+	atCall  map[*ssa.CallCommon][]*ssa.Function
 	// uses memoizes useOf; params, readOnlyParam: 1 if only read, 2 if
 	// not, 3 while being decided.
 	uses   map[useKey]globalUse
@@ -42,7 +43,7 @@ type effects struct {
 }
 
 func newEffects(prog *ssa.Program) *effects {
-	e := &effects{prog: prog, methods: map[string][]*ssa.Function{}, uses: map[useKey]globalUse{}, params: map[*ssa.Parameter]int8{}}
+	e := &effects{prog: prog, methods: map[string][]*ssa.Function{}, atCall: map[*ssa.CallCommon][]*ssa.Function{}, uses: map[useKey]globalUse{}, params: map[*ssa.Parameter]int8{}}
 	for fn := range allFunctions(prog) {
 		if recv := fn.Signature.Recv(); recv != nil && (fn.TypeParams().Len() == 0 || len(fn.TypeArgs()) > 0) {
 			e.methods[fn.Name()] = append(e.methods[fn.Name()], fn)
@@ -261,9 +262,15 @@ type effectRun struct {
 	// types holds the dynamic types the code can meet in interfaces:
 	// those it makes, those in the state it reaches, and those of the
 	// code of prior; with refl, as reflection makes interfaces of what
-	// values of those types hold, the types they are made of.
+	// values of those types hold, the types they are made of. named
+	// holds those that are named types or pointers to them, not
+	// instances, by identity.
 	types typeutil.Map
-	refl  bool
+	named map[namedKey]bool
+	// invokes holds the methods an interface call can reach, as of
+	// the number of types.
+	invokes map[*ssa.CallCommon]invokeSet
+	refl    bool
 	// reflCall is set if reflection can call what values hold; done
 	// holds the types whose methods and functions the analysis added.
 	reflCall bool
@@ -352,6 +359,8 @@ func (c *Census) effectReach(idx int32, fns []*ssa.Function) reachInfo {
 		rimpure:  map[*ssa.Global]bool{},
 
 		names:     map[string]bool{},
+		named:     map[namedKey]bool{},
+		invokes:   map[*ssa.CallCommon]invokeSet{},
 		funcSeen:  map[callee]bool{},
 		priorSeen: map[callee]bool{},
 		gesc:      map[*ssa.Global]bool{},
@@ -501,11 +510,44 @@ func (r *effectRun) addc(c callee, anyArgs bool) {
 	}
 }
 
+type namedKey struct {
+	t   *types.Named
+	ptr bool
+}
+
+type invokeSet struct {
+	types int
+	fns   []*ssa.Function
+}
+
+// keyOf returns t's key in named, if it has one.
+func keyOf(t types.Type) (namedKey, bool) {
+	ptr := false
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
+		t, ptr = p.Elem(), true
+	}
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok || n.TypeArgs().Len() > 0 {
+		return namedKey{}, false
+	}
+	return namedKey{n, ptr}, true
+}
+
+func (r *effectRun) hasType(t types.Type) bool {
+	if k, ok := keyOf(t); ok {
+		return r.named[k]
+	}
+	return r.types.At(t) != nil
+}
+
 func (r *effectRun) addType(t types.Type) {
-	if r.types.At(t) != nil {
+	if r.hasType(t) {
 		return
 	}
 	r.types.Set(t, true)
+	if k, ok := keyOf(t); ok {
+		r.named[k] = true
+	}
 	r.changed = true
 	if r.refl {
 		r.parts(t)
@@ -1441,13 +1483,23 @@ func ofReflect(t types.Type) bool {
 
 // methods returns the methods a method call cc can call.
 func (r *effectRun) methods(cc *ssa.CallCommon) []*ssa.Function {
-	all := r.c.effects.implementers(cc.Value.Type(), cc.Method.Name())
+	n := r.types.Len()
+	if s, ok := r.invokes[cc]; ok && s.types == n {
+		return s.fns
+	}
+	e := r.c.effects
+	all, ok := e.atCall[cc]
+	if !ok {
+		all = e.implementers(cc.Value.Type(), cc.Method.Name())
+		e.atCall[cc] = all
+	}
 	var out []*ssa.Function
 	for _, m := range all {
-		if r.types.At(m.Signature.Recv().Type()) != nil {
+		if r.hasType(m.Signature.Recv().Type()) {
 			out = append(out, m)
 		}
 	}
+	r.invokes[cc] = invokeSet{n, out}
 	return out
 }
 
