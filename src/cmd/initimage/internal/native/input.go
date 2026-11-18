@@ -29,6 +29,8 @@ type fnInfo struct {
 	pkg    string
 	name   string // in its package: init, init.0, ...
 	effect string // the kind of its first effect, if any
+	arg    uint64 // the effect's
+	frame  string // the effect's first frame outside the runtime
 	kept   bool   // it runs at startup
 	why    string
 }
@@ -88,6 +90,11 @@ type input struct {
 	secs    []section
 	heapLo  uint64
 	heapHi  uint64
+	// frozen is the number of ranges a run with a plan closed, and of
+	// objects it laid out alone; diverged, if set, how it went another
+	// way than the run the plan came from.
+	frozen   [2]int
+	diverged string
 }
 
 func read(report, bin string) (*input, error) {
@@ -138,9 +145,20 @@ func (in *input) readReport(file string) error {
 			fn.effect = f[2]
 			fn.kept = true
 			fn.why = f[2]
-			if len(f) > 4 {
-				fn.why += " at " + firstFrame(f[4])
+			if len(f) > 3 {
+				fn.arg, _ = strconv.ParseUint(f[3], 10, 64)
 			}
+			if len(f) > 4 {
+				fn.frame = firstFrame(f[4])
+				fn.why += " at " + fn.frame
+			}
+		case "frozen":
+			if len(f) > 2 {
+				in.frozen[0], _ = strconv.Atoi(f[1])
+				in.frozen[1], _ = strconv.Atoi(f[2])
+			}
+		case "diverged":
+			in.diverged = strings.Join(f[1:], " ")
 		}
 	}
 	return sc.Err()
@@ -362,7 +380,9 @@ func (in *input) object(a uint64) (*allocRec, uint64) {
 			es = r.n
 		}
 		slot := r.base + (o.addr-r.base)/es*es
-		end = slot + es
+		// A frozen object a run laid out alone is in a span larger than
+		// it.
+		end = min(slot+es, o.addr+o.size)
 	}
 	if a >= end {
 		return nil, 0

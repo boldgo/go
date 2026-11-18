@@ -61,6 +61,9 @@ type Options struct {
 	// for each initializer, for reads of the reach of those that run at
 	// startup.
 	Plan string
+	// After, if set, is the plan the capture ran with, from the round
+	// before, whose initializers that run at startup still do.
+	After string
 }
 
 type conv struct {
@@ -124,6 +127,22 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 			"reflect.ptrMap": true, "reflect.lookupCache": true, "reflect.funcLookupCache": true,
 			"reflect.layoutCache": true,
 		},
+	}
+	if in.diverged != "" {
+		return nil, fmt.Errorf("%s: the run went another way than the one its plan came from (%s)", report, in.diverged)
+	}
+	for _, f := range in.fns {
+		if f.effect == "frozen" {
+			f.why = "reads " + c.where(f.arg) + ", which an earlier initializer that runs at startup can reach"
+			if f.frame != "" {
+				f.why += ", at " + f.frame
+			}
+		}
+	}
+	if opt.After != "" {
+		if err := c.readAfter(opt.After); err != nil {
+			return nil, err
+		}
 	}
 	if opt.Kept != nil {
 		for _, f := range in.fns {
@@ -770,6 +789,16 @@ func (c *conv) report(img *Image) {
 		fmt.Fprintf(w, "native image: startup initializers reach %d globals and %d objects; %d symbols in the graph\n",
 			len(c.reach.globals), len(c.reach.objs), len(c.graph.syms))
 	}
+	if in.frozen[0] > 0 {
+		reads := 0
+		for _, f := range in.fns {
+			if f.effect == "frozen" {
+				reads++
+			}
+		}
+		fmt.Fprintf(w, "native image: the run closed %d ranges, %d objects alone; %d initializers read in them\n",
+			in.frozen[0], in.frozen[1], reads)
+	}
 	for _, k := range slices.SortedFunc(maps.Keys(byWhy), func(a, b string) int { return byWhy[b] - byWhy[a] }) {
 		fmt.Fprintf(w, "  %5d %s\n", byWhy[k], k)
 	}
@@ -792,6 +821,8 @@ func whyKind(why string) string {
 		return "writes into an object of a startup initializer"
 	case strings.HasSuffix(why, "can reach at startup"):
 		return "writes what a startup initializer can reach"
+	case strings.HasPrefix(why, "reads ") && strings.Contains(why, "runs at startup can reach"):
+		return "reads what a startup initializer can reach"
 	case strings.HasPrefix(why, "sets "):
 		return "sets a runtime setting"
 	}

@@ -38,9 +38,10 @@ const (
 	capGodebug
 	capCode
 	capState
+	capFrozen
 )
 
-var captureKinds = [...]string{"", "syscall", "clock", "random", "environ", "machine", "callers", "goroutine", "timer", "signal", "finalizer", "thread", "cgo", "exit", "godebug", "code", "state"}
+var captureKinds = [...]string{"", "syscall", "clock", "random", "environ", "machine", "callers", "goroutine", "timer", "signal", "finalizer", "thread", "cgo", "exit", "godebug", "code", "state", "frozen"}
 
 // captureText and captureLabels, which the linker sets, hold page-aligned
 // ranges: of the code that reads the machine, by its own instructions or
@@ -99,6 +100,7 @@ func captureBegin() {
 	debug.malloc = true
 	capture.kids = make([]captureKid, 0, 64)
 	captureMemBegin()
+	captureFreezeBegin()
 }
 
 func captureStart(t *initTask) {
@@ -114,6 +116,7 @@ func captureFn(i uint32) {
 	capture.fn = i
 	capture.kids = capture.kids[:0]
 	captureMemFn()
+	captureFreezeFn()
 	captureProtect(true)
 }
 
@@ -175,6 +178,7 @@ func captureNote(k captureKind, arg uintptr) {
 	}
 	e.kind, e.arg = k, arg
 	captureProtect(false)
+	captureFreezeOpen()
 	pc, sp := sys.GetCallerPC(), sys.GetCallerSP()
 	systemstack(func() {
 		var u unwinder
@@ -243,6 +247,7 @@ func captureReport(code int32) {
 			b = append(b, '\n')
 		}
 	}
+	b = captureFreezeReport(b, num)
 	b = append(b, "exit\t"...)
 	num(uint64(code))
 	b = append(b, '\n')

@@ -24,6 +24,8 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -245,7 +247,7 @@ func exported(name string) bool {
 // reach is the state of a reach pass.
 type reach struct {
 	f   *flood
-	cur int32 // what is reached now is frozen from this function on
+	cur int32 // what is reached now is frozen from this function on, the one after the reaching one
 	// Frozen globals, by address, and objects, by their start, with the
 	// function they are frozen from.
 	globals map[uint64]int32
@@ -282,12 +284,13 @@ func (c *conv) reachPass() {
 					continue
 				}
 				if from, ok := c.frozenAt(w.addr); ok {
-					c.keep[int32(fi)] = "writes " + c.where(w.addr) + ", which " + c.fnName(from) + " can reach at startup"
+					c.keep[int32(fi)] = "writes " + c.where(w.addr) + ", which " + c.fnName(from-1) + " can reach at startup"
 					break
 				}
 			}
 		}
-		rs.cur = int32(fi)
+		// What a function reaches is frozen for those after it.
+		rs.cur = int32(fi + 1)
 		if fn.kept || c.keep[int32(fi)] != "" {
 			rs.f.markName(c.rootName(fn))
 			c.reachDrain()
@@ -299,9 +302,6 @@ func (c *conv) reachPass() {
 				dirty = append(dirty, a)
 			}
 		}
-		// What the writes put in frozen state is reached from the next
-		// function on.
-		rs.cur = int32(fi + 1)
 		slices.Sort(dirty)
 		for _, a := range slices.Compact(dirty) {
 			c.reachAgain(a)
@@ -558,8 +558,11 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 }
 
 // writePlan writes what a run must close for each initializer, for the
-// linker (globals by name) and the runtime: "g from name", "a from seq"
-// and "k fn" for the initializers that run at startup.
+// linker (globals by name) and the runtime: "n allocations", "g from
+// name", "a from seq size" and "k fn why" for the initializers that run
+// at startup, which the next round reads back. Functions are numbered in
+// the order they run; one is frozen from that of the function after the
+// one that reaches it.
 func (c *conv) writePlan(file string) error {
 	in := c.in
 	rs := c.reach
@@ -568,6 +571,7 @@ func (c *conv) writePlan(file string) error {
 		return err
 	}
 	w := bufio.NewWriter(fd)
+	fmt.Fprintf(w, "n %d\n", len(in.allocs))
 	type ent struct {
 		from int32
 		key  string
@@ -594,13 +598,13 @@ func (c *conv) writePlan(file string) error {
 		fmt.Fprintf(w, "g %d %s\n", g.from, g.key)
 	}
 	type oent struct {
-		from int32
-		seq  uint64
+		from      int32
+		seq, size uint64
 	}
 	var objs []oent
 	for a, from := range rs.objs {
 		if o, _ := in.object(a); o != nil {
-			objs = append(objs, oent{from, o.seq})
+			objs = append(objs, oent{from, o.seq, o.size})
 		}
 	}
 	slices.SortFunc(objs, func(x, y oent) int {
@@ -613,11 +617,11 @@ func (c *conv) writePlan(file string) error {
 		return 0
 	})
 	for _, o := range objs {
-		fmt.Fprintf(w, "a %d %d\n", o.from, o.seq)
+		fmt.Fprintf(w, "a %d %d %d\n", o.from, o.seq, o.size)
 	}
 	for i, f := range in.fns {
 		if f.kept {
-			fmt.Fprintf(w, "k %d\n", i)
+			fmt.Fprintf(w, "k %d %s\n", i, f.why)
 		}
 	}
 	if err := w.Flush(); err != nil {
@@ -625,4 +629,28 @@ func (c *conv) writePlan(file string) error {
 		return err
 	}
 	return fd.Close()
+}
+
+// readAfter keeps the initializers the plan of the round before keeps,
+// for the reasons it gives.
+func (c *conv) readAfter(file string) error {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		kind, rest, _ := strings.Cut(line, " ")
+		if kind != "k" {
+			continue
+		}
+		n, why, _ := strings.Cut(rest, " ")
+		i, err := strconv.Atoi(n)
+		if err != nil || i < 0 || i >= len(c.in.fns) {
+			return fmt.Errorf("%s: bad line %q", file, line)
+		}
+		if f := c.in.fns[i]; !f.kept {
+			f.kept, f.why = true, why
+		}
+	}
+	return nil
 }

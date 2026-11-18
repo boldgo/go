@@ -2374,6 +2374,7 @@ func (state *dodataState) allocateSEHSections(ctxt *Link) {
 
 type symNameSize struct {
 	name       string
+	rank       int32 // a capture's frozen symbols go last, by rank
 	sz         int64
 	val        int64
 	sym        loader.Sym
@@ -2395,7 +2396,7 @@ func (state *dodataState) dodataSect(ctxt *Link, symn sym.SymKind, syms []loader
 
 	for k, s := range syms {
 		ss := ldr.SymSize(s)
-		sl[k] = symNameSize{sz: ss, sym: s}
+		sl[k] = symNameSize{sz: ss, sym: s, rank: captureFreezeRank[s]}
 		if !sortBySize {
 			sl[k].name = ldr.SymName(s)
 		}
@@ -2446,6 +2447,9 @@ func (state *dodataState) dodataSect(ctxt *Link, symn sym.SymKind, syms []loader
 		isz, jsz := sl[i].sz, sl[j].sz
 		if ret, matched := sortHeadTail(si, sj); matched {
 			return ret
+		}
+		if sl[i].rank != sl[j].rank {
+			return sl[i].rank < sl[j].rank
 		}
 		if sortBySize {
 			switch {

@@ -1892,6 +1892,11 @@ func mallocgcLarge(size uintptr, typ *_type, needzero bool) (unsafe.Pointer, uin
 }
 
 func preMallocgcDebug(size uintptr, typ *_type) unsafe.Pointer {
+	if capture.on {
+		if x := captureFrozenAlloc(size, typ); x != nil {
+			return x
+		}
+	}
 	if debug.sbrk != 0 {
 		align := uintptr(16)
 		if typ != nil {

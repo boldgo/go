@@ -271,15 +271,18 @@ func captureProtect(close bool) {
 
 // captureFault reports whether the fault c describes is a touch of a
 // closed range; if so, it records it for the running initializer
-// function, with the stack of gp, which touched it, and opens them.
+// function, with the stack of gp, which touched it, and opens them. A
+// touch of frozen state by another goroutine counts for the function too.
 //
 //go:nowritebarrierrec
 func captureFault(c *sigctxt, gp *g) bool {
-	if !capture.closed {
-		return false
-	}
 	a := c.fault()
 	var k captureKind
+	if captureFrozenAt(a) {
+		k = capFrozen
+	} else if !capture.closed {
+		return false
+	}
 	if a >= captureText[0] && a < captureText[1] {
 		k = capCode
 	}
@@ -303,6 +306,7 @@ func captureFault(c *sigctxt, gp *g) bool {
 		}
 	}
 	captureProtect(false)
+	captureFreezeOpen()
 	return true
 }
 

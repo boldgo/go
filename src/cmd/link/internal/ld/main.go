@@ -114,6 +114,7 @@ var (
 	flagPruneWeakMap  = flag.Bool("pruneweakmap", true, "prune weak mapinit refs")
 	flagInitImage     = flag.String("initimage", "", "place the package state the init image `file` holds in the program's data, instead of running those initializers")
 	flagInitCapture   = flag.String("initcapture", "", "link a binary that runs the initializers, writes a report of what each did to `file`, and exits")
+	flagCaptureFreeze = flag.String("initcapturefreeze", "", "with -initcapture, lay out the globals the image tool's plan `file` freezes on pages of their own")
 	flagRandLayout    = flag.Int64("randlayout", 0, "randomize function layout")
 	flagAllErrors     = flag.Bool("e", false, "no limit on number of errors reported")
 	cpuprofile        = flag.String("cpuprofile", "", "write cpu profile to `file`")

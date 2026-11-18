@@ -5,8 +5,12 @@
 package ld
 
 import (
+	"bufio"
 	"cmd/link/internal/loader"
 	"cmd/link/internal/sym"
+	"math"
+	"os"
+	"strconv"
 	"strings"
 )
 
@@ -245,6 +249,132 @@ func (ctxt *Link) captureLayout() {
 		ranges = append(ranges, [2]loader.Sym{s, s})
 	}
 	captureRange(ctxt, "runtime.captureLabels", ranges)
+	if *flagCaptureFreeze != "" {
+		ctxt.captureFreezeLayout()
+	}
+}
+
+// captureFreezeRank orders the frozen globals of a capture link last in
+// their sections, by the function from which they are frozen.
+var captureFreezeRank map[loader.Sym]int32
+
+// captureFreezeLayout lays out the globals the plan freezes, by the
+// function from which each is frozen, on pages of their own, and sets
+// runtime.captureFrozen to their ranges.
+func (ctxt *Link) captureFreezeLayout() {
+	ldr := ctxt.loader
+	f, err := os.Open(*flagCaptureFreeze)
+	if err != nil {
+		Exitf("-initcapturefreeze: %v", err)
+	}
+	defer f.Close()
+	byName := map[string]loader.Sym{}
+	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
+		if !ldr.AttrReachable(s) {
+			continue
+		}
+		n := ldr.SymName(s)
+		if _, dup := byName[n]; dup {
+			byName[n] = 0
+		} else {
+			byName[n] = s
+		}
+	}
+	type key struct {
+		kind sym.SymKind
+		rank int32
+	}
+	type group struct{ first, last loader.Sym }
+	groups := map[key]*group{}
+	var keys []key
+	before := func(a, b loader.Sym) bool {
+		if sa, sb := ldr.SymSize(a), ldr.SymSize(b); sa != sb {
+			return sa < sb
+		}
+		return a < b
+	}
+	captureFreezeRank = map[loader.Sym]int32{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(nil, 1<<20)
+	for sc.Scan() {
+		fs := strings.Fields(sc.Text())
+		if len(fs) != 3 || fs[0] != "g" {
+			continue
+		}
+		from, err := strconv.Atoi(fs[1])
+		if err != nil || from < 0 || from >= math.MaxInt32-1 {
+			Exitf("-initcapturefreeze: bad line %q", sc.Text())
+		}
+		s := byName[fs[2]]
+		if s == 0 || ldr.SymSize(s) == 0 {
+			continue
+		}
+		switch k := ldr.SymType(s); k {
+		case sym.SNOPTRDATA, sym.SNOPTRDATAFIPS, sym.SDATA, sym.SDATAFIPS, sym.SBSS, sym.SNOPTRBSS:
+			if _, ok := captureFreezeRank[s]; ok {
+				continue
+			}
+			r := int32(from) + 1
+			captureFreezeRank[s] = r
+			kk := key{k, r}
+			g := groups[kk]
+			if g == nil {
+				g = &group{s, s}
+				groups[kk] = g
+				keys = append(keys, kk)
+			}
+			if before(s, g.first) {
+				g.first = s
+			}
+			if before(g.last, s) {
+				g.last = s
+			}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		Exitf("-initcapturefreeze: %v", err)
+	}
+	if len(keys) == 0 {
+		return
+	}
+	// The groups start pages, and so does a symbol after the last of a
+	// section.
+	padded := map[sym.SymKind]bool{}
+	for _, k := range keys {
+		ldr.SetSymAlign(groups[k].first, capturePage)
+		if padded[k.kind] {
+			continue
+		}
+		padded[k.kind] = true
+		pad := ldr.CreateSymForUpdate("go:initcapture.pad."+k.kind.String(), 0)
+		pad.SetType(k.kind)
+		pad.SetSize(1)
+		pad.SetAlign(capturePage)
+		pad.SetReachable(true)
+		captureFreezeRank[pad.Sym()] = math.MaxInt32
+	}
+	tab := ldr.CreateSymForUpdate("go:initcapture.frozen", 0)
+	tab.SetType(sym.SNOPTRDATA)
+	tab.SetReachable(true)
+	ps := int64(ctxt.Arch.PtrSize)
+	for _, k := range keys {
+		g := groups[k]
+		tab.AddUint(ctxt.Arch, uint64(k.rank-1))
+		tab.AddAddrPlus(ctxt.Arch, g.first, 0)
+		tab.AddAddrPlus(ctxt.Arch, g.last, ldr.SymSize(g.last))
+	}
+	s := ldr.Lookup("runtime.captureFrozen", 0)
+	if s == 0 || ldr.SymSize(s) != 3*ps {
+		Exitf("-initcapturefreeze: no runtime.captureFrozen")
+	}
+	sb := ldr.MakeSymbolUpdater(s)
+	sb.SetType(sym.SNOPTRDATA)
+	sb.SetData(make([]byte, sb.Size()))
+	sb.ResetRelocs()
+	sb.SetAddrPlus(ctxt.Arch, 0, tab.Sym(), 0)
+	n := uint64(3 * len(keys))
+	sb.SetUint(ctxt.Arch, ps, n)
+	sb.SetUint(ctxt.Arch, 2*ps, n)
 }
 
 // captureRange sets the runtime's array name to the address ranges from
