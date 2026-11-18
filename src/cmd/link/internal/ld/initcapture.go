@@ -84,7 +84,20 @@ func runtimeOwn(pkg string) bool {
 	return pkg == "runtime" || strings.HasPrefix(pkg, "internal/runtime/")
 }
 
-// initCapture routes calls to the capture wrappers.
+// captureTo, in a capture link, returns the wrapper that a call from s to
+// rs goes to instead, or 0.
+var captureTo func(s, rs loader.Sym) loader.Sym
+
+// captureRoots returns the capture wrappers, for dead code elimination.
+func captureRoots() []string {
+	var names []string
+	for _, h := range captureHooks {
+		names = append(names, h.wrapper)
+	}
+	return names
+}
+
+// initCapture sets up the routing of calls to the capture wrappers.
 func (ctxt *Link) initCapture() {
 	if *flagInitImage != "" {
 		Exitf("-initcapture and -initimage are exclusive")
@@ -116,7 +129,7 @@ func (ctxt *Link) initCapture() {
 		}
 		routes[fn] = r
 	}
-	to := func(s, rs loader.Sym) loader.Sym {
+	captureTo = func(s, rs loader.Sym) loader.Sym {
 		r, ok := routes[rs]
 		if !ok {
 			return 0
@@ -126,24 +139,6 @@ func (ctxt *Link) initCapture() {
 			return 0
 		}
 		return r.wrapper
-	}
-	n := loader.Sym(ldr.NSym())
-	for s := loader.Sym(1); s < n; s++ {
-		relocs := ldr.Relocs(s)
-		found := false
-		for i := 0; i < relocs.Count() && !found; i++ {
-			found = to(s, relocs.At(i).Sym()) != 0
-		}
-		if !found {
-			continue
-		}
-		relocs = ldr.MakeSymbolUpdater(s).Relocs()
-		for i := 0; i < relocs.Count(); i++ {
-			r := relocs.At(i)
-			if w := to(s, r.Sym()); w != 0 {
-				r.SetSym(w)
-			}
-		}
 	}
 	addstrdata1(ctxt, "runtime.initCapture="+*flagInitCapture)
 }
