@@ -283,6 +283,10 @@ func Main(arch *sys.Arch, theArch Arch) {
 			*FlagW = true // default to -w in c-shared mode on darwin when not splitting DWARF, see #61229
 		}
 	}
+	if *flagInitCapture != "" {
+		// A capture binary runs once, for its report, which needs no DWARF.
+		*FlagW = true
+	}
 
 	if !buildcfg.Experiment.RegabiWrappers {
 		abiInternalVer = 0
