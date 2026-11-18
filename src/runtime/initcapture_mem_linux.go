@@ -14,9 +14,10 @@ import (
 // allocates: the words it changes in memory that existed before it ran,
 // with the values they held, which the kernel's soft-dirty bits find
 // against a shadow copy of the program's data and heap; and the objects
-// allocated, with their types. At the end it writes them, with the data
-// and the heap, to the report's file plus ".mem", for the image tool,
-// which reads the types and symbols from the binary.
+// allocated, with their types. At the end it writes them, with the data,
+// the heap and the itabs the runtime made, to the report's file plus
+// ".mem", for the image tool, which reads the types and symbols from the
+// binary.
 
 type captureWriteRec struct {
 	task, fn      uint32
@@ -349,14 +350,15 @@ func captureMemDump() {
 		nbuf += n
 	}
 	u64 := func(v uint64) { out(unsafe.Pointer(&v), 8) }
-	magic := "initcapture mem 1\n"
+	magic := "initcapture mem 2\n"
 	out(unsafe.Pointer(unsafe.StringData(magic)), uintptr(len(magic)))
-	// Ranges of memory, the data's then the heap's spans in use, up to
-	// a zero length.
+	// Ranges of memory, the data's then the heap's spans in use with the
+	// size of their objects, up to a zero length.
 	for i := 0; i < m.ndata; i++ {
 		s := &m.shadows[i]
 		u64(uint64(s.base))
 		u64(uint64(s.n))
+		u64(0)
 		out(unsafe.Pointer(s.base), s.n)
 	}
 	for _, ai := range mheap_.heapArenas {
@@ -370,12 +372,23 @@ func captureMemDump() {
 			n := sp.npages * pageSize
 			u64(uint64(p))
 			u64(uint64(n))
+			u64(uint64(sp.elemsize))
 			out(unsafe.Pointer(p), n)
 			p += n
 		}
 	}
 	u64(0)
 	u64(0)
+	u64(0)
+	t := itabTable
+	u64(uint64(t.count))
+	for i := uintptr(0); i < t.size; i++ {
+		if it := *(**itab)(add(unsafe.Pointer(&t.entries), i*goarch.PtrSize)); it != nil {
+			u64(uint64(uintptr(unsafe.Pointer(it))))
+			u64(uint64(uintptr(unsafe.Pointer(it.Inter))))
+			u64(uint64(uintptr(unsafe.Pointer(it.Type))))
+		}
+	}
 	u64(uint64(m.allocs.n))
 	for i := uintptr(0); i < m.allocs.n; i++ {
 		a := (*captureAllocRec)(m.allocs.at(i))

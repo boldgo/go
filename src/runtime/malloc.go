@@ -2018,7 +2018,8 @@ const (
 // or roughly when the liveness analysis of the compiler
 // would otherwise have determined ptr's object is reclaimable by the GC.
 func freegc(ptr unsafe.Pointer, size uintptr, noscan bool) {
-	if !runtimeFreegcEnabled {
+	if !runtimeFreegcEnabled || capture.on {
+		// A capture's record of memory needs objects never reused.
 		return
 	}
 	// For scan objects, we make this this a no-op if the write barrier is enabled
