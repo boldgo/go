@@ -125,7 +125,12 @@ func (in *input) readReport(file string) error {
 		f := strings.Split(sc.Text(), "\t")
 		switch f[0] {
 		case "init":
-			in.tasks = append(in.tasks, taskInfo{pkg: f[1], base: len(in.fns)})
+			// The run names a package by its symbols' prefix.
+			pkg, err := objabi.PrefixToPath(f[1])
+			if err != nil {
+				return fmt.Errorf("%s: bad line %q", file, sc.Text())
+			}
+			in.tasks = append(in.tasks, taskInfo{pkg: pkg, base: len(in.fns)})
 		case "fn":
 			t := &in.tasks[len(in.tasks)-1]
 			prefix := objabi.PathToPrefix(t.pkg) + "."
