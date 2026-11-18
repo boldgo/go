@@ -67,6 +67,7 @@ func captureBegin() {
 	capture.g = getg()
 	inittrace.id = getg().goid
 	inittrace.active = true
+	debug.malloc = true
 }
 
 func captureStart(t *initTask) {
