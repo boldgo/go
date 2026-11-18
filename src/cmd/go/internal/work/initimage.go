@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"cmd/go/internal/base"
@@ -19,11 +20,23 @@ import (
 	"cmd/go/internal/str"
 )
 
-// Init images (-initimage). The initimage tool runs the initializers of
-// a program's packages at build time where it can and writes the state
-// they leave, which the linker places in the program's data instead of
-// running those initializers. The tool reads the program's packages from
-// source: what the vet configuration of each build action lists.
+// Init images (-initimage). The program's initializers run at build time
+// and the state they leave goes in the program's data, which the linker
+// places there instead of running those that made it. The go command
+// links the program to run its initializers and record what each does,
+// runs it, and has the initimage tool make the image of the state, of the
+// initializers that did nothing a build cannot repeat. Initializers that
+// run at startup can take other paths then; while the image holds an
+// initializer that reads state one of those can reach, the program runs
+// again with that state closed, to find them.
+//
+// With GOINITIMAGE=interp, the initimage tool instead interprets the
+// initializers from source: what the vet configuration of each build
+// action lists.
+var initImageInterp = os.Getenv("GOINITIMAGE") == "interp"
+
+// initImageRounds bounds the runs that look for reads.
+const initImageRounds = 8
 
 // initImageOK reports whether the program p links with -initimage has an
 // init image.
@@ -55,7 +68,7 @@ func (b *Builder) initImageAction(link *Action) *Action {
 		if a1.Package == nil {
 			continue
 		}
-		if ea := exportOf(a1); ea.Actor != nil {
+		if ea := exportOf(a1); ea.Actor != nil && initImageInterp {
 			ea.needVet = true
 		}
 		deps = append(deps, a1)
@@ -114,6 +127,105 @@ func (ia *initImageActor) Act(b *Builder, ctx context.Context, a *Action) error 
 	if err := sh.Mkdir(a.Objdir); err != nil {
 		return err
 	}
+	run := ia.capture
+	if initImageInterp {
+		run = ia.interpret
+	}
+	if err := run(b, a, sh, xvars); err != nil {
+		return err
+	}
+	a.built = a.Target
+
+	if !cfg.BuildN {
+		// The image has no build ID: cache it as the PGO profile action
+		// caches its output.
+		r, err := os.Open(a.Target)
+		if err != nil {
+			return fmt.Errorf("error opening init image for caching: %w", err)
+		}
+		c := cache.Default()
+		outputID, _, err := c.Put(a.actionID, r)
+		r.Close()
+		if err != nil {
+			return fmt.Errorf("error adding init image to cache: %w", err)
+		}
+		if cfg.BuildX {
+			sh.ShowCmd("", "%s # internal", joinUnambiguously(str.StringList("cp", a.Target, c.OutputFile(outputID))))
+		}
+	}
+	return nil
+}
+
+// capture makes the image from runs of the program.
+func (ia *initImageActor) capture(b *Builder, a *Action, sh *Shell, xvars []string) error {
+	dir := a.Objdir
+	p := *ia.main
+	la := &Action{Mode: "link", Package: &p, Objdir: dir, Deps: a.Deps}
+	importcfg := dir + "importcfg.link"
+	if err := b.writeLinkImportcfg(la, importcfg); err != nil {
+		return err
+	}
+	plan := ""
+	for i := range initImageRounds {
+		report := fmt.Sprintf("%sr%d.txt", dir, i)
+		bin := fmt.Sprintf("%scapture%d", dir, i)
+		next := fmt.Sprintf("%splan%d", dir, i)
+		p.Internal.Ldflags = append(slices.Clip(ia.main.Internal.Ldflags), "-buildmode=exe", "-initcapture="+report)
+		var env []string
+		args := []string{"-capture", report, "-binary", bin, "-plan", next, "-o", a.Target}
+		if plan != "" {
+			p.Internal.Ldflags = append(p.Internal.Ldflags, "-initcapturefreeze="+plan)
+			env = []string{"GOINITCAPTUREFREEZE=" + plan}
+			args = append(args, "-after", plan)
+		}
+		if err := BuildToolchain.ld(b, la, bin, importcfg, a.Deps[0].built); err != nil {
+			return err
+		}
+		if out, err := sh.runOut(dir, env, bin); err != nil {
+			return fmt.Errorf("init image: the initializers' run failed: %v\n%s", err, out)
+		}
+		if err := sh.run(dir, ia.main.Desc(), nil, cfg.BuildToolexec, base.Tool("initimage"), args); err != nil {
+			return err
+		}
+		if cfg.BuildN {
+			return nil
+		}
+		// The image stands once a run finds no initializer it holds that
+		// reads what is closed, or nothing is.
+		done, err := initImageSettled(report, next, i == 0)
+		if err != nil || done {
+			return err
+		}
+		plan = next
+	}
+	return fmt.Errorf("init image: initializers still read state that ones at startup can reach after %d runs", initImageRounds)
+}
+
+// initImageSettled reports whether the run that wrote report found no
+// initializer that read frozen state, or, for the first, which closed
+// nothing, whether the plan it wrote freezes nothing.
+func initImageSettled(report, plan string, first bool) (bool, error) {
+	file := report
+	if first {
+		file = plan
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.Lines(string(data)) {
+		if first && (strings.HasPrefix(line, "g ") || strings.HasPrefix(line, "a ")) {
+			return false, nil
+		}
+		if !first && strings.HasPrefix(line, "effect\t") && strings.Contains(line, "\tfrozen\t") {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// interpret makes the image with the initimage tool's interpreter.
+func (ia *initImageActor) interpret(b *Builder, a *Action, sh *Shell, xvars []string) error {
 	ic := initImageConfig{GOOS: cfg.Goos, GOARCH: cfg.Goarch, XVars: xvars}
 	for _, a1 := range a.Deps {
 		p1 := a1.Package
@@ -150,29 +262,7 @@ func (ia *initImageActor) Act(b *Builder, ctx context.Context, a *Action) error 
 	if err := sh.writeFile(cfgFile, js); err != nil {
 		return err
 	}
-	if err := sh.run(".", ia.main.Desc(), nil, cfg.BuildToolexec, base.Tool("initimage"), "-o", a.Target, cfgFile); err != nil {
-		return err
-	}
-	a.built = a.Target
-
-	if !cfg.BuildN {
-		// The image has no build ID: cache it as the PGO profile action
-		// caches its output.
-		r, err := os.Open(a.Target)
-		if err != nil {
-			return fmt.Errorf("error opening init image for caching: %w", err)
-		}
-		c := cache.Default()
-		outputID, _, err := c.Put(a.actionID, r)
-		r.Close()
-		if err != nil {
-			return fmt.Errorf("error adding init image to cache: %w", err)
-		}
-		if cfg.BuildX {
-			sh.ShowCmd("", "%s # internal", joinUnambiguously(str.StringList("cp", a.Target, c.OutputFile(outputID))))
-		}
-	}
-	return nil
+	return sh.run(".", ia.main.Desc(), nil, cfg.BuildToolexec, base.Tool("initimage"), "-o", a.Target, cfgFile)
 }
 
 // initImageActionID hashes what the image depends on: the source and
@@ -182,6 +272,11 @@ func (b *Builder) initImageActionID(a *Action, xvars []string) cache.ActionID {
 	h := cache.NewHash("init image")
 	fmt.Fprintf(h, "init image\n")
 	fmt.Fprintf(h, "initimage %s\n", b.toolID("initimage"))
+	if initImageInterp {
+		fmt.Fprintf(h, "interp\n")
+	} else {
+		fmt.Fprintf(h, "link %s\n", b.toolID("link"))
+	}
 	fmt.Fprintf(h, "goos %s goarch %s\n", cfg.Goos, cfg.Goarch)
 	fmt.Fprintf(h, "xvars %q\n", xvars)
 	for _, a1 := range a.Deps {
