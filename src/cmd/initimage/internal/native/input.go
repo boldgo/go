@@ -61,6 +61,15 @@ type writeRec struct {
 	addr, old, nw uint64
 }
 
+// changed yields the address of each byte w changes.
+func (w writeRec) changed(yield func(uint64) bool) {
+	for d, a := w.old^w.nw, w.addr; d != 0; d, a = d>>8, a+1 {
+		if d&0xff != 0 && !yield(a) {
+			return
+		}
+	}
+}
+
 type symInfo struct {
 	name   string
 	size   uint64

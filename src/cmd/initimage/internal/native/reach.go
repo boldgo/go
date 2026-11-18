@@ -252,7 +252,10 @@ type reach struct {
 	// function they are frozen from.
 	globals map[uint64]int32
 	objs    map[uint64]int32
-	work    []reachItem
+	// pools are the words of the pools reached but their New, which the
+	// image clears.
+	pools map[uint64]bool
+	work  []reachItem
 }
 
 type reachItem struct {
@@ -265,7 +268,7 @@ type reachItem struct {
 // write it. It starts and ends with memory as the capture left it.
 func (c *conv) reachPass() {
 	in := c.in
-	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}}
+	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, pools: map[uint64]bool{}}
 	c.reach = rs
 	for i := len(in.writes) - 1; i >= 0; i-- {
 		c.put(in.writes[i].addr, in.writes[i].old)
@@ -279,13 +282,17 @@ func (c *conv) reachPass() {
 		}
 		ws := in.writes[start:wi]
 		if !fn.kept && c.keep[int32(fi)] == "" {
+		check:
 			for _, w := range ws {
-				if c.transparent(w.addr) {
-					continue
-				}
-				if from, ok := c.frozenAt(w.addr); ok {
-					c.keep[int32(fi)] = "writes " + c.where(w.addr) + ", which " + c.fnName(from-1) + " can reach at startup"
-					break
+				// Tiny objects and small globals share words.
+				for a := range w.changed {
+					if rs.pools[a&^7] || c.transparent(a) {
+						continue
+					}
+					if from, ok := c.frozenAt(a); ok {
+						c.keep[int32(fi)] = "writes " + c.where(a) + ", which " + c.fnName(from-1) + " can reach at startup"
+						break check
+					}
 				}
 			}
 		}
@@ -551,7 +558,14 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 				}
 			}
 		}
+		pool := t.name == "sync.Pool"
 		for _, fd := range t.fields {
+			if pool && fd.name != "New" {
+				for w := a + fd.off; w < a+fd.off+fd.typ.size; w += 8 {
+					c.reach.pools[w] = true
+				}
+				continue
+			}
 			c.reachVal(a+fd.off, fd.typ)
 		}
 	}
@@ -577,8 +591,11 @@ func (c *conv) writePlan(file string) error {
 		key  string
 	}
 	var gs []ent
+	// A pool is the runtime's cache, and its New is set once; what an
+	// initializer gets from one is as good as what it got in the run.
+	pool := func(t *rtype) bool { return t != nil && t.name == "sync.Pool" }
 	for a, from := range rs.globals {
-		if s, _ := in.symAt(a); s != nil {
+		if s, _ := in.symAt(a); s != nil && !pool(c.globalType(s)) {
 			gs = append(gs, ent{from, s.name})
 		}
 	}
@@ -604,6 +621,9 @@ func (c *conv) writePlan(file string) error {
 	var objs []oent
 	for a, from := range rs.objs {
 		if o, _ := in.object(a); o != nil {
+			if t, err := c.typeAt(o.typ); err == nil && pool(t) {
+				continue
+			}
 			objs = append(objs, oent{from, o.seq, o.size})
 		}
 	}

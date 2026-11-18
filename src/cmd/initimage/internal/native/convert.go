@@ -228,7 +228,9 @@ func (c *conv) runtimeObj(o *allocRec) bool {
 	if !ok {
 		if t, err := c.typeAt(o.typ); err == nil {
 			n := strings.TrimLeft(t.name, "*[]0123456789")
-			rt = strings.HasPrefix(n, "runtime.")
+			// A pool's own objects hold what it caches, which the
+			// image's empty pools do not.
+			rt = strings.HasPrefix(n, "runtime.") || strings.HasPrefix(n, "sync.pool") || n == "sync.eface"
 		}
 		c.rtTypes[o.typ] = rt
 	}
@@ -260,6 +262,12 @@ func (c *conv) undo() {
 			if _, ok := keptWrote[w.addr]; !ok {
 				keptWrote[w.addr] = w.fn
 			}
+			continue
+		}
+		if c.graph != nil {
+			// The reach pass kept those that write what the initializers
+			// that run at startup can reach, which holds all they write
+			// and allocate but what pools cache.
 			continue
 		}
 		if k, ok := keptWrote[w.addr]; ok {

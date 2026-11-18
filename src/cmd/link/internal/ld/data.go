@@ -1416,6 +1416,10 @@ func (p *GCProg) AddSym(s loader.Sym) {
 			// the address function.
 			return
 		}
+		if strings.HasPrefix(ldr.SymName(s), "go:initcapture.pad.") {
+			// A capture link's page pad holds no pointers.
+			return
+		}
 		p.ctxt.Errorf(p.sym.Sym(), "missing Go type information for global symbol %s: size %d", ldr.SymName(s), ldr.SymSize(s))
 		return
 	}
