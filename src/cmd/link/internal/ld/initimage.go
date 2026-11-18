@@ -11,7 +11,9 @@ import (
 	"cmd/link/internal/loader"
 	"cmd/link/internal/sym"
 	"encoding/json"
+	"fmt"
 	"internal/abi"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -195,7 +197,7 @@ func (ctxt *Link) initImage() {
 		byName[s.Name] = syms[i]
 	}
 	var hashed map[string]loader.Sym
-	missing := map[string]bool{}
+	missing := map[string]string{} // by name, the package of the copy wanted
 	// A function some packages have copies of, local to each, such as a
 	// closure inlined, is the one of the package the image names.
 	var copies map[[2]string]loader.Sym
@@ -250,7 +252,7 @@ func (ctxt *Link) initImage() {
 			s = inPkg(name, pkg)
 		}
 		if s == 0 {
-			missing[name] = true
+			missing[name] = pkg
 		}
 		return s
 	}
@@ -309,12 +311,23 @@ func (ctxt *Link) initImage() {
 		}
 	}
 	if len(missing) > 0 {
-		var names []string
-		for n := range missing {
-			names = append(names, n)
+		// What the program has of each name tells why.
+		has := map[string][]string{}
+		for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
+			n := ldr.SymName(i)
+			if _, ok := missing[n]; ok {
+				has[n] = append(has[n], fmt.Sprintf("%s %v v%d", ldr.SymPkg(i), ldr.SymType(i), ldr.SymVersion(i)))
+			}
 		}
-		slices.Sort(names)
-		Exitf("init image: no symbols %s", strings.Join(names, " "))
+		var b strings.Builder
+		for _, n := range slices.Sorted(maps.Keys(missing)) {
+			fmt.Fprintf(&b, "\n\t%s", n)
+			if p := missing[n]; p != "" {
+				fmt.Fprintf(&b, " of %s", p)
+			}
+			fmt.Fprintf(&b, "; the program has %d: %s", len(has[n]), strings.Join(has[n], ", "))
+		}
+		Exitf("init image: no symbols%s", b.String())
 	}
 	for _, p := range img.Packages {
 		prefix := objabi.PathToPrefix(p.Path)
