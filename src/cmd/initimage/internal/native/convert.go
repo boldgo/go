@@ -549,6 +549,8 @@ func (c *conv) fix(s *ImageSym, off, a uint64, t *rtype) {
 				}
 			}
 			return
+		case t.name == "regexp.Regexp" && c.lazyRegexp(s, off, a, t):
+			return
 		case strings.HasPrefix(t.name, "internal/sync.HashTrieMap["), strings.HasPrefix(t.name, "weak.Pointer["):
 			for p := a; p < a+t.size; p += 8 {
 				if v, _ := c.word(p); v != 0 {
@@ -562,6 +564,53 @@ func (c *conv) fix(s *ImageSym, off, a uint64, t *rtype) {
 			c.fix(s, off+f.off, a+f.off, f.typ)
 		}
 	}
+}
+
+// lazyRegexp writes into s at off the compiled regexp.Regexp at a, of
+// type t, without its programs, which the regexp package compiles again
+// from the expression and mode when the program first uses them: the
+// binary holds neither the programs nor the time to compile them.
+func (c *conv) lazyRegexp(s *ImageSym, off, a uint64, t *rtype) bool {
+	var prog, lazy *field
+	n := 0
+	for i := range t.fields {
+		switch f := &t.fields[i]; f.name {
+		case "prog":
+			prog = f
+		case "lazy":
+			lazy = f
+		case "onepass", "mode", "expr", "longest":
+			n++
+		}
+	}
+	if prog == nil || lazy == nil || n != 4 || lazy.typ.kind != abi.Pointer || lazy.typ.elem == nil {
+		return false
+	}
+	if p, _ := c.word(a + prog.off); p == 0 {
+		return false
+	}
+	if l, _ := c.word(a + lazy.off); l != 0 {
+		return false
+	}
+	for _, f := range t.fields {
+		switch f.name {
+		case "prog", "onepass":
+			zero(s, off+f.off)
+		case "lazy":
+			lt := f.typ.elem
+			c.layout(lt)
+			c.n++
+			z := &ImageSym{Name: fmt.Sprintf("go:initimage.%d", c.n), Size: int64(lt.size), Data: make([]byte, lt.size), Pkg: s.Pkg, Type: lt.name}
+			for _, p := range lt.ptrs {
+				z.Ptrs = append(z.Ptrs, int64(p))
+			}
+			c.add(z)
+			reloc(s, off+f.off, z.Name, 0, "")
+		default:
+			c.fix(s, off+f.off, a+f.off, f.typ)
+		}
+	}
+	return true
 }
 
 // target returns the symbol and offset for pointer p, held at a, to a
