@@ -239,8 +239,10 @@ func (in *input) readSyms(file string) error {
 		if err1 != nil || err2 != nil {
 			return fmt.Errorf("%s: bad line %q", file, line)
 		}
-		// DWARF's values are offsets in sections that are not loaded.
-		if addr == 0 || in.section(addr) == nil || strings.HasPrefix(f[2], "SDWARF") {
+		// DWARF's values are offsets in sections that are not loaded,
+		// and a symbol in a section of the other kind holds no address.
+		sec := in.section(addr)
+		if addr == 0 || sec == nil || strings.HasPrefix(f[2], "SDWARF") || sec.exec != strings.HasPrefix(f[2], "STEXT") {
 			continue
 		}
 		gt := f[5]
