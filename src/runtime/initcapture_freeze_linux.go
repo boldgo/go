@@ -149,7 +149,7 @@ func captureAtou(b []byte) uintptr {
 // would have.
 func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	f := &captureFreeze
-	if !f.on || capture.cur == nil || f.next >= f.objs.n {
+	if !f.on || f.next >= f.objs.n || !captureOwnAlloc(typ) {
 		return nil
 	}
 	o := (*captureFrozenObj)(f.objs.at(f.next))

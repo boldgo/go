@@ -637,6 +637,9 @@ func (ctxt *Link) dumpSizes() {
 		if !ldr.AttrReachable(s) || ldr.SymSize(s) == 0 || ldr.OuterSym(s) == 0 && ldr.SubSym(s) != 0 {
 			continue
 		}
+		if capture && ldr.SymType(s).IsDWARF() {
+			continue
+		}
 		b.WriteString(ldr.SymName(s))
 		b.WriteByte('\t')
 		b.WriteString(strconv.FormatInt(ldr.SymSize(s), 10))

@@ -287,12 +287,31 @@ func (m *captureMemState) isNew(a uintptr) bool {
 // captureAlloc records an object allocated while an initializer function
 // runs; size is 0 for a tiny one.
 func captureAlloc(x unsafe.Pointer, size uintptr, typ *_type) {
-	if !captureMem.on || capture.cur == nil {
+	if !captureMem.on || !captureOwnAlloc(typ) {
 		return
 	}
 	a := (*captureAllocRec)(captureMem.allocs.add())
 	a.addr, a.size, a.typ = uintptr(x), size, typ
 	a.task, a.fn = uint32(len(capture.tasks)-1), capture.fn
+}
+
+// captureOwnAlloc reports whether an allocation of typ is the running
+// initializer's own, which the capture numbers in the order it makes them:
+// one its goroutine makes, of a type outside the runtime. Others' and the
+// runtime's, as when it has no free g or sudog to reuse, vary in number
+// from run to run, with the timing of what else runs.
+func captureOwnAlloc(typ *_type) bool {
+	if capture.cur == nil || getg() != capture.g {
+		return false
+	}
+	if typ == nil {
+		return true
+	}
+	n := toRType(typ).string()
+	for len(n) > 0 && (n[0] == '*' || n[0] == '[' || n[0] == ']' || '0' <= n[0] && n[0] <= '9') {
+		n = n[1:]
+	}
+	return !hasPrefix(n, "runtime.")
 }
 
 // captureMemFn starts tracking an initializer function.
