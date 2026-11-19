@@ -741,6 +741,22 @@ func (c *conv) writePlan(file string) error {
 	for _, g := range gs {
 		fmt.Fprintf(w, "g %d %s\n", g.from, g.key)
 	}
+	// For the log of the next round, how each is reached.
+	var why *bufio.Writer
+	if c.opt.Log != nil {
+		wf, err := os.Create(file + ".why")
+		if err != nil {
+			return err
+		}
+		defer wf.Close()
+		why = bufio.NewWriter(wf)
+		defer why.Flush()
+		for a := range rs.globals {
+			if s, _ := in.symAt(a); s != nil {
+				fmt.Fprintf(why, "g %s\t%s\n", s.name, c.reachPath(a))
+			}
+		}
+	}
 	type oent struct {
 		from      int32
 		seq, size uint64
@@ -766,6 +782,13 @@ func (c *conv) writePlan(file string) error {
 	for _, o := range objs {
 		fmt.Fprintf(w, "a %d %d %d\n", o.from, o.seq, o.size)
 	}
+	if why != nil {
+		for a := range rs.objs {
+			if o, _ := in.object(a); o != nil {
+				fmt.Fprintf(why, "a %d\t%s\n", o.seq, c.reachPath(a))
+			}
+		}
+	}
 	for i, f := range in.fns {
 		if f.kept {
 			fmt.Fprintf(w, "k %d %s\n", i, f.why)
@@ -779,11 +802,22 @@ func (c *conv) writePlan(file string) error {
 }
 
 // readAfter keeps the initializers the plan of the round before keeps,
-// for the reasons it gives.
+// for the reasons it gives, and for the log reads how that round reached
+// what it froze.
 func (c *conv) readAfter(file string) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
+	}
+	if c.opt.Log != nil {
+		if why, err := os.ReadFile(file + ".why"); err == nil {
+			c.planWhy = map[string]string{}
+			for line := range strings.SplitSeq(string(why), "\n") {
+				if k, v, ok := strings.Cut(line, "\t"); ok {
+					c.planWhy[k] = v
+				}
+			}
+		}
 	}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		kind, rest, _ := strings.Cut(line, " ")

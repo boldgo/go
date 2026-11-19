@@ -97,10 +97,13 @@ type conv struct {
 	initOnlyAt map[uint64]bool
 	texts      map[string][]*symInfo
 	floodSeen  map[string]bool // for the log
-	unblamed   []string
-	semantic   map[string]bool
-	transpSym  map[string]bool
-	rtTypes    map[uint64]bool // types of the runtime's own objects
+	// planWhy is how the round before reached what it froze, by plan
+	// key, for the log.
+	planWhy   map[string]string
+	unblamed  []string
+	semantic  map[string]bool
+	transpSym map[string]bool
+	rtTypes   map[uint64]bool // types of the runtime's own objects
 }
 
 type root struct {
@@ -188,10 +191,19 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 			in.fns[f].kept, in.fns[f].why = true, why
 		}
 	}
-	if opt.Log != nil && c.reach != nil {
+	if c.planWhy != nil {
 		for i, f := range in.fns {
-			if _, ok := c.frozenAt(f.arg); ok && f.effect == "frozen" && c.paths[int32(i)] == "" {
-				c.paths[int32(i)] = c.reachPath(f.arg)
+			if f.effect != "frozen" {
+				continue
+			}
+			key := ""
+			if o, _ := in.object(f.arg); o != nil && in.isHeap(f.arg) {
+				key = fmt.Sprintf("a %d", o.seq)
+			} else if s, _ := in.symAt(f.arg); s != nil {
+				key = "g " + s.name
+			}
+			if p, ok := c.planWhy[key]; ok {
+				c.paths[int32(i)] = p
 			}
 		}
 	}
