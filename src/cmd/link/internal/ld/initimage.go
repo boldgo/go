@@ -640,11 +640,9 @@ func (ctxt *Link) dumpSizes() {
 		if capture && ldr.SymType(s).IsDWARF() {
 			continue
 		}
-		if o := ldr.OuterSym(s); capture && o != 0 {
-			// Some carriers' members, go:func.*'s, hold no address.
-			if v, ov := ldr.SymValue(s), ldr.SymValue(o); v < ov || v >= ov+ldr.SymSize(o) {
-				continue
-			}
+		if o := ldr.OuterSym(s); capture && o != 0 && ldr.SymName(o) == "go:func.*" {
+			// Its members' values are not addresses.
+			continue
 		}
 		b.WriteString(ldr.SymName(s))
 		b.WriteByte('\t')
