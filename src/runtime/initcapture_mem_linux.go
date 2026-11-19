@@ -7,6 +7,7 @@ package runtime
 import (
 	"internal/goarch"
 	"internal/runtime/syscall/linux"
+	"internal/stringslite"
 	"unsafe"
 )
 
@@ -311,7 +312,7 @@ func captureOwnAlloc(typ *_type) bool {
 	for len(n) > 0 && (n[0] == '*' || n[0] == '[' || n[0] == ']' || '0' <= n[0] && n[0] <= '9') {
 		n = n[1:]
 	}
-	return !hasPrefix(n, "runtime.")
+	return !stringslite.HasPrefix(n, "runtime.")
 }
 
 // captureMemFn starts tracking an initializer function.
