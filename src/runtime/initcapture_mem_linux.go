@@ -298,9 +298,10 @@ func captureAlloc(x unsafe.Pointer, size uintptr, typ *_type) {
 
 // captureOwnAlloc reports whether an allocation of typ is the running
 // initializer's own, which the capture numbers in the order it makes them:
-// one its goroutine makes, of a type outside the runtime. Others' and the
-// runtime's, as when it has no free g or sudog to reuse, vary in number
-// from run to run, with the timing of what else runs.
+// one its goroutine makes, of a type outside the runtime but the boxes of
+// values converted to interfaces. Others' and the runtime's, as when it
+// has no free g or sudog to reuse, vary in number from run to run, with
+// the timing of what else runs.
 func captureOwnAlloc(typ *_type) bool {
 	if capture.cur == nil || getg() != capture.g {
 		return false
@@ -312,7 +313,7 @@ func captureOwnAlloc(typ *_type) bool {
 	for len(n) > 0 && (n[0] == '*' || n[0] == '[' || n[0] == ']' || '0' <= n[0] && n[0] <= '9') {
 		n = n[1:]
 	}
-	return !stringslite.HasPrefix(n, "runtime.")
+	return !stringslite.HasPrefix(n, "runtime.") || stringslite.HasSuffix(n, "InterfacePtr")
 }
 
 // captureMemFn starts tracking an initializer function.
