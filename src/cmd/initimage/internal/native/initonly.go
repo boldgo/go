@@ -16,8 +16,9 @@ import (
 // initOnlyState lists standard library state that only its package's
 // initializers write, nor anything it points to: tables and error values.
 // Initializers that run at startup cannot change it, so it is not frozen
-// for them. "pkg.*" is every unexported global of pkg but those of
-// initOnlyExcept; pools are scratch, which an image empties.
+// for them. "pkg.*" is every unexported global of pkg, and its static
+// data, but those of initOnlyExcept; pools are scratch, which an image
+// empties.
 //
 // The list is a claim about the standard library, which initOnly checks
 // against the program's machine code: a function other than the package's
@@ -90,7 +91,8 @@ func (c *conv) initOnly() {
 			dot := strings.LastIndex(e, ".")
 			prefix := objabi.PathToPrefix(e[:dot])
 			id, ok := strings.CutPrefix(s.name, prefix+".")
-			if !ok || strings.Contains(id, ".") || id == "" {
+			// The compiler's static data, ".stmp_N", is unexported.
+			if !ok || id == "" || strings.Contains(strings.TrimPrefix(id, ".stmp_"), ".") {
 				continue
 			}
 			exported := id[0] >= 'A' && id[0] <= 'Z'
@@ -119,7 +121,10 @@ func (c *conv) initOnly() {
 				continue
 			}
 			if r.flags&gText == 0 {
-				if k.exported || !strings.HasPrefix(r.name, k.prefix+".") {
+				// Data may hold the address of unexported state of its
+				// own package, unless it is exported itself.
+				id, own := strings.CutPrefix(r.name, k.prefix+".")
+				if k.exported || !own || id != "" && 'A' <= id[0] && id[0] <= 'Z' {
 					drop(t, "data "+r.name+" holds its address")
 				}
 				continue

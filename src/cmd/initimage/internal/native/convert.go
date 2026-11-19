@@ -773,8 +773,10 @@ func (c *conv) where(a uint64) string {
 	}
 	if o, _ := c.in.object(a); o != nil {
 		tn := "bytes"
-		if t, ok := c.types[o.typ]; ok && t.name != "" {
-			tn = t.name
+		if o.typ != 0 {
+			if t, err := c.typeAt(o.typ); err == nil && t.name != "" {
+				tn = t.name
+			}
 		}
 		return fmt.Sprintf("an object of %s (%s)+%d", c.fnName(o.fn), tn, a-o.addr)
 	}
