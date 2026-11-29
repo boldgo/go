@@ -13,6 +13,7 @@ import (
 	"cmd/link/internal/sym"
 	"cmp"
 	"compress/flate"
+	"encoding/binary"
 	"fmt"
 	"internal/abi"
 	"internal/buildcfg"
@@ -285,6 +286,9 @@ func (state *pclntab) generatePCHeader(ctxt *Link) {
 		if ctxt.compressPclntab {
 			magic = abi.CompressedPCLnTabMagic
 		}
+		if ctxt.compactPclntab {
+			magic = abi.CompactPCLnTabMagic
+		}
 		header.SetUint32(ctxt.Arch, 0, uint32(magic))
 		header.SetUint8(ctxt.Arch, 6, uint8(ctxt.Arch.MinLC))
 		header.SetUint8(ctxt.Arch, 7, uint8(ctxt.Arch.PtrSize))
@@ -343,6 +347,9 @@ func walkFuncs(ctxt *Link, funcs []loader.Sym, f func(loader.Sym)) {
 // generateFuncnametab creates the function name table. Returns a map of
 // func symbol to the name offset in runtime.funcnamtab.
 func (state *pclntab) generateFuncnametab(ctxt *Link, funcs []loader.Sym) map[loader.Sym]uint32 {
+	if ctxt.compactPclntab {
+		return state.generateCompactFuncnametab(ctxt, funcs)
+	}
 	nameOffsets := make(map[loader.Sym]uint32, state.nfunc)
 
 	// Write the null terminated strings.
@@ -370,6 +377,54 @@ func (state *pclntab) generateFuncnametab(ctxt *Link, funcs []loader.Sym) map[lo
 		writeFuncNameTab = func(*Link, loader.Sym) {}
 	}
 	state.funcnametab = state.addGeneratedSym(ctxt, "runtime.funcnametab", size, 1, writeFuncNameTab)
+	return nameOffsets
+}
+
+// generateCompactFuncnametab creates the function name table of
+// -compactpclntab, which runtime/symtabcompact.go describes, and returns
+// the map of func symbol to its name's index, from 1.
+func (state *pclntab) generateCompactFuncnametab(ctxt *Link, funcs []loader.Sym) map[loader.Sym]uint32 {
+	ldr := ctxt.loader
+	var syms []loader.Sym
+	walkFuncs(ctxt, funcs, func(s loader.Sym) { syms = append(syms, s) })
+	names := make([]string, len(syms))
+	for i, s := range syms {
+		names[i] = ldr.SymName(s)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	index := make(map[string]uint32, len(names))
+	for i, n := range names {
+		index[n] = uint32(i + 1)
+	}
+	nameOffsets := make(map[loader.Sym]uint32, len(syms))
+	for _, s := range syms {
+		nameOffsets[s] = index[ldr.SymName(s)]
+	}
+
+	order := ctxt.Arch.ByteOrder
+	nblock := (len(names) + abi.CompactNameBlock - 1) / abi.CompactNameBlock
+	tab := make([]byte, 4+4*nblock)
+	order.PutUint32(tab, uint32(len(names)))
+	prev := ""
+	for i, n := range names {
+		shared := 0
+		if i%abi.CompactNameBlock == 0 {
+			order.PutUint32(tab[4+4*(i/abi.CompactNameBlock):], uint32(len(tab)))
+		} else {
+			for shared < len(prev) && shared < len(n) && prev[shared] == n[shared] {
+				shared++
+			}
+		}
+		tab = binary.AppendUvarint(tab, uint64(shared))
+		tab = binary.AppendUvarint(tab, uint64(len(n)-shared))
+		tab = append(tab, n[shared:]...)
+		prev = n
+	}
+	write := func(ctxt *Link, s loader.Sym) {
+		ctxt.loader.MakeSymbolUpdater(s).SetBytesAt(0, tab)
+	}
+	state.funcnametab = state.addGeneratedSym(ctxt, "runtime.funcnametab", int64(len(tab)), 4, write)
 	return nameOffsets
 }
 

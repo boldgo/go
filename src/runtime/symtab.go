@@ -623,7 +623,7 @@ const debugPcln = false
 func moduledataverify1(datap *moduledata) {
 	// Check that the pclntab's format is valid.
 	hdr := datap.pcHeader
-	if hdr.magic != abi.CurrentPCLnTabMagic && hdr.magic != abi.CompressedPCLnTabMagic || hdr.pad1 != 0 || hdr.pad2 != 0 ||
+	if hdr.magic != abi.CurrentPCLnTabMagic && hdr.magic != abi.CompressedPCLnTabMagic && hdr.magic != abi.CompactPCLnTabMagic || hdr.pad1 != 0 || hdr.pad2 != 0 ||
 		hdr.minLC != sys.PCQuantum || hdr.ptrSize != goarch.PtrSize {
 		println("runtime: pcHeader: magic=", hex(hdr.magic), "pad1=", hdr.pad1, "pad2=", hdr.pad2,
 			"minLC=", hdr.minLC, "ptrSize=", hdr.ptrSize, "pluginpath=", datap.pluginpath)
@@ -759,6 +759,9 @@ func (md *moduledata) textOff(pc uintptr) (uint32, bool) {
 func (md *moduledata) funcName(nameOff int32) string {
 	if nameOff == 0 {
 		return ""
+	}
+	if md.compactTabs() {
+		return md.compactFuncName(nameOff)
 	}
 	tab := md.funcnametab
 	if md.compressedTabs() {

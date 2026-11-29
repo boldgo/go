@@ -94,6 +94,10 @@ type Link struct {
 	// pc-file and pc-line tables, which the runtime inflates on first use.
 	compressPclntab bool
 
+	// compactPclntab writes the function names sorted and front-coded,
+	// which the runtime decodes on first use.
+	compactPclntab bool
+
 	Libdir       []string
 	Library      []*sym.Library
 	LibraryByPkg map[string]*sym.Library

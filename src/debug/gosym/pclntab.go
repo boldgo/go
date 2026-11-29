@@ -69,7 +69,11 @@ type LineTable struct {
 	pctab       []byte // points to the pctables.
 	nfiletab    uint32
 	funcNames   map[uint32]string // cache the function names
-	strings     map[uint32]string // interned substrings of Data, keyed by offset
+	// compactNames are the names of a table the linker wrote with
+	// -compactpclntab, where a function's name offset is the index of
+	// its name, from 1.
+	compactNames []string
+	strings      map[uint32]string // interned substrings of Data, keyed by offset
 	// fileMap varies depending on the version of the object file.
 	// For ver12, it maps the name to the index in the file table.
 	// For ver116, it maps the name to the offset in filetab.
@@ -217,7 +221,7 @@ func (t *LineTable) parsePclnTab() {
 	}
 
 	var possibleVersion version
-	compressed := false
+	compressed, compact := false, false
 
 	// The magic numbers are chosen such that reading the value with
 	// a different endianness does not result in the same value.
@@ -246,6 +250,10 @@ func (t *LineTable) parsePclnTab() {
 		t.binary, possibleVersion, compressed = binary.LittleEndian, ver120, true
 	case beMagic == abi.CompressedPCLnTabMagic:
 		t.binary, possibleVersion, compressed = binary.BigEndian, ver120, true
+	case leMagic == abi.CompactPCLnTabMagic:
+		t.binary, possibleVersion, compact = binary.LittleEndian, ver120, true
+	case beMagic == abi.CompactPCLnTabMagic:
+		t.binary, possibleVersion, compact = binary.BigEndian, ver120, true
 	default:
 		return
 	}
@@ -282,6 +290,9 @@ func (t *LineTable) parsePclnTab() {
 		functabsize := (int(t.nfunctab)*2 + 1) * fieldsize
 		t.functab = t.functab[:functabsize]
 		if compressed && !t.inflateTables(offset) {
+			return
+		}
+		if compact && !t.decodeNames() {
 			return
 		}
 	case ver116:
@@ -340,6 +351,49 @@ func (t *LineTable) inflateTables(offset func(word uint32) uint64) bool {
 	copy(pctab, t.Data[pctabOff:pctabOff+base])
 	copy(pctab[base:], raw[total-lineSize:])
 	t.pctab = pctab
+	return true
+}
+
+// decodeNames decodes the function names of a table the linker wrote with
+// -compactpclntab. Keep in sync with runtime/symtabcompact.go.
+func (t *LineTable) decodeNames() bool {
+	tab := t.funcnametab
+	if len(tab) < 4 {
+		return false
+	}
+	n := uint64(t.binary.Uint32(tab))
+	nblock := (n + abi.CompactNameBlock - 1) / abi.CompactNameBlock
+	c := saferio.SliceCap[string](n)
+	if c < 0 || 4+4*nblock > uint64(len(tab)) {
+		return false
+	}
+	names := make([]string, 0, c)
+	var prev []byte
+	var p uint64
+	for i := range n {
+		if i%abi.CompactNameBlock == 0 {
+			p = uint64(t.binary.Uint32(tab[4+4*(i/abi.CompactNameBlock):]))
+			prev = nil
+		}
+		var shared, rest uint64
+		for _, v := range []*uint64{&shared, &rest} {
+			if p >= uint64(len(tab)) {
+				return false
+			}
+			x, k := binary.Uvarint(tab[p:])
+			if k <= 0 {
+				return false
+			}
+			*v, p = x, p+uint64(k)
+		}
+		if shared > uint64(len(prev)) || rest > uint64(len(tab))-p {
+			return false
+		}
+		name := append(prev[:shared:shared], tab[p:p+rest]...)
+		names = append(names, string(name))
+		prev, p = name, p+rest
+	}
+	t.compactNames = names
 	return true
 }
 
@@ -413,6 +467,12 @@ func (t *LineTable) readvarint(pp *[]byte) uint32 {
 
 // funcName returns the name of the function found at off.
 func (t *LineTable) funcName(off uint32) string {
+	if t.compactNames != nil {
+		if off == 0 || uint64(off) > uint64(len(t.compactNames)) {
+			return ""
+		}
+		return t.compactNames[off-1]
+	}
 	if s, ok := t.funcNames[off]; ok {
 		return s
 	}

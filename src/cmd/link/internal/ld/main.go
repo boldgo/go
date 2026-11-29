@@ -214,6 +214,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 	flag.Var(&ctxt.BuildMode, "buildmode", "set build `mode`")
 	flag.BoolVar(&ctxt.compressDWARF, "compressdwarf", true, "compress DWARF if possible")
 	flag.BoolVar(&ctxt.compressPclntab, "compresspclntab", false, "compress the function name and file/line tables, which tracebacks inflate on first use")
+	flag.BoolVar(&ctxt.compactPclntab, "compactpclntab", false, "write the function names sorted and front-coded, which tracebacks decode on first use")
 	objabi.Flagfn1("L", "add specified `directory` to library path", func(a string) { Lflag(ctxt, a) })
 	objabi.AddVersionFlag() // -V
 	objabi.Flagfn1("X", "add string value `definition` of the form importpath.name=value", func(s string) { addstrdata1(ctxt, s) })
@@ -282,6 +283,9 @@ func Main(arch *sys.Arch, theArch Arch) {
 		if ctxt.IsDarwin() && ctxt.BuildMode == BuildModeCShared && !*FlagSplitDWARF {
 			*FlagW = true // default to -w in c-shared mode on darwin when not splitting DWARF, see #61229
 		}
+	}
+	if ctxt.compressPclntab && ctxt.compactPclntab {
+		Exitf("-compresspclntab and -compactpclntab do not go together")
 	}
 	if *flagInitCapture != "" {
 		// A capture binary runs once, for its report, which needs no DWARF.
