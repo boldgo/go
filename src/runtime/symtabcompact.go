@@ -19,13 +19,12 @@ import (
 // (0 for a block's first), the length of the rest, both varints, and the
 // rest's bytes. A function's nameOff is its name's index, from 1.
 //
-// The runtime decodes a block on the first use of one of its names into
-// memory of its own outside the heap and keeps it, so funcName still
-// returns a string without allocating, and a name costs a load after that;
-// the table below holds the addresses of the decoded names. Decoding takes
-// no locks and does not allocate from the heap, so a traceback can decode
-// from any context; racing decoders each write a copy, and the first to
-// publish a name wins.
+// The runtime decodes a name on its first use into memory of its own
+// outside the heap, after a word that holds its length, and keeps it, so funcName still returns a string without
+// allocating, and a name costs a load after that; the table below holds the
+// addresses of the decoded names. Decoding takes no locks and does not
+// allocate from the heap, so a traceback can decode from any context;
+// racing decoders each write a copy, and the first to publish a name wins.
 
 // The function records are compact too. The pc-to-function table is as
 // usual, but a function's offset there is that of its record in this
@@ -269,53 +268,55 @@ func (md *moduledata) compactFuncName(nameOff int32) string {
 		return ""
 	}
 	if p := atomic.Loaduintptr((*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))); p != 0 {
-		return gostringnocopy((*byte)(unsafe.Pointer(p)))
+		return compactName(p)
 	}
 	return md.decodeName(i)
 }
 
-// decodeName decodes the block of name i of md, publishes the names in it
-// no one has yet, and returns name i, or "" for a table it cannot read.
+// decodeName decodes name i of md, publishes it unless another decoder has,
+// and returns it, or "" for a table it cannot read.
 func (md *moduledata) decodeName(i uintptr) string {
 	h := (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader))
 	tab := md.funcnametab
-	slots := md.noptrbss + h.namesOffset
 	b := i / abi.CompactNameBlock
 	first := b * abi.CompactNameBlock
-	last := min(first+abi.CompactNameBlock, h.nnames)
 	if 4+4*b+4 > uintptr(len(tab)) {
 		return ""
 	}
-	start := uintptr(compactUint32(tab, 4+4*b))
-	// Size the names first.
-	size, prev, p := uintptr(0), uintptr(0), start
-	for k := first; k < last; k++ {
-		shared, rest, q, ok := compactEntry(tab, p)
-		if !ok || shared > prev {
+	// Find where the shared prefix and the rest of each name up to i
+	// start, then copy name i's bytes from the rests that hold them.
+	var shared, rest [abi.CompactNameBlock]uintptr
+	n, p := uintptr(0), uintptr(compactUint32(tab, 4+4*b))
+	for k := uintptr(0); k <= i-first; k++ {
+		s, r, q, ok := compactEntry(tab, p)
+		if !ok || s > n {
 			return ""
 		}
-		prev = shared + rest
-		size += prev + 1
-		p = q + rest
+		shared[k], rest[k] = s, q
+		n = s + r
+		p = q + r
 	}
-	mem := compactAlloc(alignUp(size, goarch.PtrSize))
+	mem := compactAlloc(alignUp(goarch.PtrSize+n+1, goarch.PtrSize))
 	if mem == 0 {
 		return ""
 	}
-	w, last0, p := mem, uintptr(0), start
-	for k := first; k < last; k++ {
-		shared, rest, q, _ := compactEntry(tab, p)
-		if shared > 0 {
-			memmove(unsafe.Pointer(w), unsafe.Pointer(last0), shared)
+	*(*uintptr)(unsafe.Pointer(mem)) = n
+	mem += goarch.PtrSize
+	for k, need := int(i-first), n; need > 0; k-- {
+		if s := shared[k]; s < need {
+			memmove(unsafe.Pointer(mem+s), unsafe.Pointer(&tab[rest[k]]), need-s)
+			need = s
 		}
-		memmove(unsafe.Pointer(w+shared), unsafe.Pointer(&tab[q]), rest)
-		*(*byte)(unsafe.Pointer(w + shared + rest)) = 0
-		atomic.Casuintptr((*uintptr)(unsafe.Pointer(slots+k*goarch.PtrSize)), 0, w)
-		last0 = w
-		w += shared + rest + 1
-		p = q + rest
 	}
-	return gostringnocopy((*byte)(unsafe.Pointer(atomic.Loaduintptr((*uintptr)(unsafe.Pointer(slots + i*goarch.PtrSize))))))
+	slot := (*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))
+	atomic.Casuintptr(slot, 0, mem)
+	return compactName(atomic.Loaduintptr(slot))
+}
+
+// compactName returns the decoded name at p, whose length is in the word
+// before it.
+func compactName(p uintptr) string {
+	return unsafe.String((*byte)(unsafe.Pointer(p)), *(*uintptr)(unsafe.Pointer(p - goarch.PtrSize)))
 }
 
 // compactEntry reads the entry at p of tab: the lengths of the shared

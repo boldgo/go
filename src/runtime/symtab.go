@@ -764,6 +764,12 @@ func (md *moduledata) funcName(nameOff int32) string {
 		return ""
 	}
 	if md.compactTabs() {
+		h := (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader))
+		if i := uintptr(nameOff - 1); i < h.nnames {
+			if p := atomic.Loaduintptr((*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))); p != 0 {
+				return compactName(p)
+			}
+		}
 		return md.compactFuncName(nameOff)
 	}
 	tab := md.funcnametab
@@ -962,8 +968,12 @@ func findfunc(pc uintptr) funcInfo {
 		idx++
 	}
 
-	if compactPclntab {
-		return funcInfo{datap.funcAt(idx), datap}
+	if compactPclntab && datap.pcHeader.magic == abi.CompactPCLnTabMagic {
+		slot := (*uintptr)(unsafe.Pointer(datap.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(datap.pcHeader)).funcsOffset + uintptr(idx)*goarch.PtrSize))
+		if p := atomic.Loaduintptr(slot); p != 0 {
+			return funcInfo{(*_func)(unsafe.Pointer(p)), datap}
+		}
+		return funcInfo{datap.decodeFunc(idx, slot), datap}
 	}
 	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[idx].funcoff])), datap}
 }
