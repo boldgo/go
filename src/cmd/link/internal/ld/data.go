@@ -205,6 +205,11 @@ func (st *relocSymState) relocsym(s loader.Sym, P []byte) {
 		off := r.Off()
 		siz := int32(r.Siz())
 		rs := r.Sym()
+		if captureTo != nil {
+			if w := captureTo(s, rs); w != 0 {
+				rs = w
+			}
+		}
 		rt := r.Type()
 		weak := r.Weak()
 		if off < 0 || off+siz > int32(len(P)) {
@@ -718,6 +723,11 @@ func extreloc(ctxt *Link, ldr *loader.Loader, s loader.Sym, r loader.Reloc) (loa
 	// r.Sym() can be 0 when CALL $(constant) is transformed from absolute PC to relative PC call.
 	case objabi.R_GOTPCREL, objabi.R_CALL, objabi.R_PCREL:
 		rs := r.Sym()
+		if captureTo != nil {
+			if w := captureTo(s, rs); w != 0 {
+				rs = w
+			}
+		}
 		if rt == objabi.R_GOTPCREL && target.IsDynlinkingGo() && target.IsDarwin() && rs != 0 {
 			rr.Xadd = r.Add()
 			rr.Xadd -= int64(siz) // relative to address after the relocated chunk
@@ -1404,6 +1414,10 @@ func (p *GCProg) AddSym(s loader.Sym) {
 			// Ignore special symbols that are sometimes laid out
 			// as real symbols. See comment about dyld on darwin in
 			// the address function.
+			return
+		}
+		if strings.HasPrefix(ldr.SymName(s), "go:initcapture.pad.") {
+			// A capture link's page pad holds no pointers.
 			return
 		}
 		p.ctxt.Errorf(p.sym.Sym(), "missing Go type information for global symbol %s: size %d", ldr.SymName(s), ldr.SymSize(s))
@@ -2364,6 +2378,7 @@ func (state *dodataState) allocateSEHSections(ctxt *Link) {
 
 type symNameSize struct {
 	name       string
+	rank       int32 // a capture's frozen symbols go last, by rank
 	sz         int64
 	val        int64
 	sym        loader.Sym
@@ -2385,7 +2400,7 @@ func (state *dodataState) dodataSect(ctxt *Link, symn sym.SymKind, syms []loader
 
 	for k, s := range syms {
 		ss := ldr.SymSize(s)
-		sl[k] = symNameSize{sz: ss, sym: s}
+		sl[k] = symNameSize{sz: ss, sym: s, rank: captureFreezeRank[s]}
 		if !sortBySize {
 			sl[k].name = ldr.SymName(s)
 		}
@@ -2436,6 +2451,9 @@ func (state *dodataState) dodataSect(ctxt *Link, symn sym.SymKind, syms []loader
 		isz, jsz := sl[i].sz, sl[j].sz
 		if ret, matched := sortHeadTail(si, sj); matched {
 			return ret
+		}
+		if sl[i].rank != sl[j].rank {
+			return sl[i].rank < sl[j].rank
 		}
 		if sortBySize {
 			switch {

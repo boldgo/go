@@ -360,14 +360,15 @@ func (f *_func) funcInfo() funcInfo {
 	ptr := uintptr(unsafe.Pointer(f))
 	var mod *moduledata
 	for datap := &firstmoduledata; datap != nil; datap = datap.next {
-		if len(datap.pclntable) == 0 {
-			continue
-		}
-		base := uintptr(unsafe.Pointer(&datap.pclntable[0]))
+		base := uintptr(unsafe.Pointer(unsafe.SliceData(datap.pclntable)))
 		if base <= ptr && ptr < base+uintptr(len(datap.pclntable)) {
 			mod = datap
 			break
 		}
+	}
+	if mod == nil && f != nil {
+		// Records of modules with compact tables are decoded elsewhere.
+		mod = compactModule(f)
 	}
 	return funcInfo{f, mod}
 }
@@ -623,11 +624,14 @@ const debugPcln = false
 func moduledataverify1(datap *moduledata) {
 	// Check that the pclntab's format is valid.
 	hdr := datap.pcHeader
-	if hdr.magic != abi.CurrentPCLnTabMagic && hdr.magic != abi.CompressedPCLnTabMagic || hdr.pad1 != 0 || hdr.pad2 != 0 ||
+	if hdr.magic != abi.CurrentPCLnTabMagic && hdr.magic != abi.CompressedPCLnTabMagic && hdr.magic != abi.CompactPCLnTabMagic || hdr.pad1 != 0 || hdr.pad2 != 0 ||
 		hdr.minLC != sys.PCQuantum || hdr.ptrSize != goarch.PtrSize {
 		println("runtime: pcHeader: magic=", hex(hdr.magic), "pad1=", hdr.pad1, "pad2=", hdr.pad2,
 			"minLC=", hdr.minLC, "ptrSize=", hdr.ptrSize, "pluginpath=", datap.pluginpath)
 		throw("invalid function symbol table")
+	}
+	if hdr.magic == abi.CompactPCLnTabMagic {
+		compactPclntab = true
 	}
 
 	// ftab is lookup table for function by program counter.
@@ -635,15 +639,14 @@ func moduledataverify1(datap *moduledata) {
 	for i := 0; i < nftab; i++ {
 		// NOTE: ftab[nftab].entry is legal; it is the address beyond the final function.
 		if datap.ftab[i].entryoff > datap.ftab[i+1].entryoff {
-			f1 := funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[i].funcoff])), datap}
-			f2 := funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[i+1].funcoff])), datap}
+			f1 := funcInfo{datap.funcAt(uint32(i)), datap}
 			f2name := "end"
 			if i+1 < nftab {
-				f2name = funcname(f2)
+				f2name = funcname(funcInfo{datap.funcAt(uint32(i + 1)), datap})
 			}
 			println("function symbol table not sorted by PC offset:", hex(datap.ftab[i].entryoff), funcname(f1), ">", hex(datap.ftab[i+1].entryoff), f2name, ", plugin:", datap.pluginpath)
 			for j := 0; j <= i; j++ {
-				println("\t", hex(datap.ftab[j].entryoff), funcname(funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[j].funcoff])), datap}))
+				println("\t", hex(datap.ftab[j].entryoff), funcname(funcInfo{datap.funcAt(uint32(j)), datap}))
 			}
 			if GOOS == "aix" && isarchive {
 				println("-Wl,-bnoobjreorder is mandatory on aix/ppc64 with c-archive")
@@ -759,6 +762,15 @@ func (md *moduledata) textOff(pc uintptr) (uint32, bool) {
 func (md *moduledata) funcName(nameOff int32) string {
 	if nameOff == 0 {
 		return ""
+	}
+	if md.compactTabs() {
+		h := (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader))
+		if i := uintptr(nameOff - 1); i < h.nnames {
+			if p := atomic.Loaduintptr((*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))); p != 0 {
+				return compactName(p)
+			}
+		}
+		return md.compactFuncName(nameOff)
 	}
 	tab := md.funcnametab
 	if md.compressedTabs() {
@@ -956,8 +968,28 @@ func findfunc(pc uintptr) funcInfo {
 		idx++
 	}
 
-	funcoff := datap.ftab[idx].funcoff
-	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[funcoff])), datap}
+	if compactPclntab && datap.pcHeader.magic == abi.CompactPCLnTabMagic {
+		slot := (*uintptr)(unsafe.Pointer(datap.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(datap.pcHeader)).funcsOffset + uintptr(idx)*goarch.PtrSize))
+		if p := atomic.Loaduintptr(slot); p != 0 {
+			return funcInfo{(*_func)(unsafe.Pointer(p)), datap}
+		}
+		return funcInfo{datap.decodeFunc(idx, slot), datap}
+	}
+	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[idx].funcoff])), datap}
+}
+
+// funcAt returns the record of function idx of md.
+//
+//go:nosplit
+func (md *moduledata) funcAt(idx uint32) *_func {
+	if md.compactTabs() {
+		slot := (*uintptr)(unsafe.Pointer(md.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader)).funcsOffset + uintptr(idx)*goarch.PtrSize))
+		if p := atomic.Loaduintptr(slot); p != 0 {
+			return (*_func)(unsafe.Pointer(p))
+		}
+		return md.decodeFunc(idx, slot)
+	}
+	return (*_func)(unsafe.Pointer(&md.pclntable[md.ftab[idx].funcoff]))
 }
 
 // A srcFunc represents a logical function in the source code. This may

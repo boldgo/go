@@ -1892,6 +1892,11 @@ func mallocgcLarge(size uintptr, typ *_type, needzero bool) (unsafe.Pointer, uin
 }
 
 func preMallocgcDebug(size uintptr, typ *_type) unsafe.Pointer {
+	if capture.on {
+		if x := captureFrozenAlloc(size, typ); x != nil {
+			return x
+		}
+	}
 	if debug.sbrk != 0 {
 		align := uintptr(16)
 		if typ != nil {
@@ -1925,6 +1930,9 @@ func postMallocgcDebug(x unsafe.Pointer, elemsize uintptr, typ *_type) {
 	if inittrace.active && inittrace.id == getg().goid {
 		// Init functions are executed sequentially in a single goroutine.
 		inittrace.bytes += uint64(elemsize)
+	}
+	if capture.on {
+		captureAlloc(x, elemsize, typ)
 	}
 
 	if traceAllocFreeEnabled() {
@@ -2015,7 +2023,8 @@ const (
 // or roughly when the liveness analysis of the compiler
 // would otherwise have determined ptr's object is reclaimable by the GC.
 func freegc(ptr unsafe.Pointer, size uintptr, noscan bool) {
-	if !runtimeFreegcEnabled {
+	if !runtimeFreegcEnabled || capture.on {
+		// A capture's record of memory needs objects never reused.
 		return
 	}
 	// For scan objects, we make this this a no-op if the write barrier is enabled

@@ -28,6 +28,13 @@ const (
 	// into one stream, as the linker writes them under -compresspclntab.
 	// The header continues with the fields of runtime.pcHeaderCompressed.
 	CompressedPCLnTabMagic PCLnTabMagic = 0xfffffff2
+	// CompactPCLnTabMagic marks the Go 1.20 layout with the function names
+	// sorted and front-coded and the function records varint-coded, as
+	// the linker writes them under -compactpclntab; a function's name
+	// offset is its name's index, from 1. The header continues with the
+	// fields of runtime.pcHeaderCompact. runtime/symtabcompact.go
+	// describes the tables.
+	CompactPCLnTabMagic PCLnTabMagic = 0xfffffff3
 
 	// CurrentPCLnTabMagic is the value emitted by the current toolchain.
 	// This is written by the linker to the pcHeader and read by the
@@ -38,6 +45,11 @@ const (
 	// internal package.
 	CurrentPCLnTabMagic = Go120PCLnTabMagic
 )
+
+// CompactNameBlock is the number of names in a block of a compact function
+// name table: the first is whole, and each other shares a prefix with the
+// one before it.
+const CompactNameBlock = 32
 
 // A FuncFlag records bits about a function, passed to the runtime.
 type FuncFlag uint8

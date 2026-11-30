@@ -704,6 +704,11 @@ func (gcToolchain) ld(b *Builder, root *Action, targetPath, importcfg, mainpkg s
 	if root.buildID != "" {
 		ldflags = append(ldflags, "-buildid="+root.buildID)
 	}
+	for _, a1 := range root.Deps {
+		if a1.Mode == "init image" {
+			ldflags = append(ldflags, "-initimage="+a1.built)
+		}
+	}
 	ldflags = append(ldflags, forcedLdflags...)
 	ldflags = append(ldflags, root.Package.Internal.Ldflags...)
 	ldflags, err := setextld(ldflags, compiler)

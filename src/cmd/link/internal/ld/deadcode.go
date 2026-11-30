@@ -82,6 +82,9 @@ func (d *deadcodePass) init() {
 	// runtime.unreachableMethod is a function that will throw if called.
 	// We redirect unreachable methods to it.
 	names = append(names, "runtime.unreachableMethod")
+	if *flagInitCapture != "" {
+		names = append(names, captureRoots()...)
+	}
 	if d.ctxt.BuildMode == BuildModePlugin {
 		names = append(names, objabi.PathToPrefix(*flagPluginPath)+"..inittask", objabi.PathToPrefix(*flagPluginPath)+".main", "go:plugin.tabs")
 
@@ -145,6 +148,13 @@ func (d *deadcodePass) flood() {
 		isgotype := d.ldr.IsGoType(symIdx)
 		relocs := d.ldr.Relocs(symIdx)
 		var usedInIface bool
+
+		// A capture's image is made by the types of the globals.
+		if *flagInitCapture != "" && !isgotype {
+			if t := d.ldr.SymGoType(symIdx); t != 0 {
+				d.mark(t, symIdx)
+			}
+		}
 
 		if isgotype {
 			if d.dynlink {
@@ -475,6 +485,9 @@ func deadcode(ctxt *Link) {
 	}
 	if *flagPruneWeakMap {
 		d.mapinitcleanup()
+	}
+	if *flagInitCapture != "" {
+		d.captureGraph()
 	}
 }
 

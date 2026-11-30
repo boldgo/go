@@ -158,7 +158,13 @@ func (ctxt *Link) inittaskSym(rootNames []string, symName string) loader.Sym {
 		s := h.pop(ldr)
 
 		// Add s to the schedule.
-		if ldr.SymSize(s) > 8 && !imageTasks[s] {
+		if r, ok := imageTasks[s]; ok {
+			// The image holds the package's state; r runs the
+			// initializers that remain.
+			if r != 0 {
+				sched.AddAddr(ctxt.Arch, r)
+			}
+		} else if ldr.SymSize(s) > 8 {
 			// Note: don't add s if it has no functions to run. We need
 			// s during linking to compute an ordering, but the runtime
 			// doesn't need to know about it. About 1/2 of stdlib packages

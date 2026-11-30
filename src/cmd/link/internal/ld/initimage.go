@@ -11,7 +11,9 @@ import (
 	"cmd/link/internal/loader"
 	"cmd/link/internal/sym"
 	"encoding/json"
+	"fmt"
 	"internal/abi"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -20,7 +22,7 @@ import (
 
 // Init images. An evaluator run before the link computes the state some
 // packages' initializers leave and writes it as symbol contents: the
-// globals' data and new objects they point to. GOLINK_INITIMAGE names
+// globals' data and new objects they point to. The -initimage flag names
 // that file. The linker writes the image into the program's data and does
 // not schedule those packages' initializers, whose code is then dead
 // unless something else uses it.
@@ -29,9 +31,22 @@ type initImage struct {
 	Packages []struct {
 		Path  string
 		XVars []string
+		// Inits are the package's initializers, by their names in it,
+		// that still run at startup.
+		Inits []string
 	}
 	Syms []imageSym
+	// Version, if set, is the runtime.Version the image's initializers
+	// read, which must be the program's.
+	Version string
+	// Strict makes a global the image names that the program lacks an
+	// error: an image made from a capture of this program holds only
+	// globals it has.
+	Strict bool
 }
+
+// runtimeVersion is the program's runtime.Version.
+var runtimeVersion string
 
 type imageSym struct {
 	Name   string
@@ -67,19 +82,21 @@ type imageReloc struct {
 	Add  int64
 	Text bool
 	Kind string
+	// Pkg, for a function, is the package whose copy of it this is.
+	Pkg string
 }
 
 var (
-	// imageTasks holds the inittask symbols of the packages the image
-	// initializes.
-	imageTasks = map[loader.Sym]bool{}
+	// imageTasks maps the inittask symbols of the packages the image
+	// initializes to the tasks that run what remains, or 0.
+	imageTasks = map[loader.Sym]loader.Sym{}
 	// imageMasks holds the pointer words of the image's new objects,
 	// which have no Go type.
 	imageMasks = map[loader.Sym][]int64{}
 )
 
 func (ctxt *Link) initImage() {
-	file := os.Getenv("GOLINK_INITIMAGE")
+	file := *flagInitImage
 	if file == "" {
 		return
 	}
@@ -90,6 +107,9 @@ func (ctxt *Link) initImage() {
 	var img initImage
 	if err := json.Unmarshal(data, &img); err != nil {
 		Exitf("init image %s: %v", file, err)
+	}
+	if img.Version != "" && img.Version != runtimeVersion {
+		Exitf("init image: made for runtime.Version %q, linking %q", img.Version, runtimeVersion)
 	}
 	ldr := ctxt.loader
 	for _, p := range img.Packages {
@@ -102,6 +122,24 @@ func (ctxt *Link) initImage() {
 	}
 	syms := make([]loader.Sym, len(img.Syms))
 	byName := ctxt.imageClosures(img.Syms)
+	// Symbols local to their package, such as the compiler's static
+	// temporaries, are not in the name table; a name of one only is
+	// unambiguous.
+	var all map[string]loader.Sym
+	anyName := func(name string) loader.Sym {
+		if all == nil {
+			all = map[string]loader.Sym{}
+			for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
+				n := ldr.SymName(i)
+				if _, dup := all[n]; dup {
+					all[n] = 0
+				} else {
+					all[n] = i
+				}
+			}
+		}
+		return all[name]
+	}
 	// Read-only objects without pointers, such as strings, share the
 	// program's string data, or each other's, when their contents and
 	// alignment match.
@@ -141,6 +179,11 @@ func (ctxt *Link) initImage() {
 		}
 		if s.Global {
 			g := ldr.Lookup(s.Name, 0)
+			if g == 0 && img.Strict {
+				if g = anyName(s.Name); g == 0 {
+					Exitf("init image: no global %s", s.Name)
+				}
+			}
 			if g == 0 {
 				continue
 			}
@@ -154,8 +197,35 @@ func (ctxt *Link) initImage() {
 		byName[s.Name] = syms[i]
 	}
 	var hashed map[string]loader.Sym
-	missing := map[string]bool{}
-	target := func(name string, text bool) loader.Sym {
+	missing := map[string]string{} // by name, the package of the copy wanted
+	// A function can have copies by the same name that are not in the
+	// name table, content-addressed, such as a closure in a generic
+	// function's instantiation for a shape, or one inlined in several
+	// places: they are of the same code, and the image takes the one of
+	// the package its run had, if any.
+	var copies map[string][]loader.Sym
+	textCopy := func(name, pkg string) loader.Sym {
+		if copies == nil {
+			copies = map[string][]loader.Sym{}
+			for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
+				if ldr.SymType(i).IsText() {
+					n := ldr.SymName(i)
+					copies[n] = append(copies[n], i)
+				}
+			}
+		}
+		cs := copies[name]
+		for _, c := range cs {
+			if ldr.SymPkg(c) == pkg {
+				return c
+			}
+		}
+		if len(cs) > 0 {
+			return cs[0]
+		}
+		return 0
+	}
+	target := func(name, pkg string, text bool) loader.Sym {
 		if s, ok := byName[name]; ok && s != 0 {
 			return s
 		}
@@ -182,8 +252,14 @@ func (ctxt *Link) initImage() {
 		if s == 0 && strings.HasPrefix(name, "go:itab.") {
 			s = ctxt.synthItab(name, hashed)
 		}
+		if s == 0 && img.Strict {
+			s = anyName(name)
+		}
+		if s == 0 && text {
+			s = textCopy(name, pkg)
+		}
 		if s == 0 {
-			missing[name] = true
+			missing[name] = pkg
 		}
 		return s
 	}
@@ -217,7 +293,7 @@ func (ctxt *Link) initImage() {
 		}
 		sb.SetReadOnly(false)
 		for _, r := range s.Relocs {
-			t := target(r.Sym, r.Text)
+			t := target(r.Sym, r.Pkg, r.Text)
 			if t == 0 {
 				continue
 			}
@@ -242,17 +318,47 @@ func (ctxt *Link) initImage() {
 		}
 	}
 	if len(missing) > 0 {
-		var names []string
-		for n := range missing {
-			names = append(names, n)
+		// What the program has of each name tells why.
+		has := map[string][]string{}
+		for i := loader.Sym(1); i < loader.Sym(ldr.NSym()); i++ {
+			n := ldr.SymName(i)
+			if _, ok := missing[n]; ok {
+				has[n] = append(has[n], fmt.Sprintf("%s %v v%d", ldr.SymPkg(i), ldr.SymType(i), ldr.SymVersion(i)))
+			}
 		}
-		slices.Sort(names)
-		Exitf("init image: no symbols %s", strings.Join(names, " "))
+		var b strings.Builder
+		for _, n := range slices.Sorted(maps.Keys(missing)) {
+			fmt.Fprintf(&b, "\n\t%s", n)
+			if p := missing[n]; p != "" {
+				fmt.Fprintf(&b, " of %s", p)
+			}
+			fmt.Fprintf(&b, "; the program has %d: %s", len(has[n]), strings.Join(has[n], ", "))
+		}
+		Exitf("init image: no symbols%s", b.String())
 	}
 	for _, p := range img.Packages {
-		if t := ldr.Lookup(objabi.PathToPrefix(p.Path)+"..inittask", 0); t != 0 {
-			imageTasks[t] = true
+		prefix := objabi.PathToPrefix(p.Path)
+		t := ldr.Lookup(prefix+"..inittask", 0)
+		if t == 0 {
+			continue
 		}
+		imageTasks[t] = 0
+		if len(p.Inits) == 0 {
+			continue
+		}
+		// An initTask (runtime/proc.go) that runs only those.
+		b := ldr.MakeSymbolBuilder("go:initimage.inittask." + prefix)
+		b.SetType(sym.SNOPTRDATA)
+		b.AddUint32(ctxt.Arch, 0)
+		b.AddUint32(ctxt.Arch, uint32(len(p.Inits)))
+		for _, n := range p.Inits {
+			f := ldr.Lookup(prefix+"."+n, abiInternalVer)
+			if f == 0 {
+				Exitf("init image: no initializer %s of %s", n, p.Path)
+			}
+			b.AddAddr(ctxt.Arch, f)
+		}
+		imageTasks[t] = b.Sym()
 	}
 }
 
@@ -513,8 +619,14 @@ func funcLitOf(name string) (pkg, shapes string, ok bool) {
 // tab-separated. Comparing the lines of two links tells what an init
 // image costs or saves for each package, static data the symbol table
 // leaves out too, and the addresses show the padding between symbols.
+// A capture link writes them to its report's file plus ".syms", with the
+// Go type of each global as a sixth field.
 func (ctxt *Link) dumpSizes() {
 	file := os.Getenv("GOLINK_SYMSIZES")
+	capture := *flagInitCapture != ""
+	if capture {
+		file = *flagInitCapture + ".syms"
+	}
 	if file == "" {
 		return
 	}
@@ -523,6 +635,13 @@ func (ctxt *Link) dumpSizes() {
 	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
 		// A container's size is its members'.
 		if !ldr.AttrReachable(s) || ldr.SymSize(s) == 0 || ldr.OuterSym(s) == 0 && ldr.SubSym(s) != 0 {
+			continue
+		}
+		if capture && ldr.SymType(s).IsDWARF() {
+			continue
+		}
+		if o := ldr.OuterSym(s); capture && o != 0 && ldr.SymName(o) == "go:func.*" {
+			// Its members' values are not addresses.
 			continue
 		}
 		b.WriteString(ldr.SymName(s))
@@ -534,6 +653,14 @@ func (ctxt *Link) dumpSizes() {
 		b.WriteString(ldr.SymPkg(s))
 		b.WriteByte('\t')
 		b.WriteString(strconv.FormatInt(ldr.SymValue(s), 10))
+		if capture {
+			b.WriteByte('\t')
+			if t := ldr.SymGoType(s); t != 0 {
+				b.WriteString(ldr.SymName(t))
+			} else {
+				b.WriteByte('-')
+			}
+		}
 		b.WriteByte('\n')
 	}
 	if err := os.WriteFile(file, []byte(b.String()), 0o666); err != nil {

@@ -112,6 +112,9 @@ var (
 	FlagFuncAlign     = flag.Int("funcalign", 0, "set function align to `N` bytes")
 	flagEntrySymbol   = flag.String("E", "", "set `entry` symbol name")
 	flagPruneWeakMap  = flag.Bool("pruneweakmap", true, "prune weak mapinit refs")
+	flagInitImage     = flag.String("initimage", "", "place the package state the init image `file` holds in the program's data, instead of running those initializers")
+	flagInitCapture   = flag.String("initcapture", "", "link a binary that runs the initializers, writes a report of what each did to `file`, and exits")
+	flagCaptureFreeze = flag.String("initcapturefreeze", "", "with -initcapture, lay out the globals the image tool's plan `file` freezes on pages of their own")
 	flagRandLayout    = flag.Int64("randlayout", 0, "randomize function layout")
 	flagAllErrors     = flag.Bool("e", false, "no limit on number of errors reported")
 	cpuprofile        = flag.String("cpuprofile", "", "write cpu profile to `file`")
@@ -199,6 +202,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 		buildVersion += sep + "X:" + goexperiment
 	}
 	addstrdata1(ctxt, "runtime.buildVersion="+buildVersion)
+	runtimeVersion = buildVersion
 
 	// TODO(matloob): define these above and then check flag values here
 	if ctxt.Arch.Family == sys.AMD64 && buildcfg.GOOS == "plan9" {
@@ -210,6 +214,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 	flag.Var(&ctxt.BuildMode, "buildmode", "set build `mode`")
 	flag.BoolVar(&ctxt.compressDWARF, "compressdwarf", true, "compress DWARF if possible")
 	flag.BoolVar(&ctxt.compressPclntab, "compresspclntab", false, "compress the function name and file/line tables, which tracebacks inflate on first use")
+	flag.BoolVar(&ctxt.compactPclntab, "compactpclntab", false, "write the function names front-coded and the function records varint-coded, which the runtime decodes on first use")
 	objabi.Flagfn1("L", "add specified `directory` to library path", func(a string) { Lflag(ctxt, a) })
 	objabi.AddVersionFlag() // -V
 	objabi.Flagfn1("X", "add string value `definition` of the form importpath.name=value", func(s string) { addstrdata1(ctxt, s) })
@@ -278,6 +283,13 @@ func Main(arch *sys.Arch, theArch Arch) {
 		if ctxt.IsDarwin() && ctxt.BuildMode == BuildModeCShared && !*FlagSplitDWARF {
 			*FlagW = true // default to -w in c-shared mode on darwin when not splitting DWARF, see #61229
 		}
+	}
+	if ctxt.compressPclntab && ctxt.compactPclntab {
+		Exitf("-compresspclntab and -compactpclntab do not go together")
+	}
+	if *flagInitCapture != "" {
+		// A capture binary runs once, for its report, which needs no DWARF.
+		*FlagW = true
 	}
 
 	if !buildcfg.Experiment.RegabiWrappers {
@@ -381,6 +393,11 @@ func Main(arch *sys.Arch, theArch Arch) {
 	bench.Start("initimage")
 	ctxt.initImage()
 
+	if *flagInitCapture != "" {
+		bench.Start("initcapture")
+		ctxt.initCapture()
+	}
+
 	bench.Start("inittasks")
 	ctxt.inittasks()
 
@@ -436,8 +453,15 @@ func Main(arch *sys.Arch, theArch Arch) {
 	bench.Start("Gentext")
 	thearch.Gentext(ctxt, ctxt.loader) // trampolines, call stubs, etc.
 
+	if *flagInitCapture != "" {
+		bench.Start("captureLayout")
+		ctxt.captureLayout()
+	}
 	bench.Start("textaddress")
 	ctxt.textaddress()
+	if *flagInitCapture != "" {
+		ctxt.captureTextEnd()
+	}
 	bench.Start("buildinfo")
 	ctxt.buildinfo()
 	bench.Start("pclntab")

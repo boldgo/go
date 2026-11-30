@@ -6,7 +6,9 @@ package runtime
 
 import (
 	"internal/abi"
-	_ "unsafe" // for linkname
+	"internal/goarch"
+	"internal/runtime/atomic"
+	"unsafe"
 )
 
 // inlinedCall is the encoding of entries in the FUNCDATA_InlTree table.
@@ -70,6 +72,13 @@ func newInlineUnwinder(f funcInfo, pc uintptr) (inlineUnwinder, inlineFrame) {
 		return inlineUnwinder{f: f}, inlineFrame{pc: pc, index: -1}
 	}
 	inlTree := (*[1 << 20]inlinedCall)(inldata)
+	if f.datap.compactTabs() {
+		if t := atomic.Loaduintptr((*uintptr)(unsafe.Add(unsafe.Pointer(f._func), -2*goarch.PtrSize))); t != 0 {
+			inlTree = (*[1 << 20]inlinedCall)(unsafe.Pointer(t))
+		} else if inlTree = compactInlTree(f, inldata); inlTree == nil {
+			return inlineUnwinder{f: f}, inlineFrame{pc: pc, index: -1}
+		}
+	}
 	u := inlineUnwinder{f: f, inlTree: inlTree}
 	return u, u.resolveInternal(pc)
 }

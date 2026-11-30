@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"debug/elf"
+	"debug/gosym"
 	"debug/macho"
 	"debug/pe"
 	"encoding/binary"
@@ -2855,5 +2856,119 @@ func TestCompressPclntab(t *testing.T) {
 	out, _ = testenv.Command(t, bad).CombinedOutput()
 	if !strings.Contains(string(out), "cannot inflate") || strings.Contains(string(out), "fatal error") {
 		t.Errorf("with damaged tables, a program that asks for lines printed:\n%s\nwant a report that it cannot inflate them, and no fatal error", out)
+	}
+}
+
+const compactPclntabSrc = `
+package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+func inlined(pcs []uintptr) int { return runtime.Callers(1, pcs) }
+
+//go:noinline
+func f(n int) {
+	if n == 0 {
+		pcs := make([]uintptr, 10)
+		frames := runtime.CallersFrames(pcs[:inlined(pcs)])
+		for {
+			fr, more := frames.Next()
+			fmt.Println(fr.Function, fr.Line, runtime.FuncForPC(fr.PC).Name())
+			if !more {
+				break
+			}
+		}
+		panic("boom")
+	}
+	func() { f(n - 1) }()
+}
+
+func main() {
+	f(2)
+}
+`
+
+func TestCompactPclntab(t *testing.T) {
+	// Test that a binary linked with -compactpclntab reports the same
+	// functions and lines, to itself, in a traceback and to debug/gosym,
+	// as one linked without it, inlined functions' too, and is smaller.
+	testenv.MustHaveGoBuild(t)
+
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	src := filepath.Join(tmpdir, "x.go")
+	if err := os.WriteFile(src, []byte(compactPclntabSrc), 0666); err != nil {
+		t.Fatal(err)
+	}
+	hex := regexp.MustCompile(`0x[0-9a-f]+`)
+	flags := []string{"", "-compactpclntab"}
+	if testenv.HasCGO() {
+		// The runtime finds its decoded records from moduledata, which
+		// an external linker relocates.
+		flags = append(flags, "-compactpclntab -linkmode=external")
+	}
+	outs := make([]string, len(flags))
+	names := make([]string, len(flags))
+	sizes := make([]int64, len(flags))
+	for i, flag := range flags {
+		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
+		out, err := goCmd(t, "build", "-ldflags="+flag, "-o", exe, src).CombinedOutput()
+		if err != nil {
+			t.Fatalf("build with %q failed: %v\n%s", flag, err, out)
+		}
+		out, err = testenv.Command(t, exe).CombinedOutput()
+		if err == nil {
+			t.Fatalf("with %q: program did not panic:\n%s", flag, out)
+		}
+		outs[i] = hex.ReplaceAllString(string(out), "0x?")
+
+		f, err := objfile.Open(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tab, err := f.PCLineTable()
+		if err != nil {
+			t.Fatalf("with %q: %v", flag, err)
+		}
+		var fns []string
+		gt := tab.(*gosym.Table)
+		for _, fn := range gt.Funcs {
+			file, line, _ := gt.PCToLine(fn.Entry)
+			fns = append(fns, fmt.Sprintf("%s %s:%d", fn.Name, file, line))
+		}
+		f.Close()
+		names[i] = strings.Join(fns, "\n")
+
+		fi, err := os.Stat(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sizes[i] = fi.Size()
+	}
+	for _, want := range []string{"main.inlined 9 ", "main.f 15 ", "main.f.func1 25 ", "main.main 29 ", "main.f(", "x.go:25 "} {
+		if !strings.Contains(outs[1], want) {
+			t.Errorf("with -compactpclntab, output lacks %q", want)
+		}
+	}
+	for i := 1; i < len(flags); i++ {
+		if outs[i] != outs[0] {
+			t.Errorf("output differs with %s:\n%s\n=== without:\n%s", flags[i], outs[i], outs[0])
+		}
+	}
+	if !strings.Contains(names[1], "\nmain.main ") || !strings.Contains(names[1], "\nruntime.main ") {
+		t.Errorf("with -compactpclntab, debug/gosym reports:\n%.2000s", names[1])
+	}
+	if names[0] != names[1] {
+		t.Errorf("debug/gosym reports different functions or lines with -compactpclntab")
+	}
+	if len(flags) > 2 && !strings.Contains(names[2], "/x.go:28\n") {
+		t.Errorf("with %s, debug/gosym reports:\n%.2000s", flags[2], names[2])
+	}
+	if sizes[1] >= sizes[0] {
+		t.Errorf("-compactpclntab binary is %d bytes, not smaller than %d", sizes[1], sizes[0])
 	}
 }

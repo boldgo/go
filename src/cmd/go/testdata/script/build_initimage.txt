@@ -1,0 +1,66 @@
+# go build -initimage runs package initializers at build time where they
+# can run, and leaves the others to startup.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog$GOEXE
+stdout '^2 /$'
+! stderr '^init example/table @'
+stderr '^init example/env @'
+
+# Without the flag, both initializers run at startup.
+env GODEBUG=
+go build -o prog2$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog2$GOEXE
+stdout '^2 /$'
+stderr '^init example/table @'
+stderr '^init example/env @'
+
+# A string the link sets with -X keeps the initializer that reads it at
+# startup.
+env GODEBUG=
+go build -initimage -ldflags=-X=example/table.Name=xyz -o prog3$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog3$GOEXE
+stdout '^5 /$'
+stderr '^init example/table @'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/env"
+	"example/table"
+	"fmt"
+)
+
+func main() { fmt.Println(table.N, env.Dir) }
+-- table/table.go --
+package table
+
+var Name string
+
+var m = map[string]int{"a": 1, "b": 2}
+
+var N = len(m) + len(Name)
+-- env/env.go --
+package env
+
+import "os"
+
+var Dir = dir()
+
+func dir() string {
+	if os.Getenv("INITIMAGE_TEST_DIR") != "" {
+		return os.Getenv("INITIMAGE_TEST_DIR")
+	}
+	return "/"
+}
