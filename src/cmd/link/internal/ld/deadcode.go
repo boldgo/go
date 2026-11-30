@@ -29,6 +29,7 @@ type deadcodePass struct {
 	genericIfaceMethod map[string]bool    // names of methods called from reached generic interface call sites
 	markableMethods    []methodref        // methods of reached types
 	reflectSeen        bool               // whether we have seen a reflect method call
+	reflectNames       []string           // GOLINK_REFLECTNAMES
 	reflectCallers     []loader.Sym       // reached reflect method callers (GOLINK_REFLECTROOTS)
 	methodTypes        []loader.Sym       // reached types converted to interfaces that have methods
 	ifaceFuncs         []loader.Sym       // reached func types converted to interfaces
@@ -43,6 +44,16 @@ func (d *deadcodePass) init() {
 	d.ldr.InitReachable()
 	d.ifaceMethod = make(map[methodsig]bool)
 	d.genericIfaceMethod = make(map[string]bool)
+	if f := os.Getenv("GOLINK_REFLECTNAMES"); f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			Exitf("GOLINK_REFLECTNAMES: %v", err)
+		}
+		d.reflectNames = strings.Fields(string(b))
+		if d.reflectNames == nil {
+			d.reflectNames = []string{}
+		}
+	}
 	if buildcfg.Experiment.FieldTrack {
 		d.ldr.Reachparent = make([]loader.Sym, d.ldr.NSym())
 	}
@@ -145,7 +156,12 @@ func (d *deadcodePass) flood() {
 		// Methods may be called via reflection. Give up on static analysis,
 		// and mark all exported methods of all reachable types as reachable.
 		if !d.reflectSeen && d.ldr.IsReflectMethod(symIdx) && os.Getenv("GOLINK_NOREFLECT") == "" {
-			if d.reflectRootsMode() {
+			if d.reflectNames != nil {
+				// MEASURE ONLY: dynamic lookups find only the listed names.
+				for _, name := range d.reflectNames {
+					d.genericIfaceMethod[name] = true
+				}
+			} else if d.reflectRootsMode() {
 				d.reflectCallers = append(d.reflectCallers, symIdx)
 			} else {
 				d.reflectSeen = true
