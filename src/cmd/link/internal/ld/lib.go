@@ -582,7 +582,8 @@ func (ctxt *Link) loadlib() {
 	// Plugins a require cgo support to function. Similarly, plugins may require additional
 	// internal linker support on some platforms which may not be implemented.
 	ctxt.canUsePlugins = ctxt.LibraryByPkg["plugin"] != nil && iscgo &&
-		platform.BuildModeSupported("gc", "plugin", buildcfg.GOOS, buildcfg.GOARCH)
+		platform.BuildModeSupported("gc", "plugin", buildcfg.GOOS, buildcfg.GOARCH) &&
+		os.Getenv("GOLINK_NOPLUGIN") == "" // MEASURE ONLY
 
 	// We now have enough information to determine the link mode.
 	determineLinkMode(ctxt)
