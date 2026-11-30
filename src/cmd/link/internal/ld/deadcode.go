@@ -453,6 +453,13 @@ func (d *deadcodePass) markMethod(m methodref) {
 func deadcode(ctxt *Link) {
 	ldr := ctxt.loader
 	d := deadcodePass{ctxt: ctxt, ldr: ldr}
+
+	// A program that links package plugin but never reaches the code
+	// that loads a plugin can never load one. Link it as a program on
+	// its own, and switch to plugin mode only if that code is reached.
+	pluginCapable := ctxt.canUsePlugins
+	ctxt.canUsePlugins = false
+
 	d.init()
 	d.flood()
 
@@ -478,8 +485,11 @@ func deadcode(ctxt *Link) {
 		d.markableMethods = rem
 
 		if d.wq.empty() {
-			// No new work was discovered. Done.
-			break
+			if !pluginCapable || ctxt.canUsePlugins || !d.loadsPlugin() {
+				// No new work was discovered. Done.
+				break
+			}
+			d.usePlugins()
 		}
 		d.flood()
 	}
@@ -488,6 +498,30 @@ func deadcode(ctxt *Link) {
 	}
 	if *flagInitCapture != "" {
 		d.captureGraph()
+	}
+}
+
+// loadsPlugin reports whether the runtime hook that plugin.Open calls to
+// initialize a loaded plugin is reachable.
+func (d *deadcodePass) loadsPlugin() bool {
+	for _, v := range []int{0, abiInternalVer} {
+		if s := d.ldr.Lookup("plugin.lastmoduleinit", v); s != 0 && d.ldr.AttrReachable(s) {
+			return true
+		}
+	}
+	return false
+}
+
+// usePlugins switches to plugin mode: every symbol reached so far is
+// walked again under its rules, which only add to what is reachable.
+func (d *deadcodePass) usePlugins() {
+	d.ctxt.canUsePlugins = true
+	d.dynlink = true
+	d.reflectSeen = true
+	for s := loader.Sym(1); s < loader.Sym(d.ldr.NSym()); s++ {
+		if d.ldr.AttrReachable(s) {
+			d.wq.push(s)
+		}
 	}
 }
 
