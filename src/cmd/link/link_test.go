@@ -2978,3 +2978,65 @@ func TestCompactPclntab(t *testing.T) {
 		t.Errorf("-compactpclntab binary is %d bytes, not smaller than %d", sizes[1], sizes[0])
 	}
 }
+
+func TestPluginPackageNotLoaded(t *testing.T) {
+	// A program that links package plugin but cannot reach plugin.Open
+	// is linked as a program on its own: methods it cannot call are dropped.
+	testenv.MustHaveGoBuild(t)
+	testenv.MustHaveCGO(t)
+	if !platform.BuildModeSupported("gc", "plugin", runtime.GOOS, runtime.GOARCH) {
+		t.Skip("plugin build mode not supported")
+	}
+	t.Parallel()
+
+	const src = `package main
+
+import (
+	"fmt"
+	"os"
+	%s
+)
+
+type T int
+
+func (T) unusedMethod() int { return 42 }
+
+func main() {
+	var x any = T(1)
+	fmt.Println(x)
+	if len(os.Args) > 1 {
+		%s
+	}
+}
+`
+	tmpdir := t.TempDir()
+	for _, test := range []struct {
+		name, imp, call string
+		keep            bool
+	}{
+		{"imported", `_ "plugin"`, ``, false},
+		{"opened", `"plugin"`, `fmt.Println(plugin.Open(os.Args[1]))`, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := filepath.Join(tmpdir, test.name)
+			if err := os.Mkdir(dir, 0777); err != nil {
+				t.Fatal(err)
+			}
+			srcFile := filepath.Join(dir, "x.go")
+			if err := os.WriteFile(srcFile, fmt.Appendf(nil, src, test.imp, test.call), 0666); err != nil {
+				t.Fatal(err)
+			}
+			exe := filepath.Join(dir, "x.exe")
+			if out, err := goCmd(t, "build", "-o", exe, srcFile).CombinedOutput(); err != nil {
+				t.Fatalf("build failed: %v\n%s", err, out)
+			}
+			out, err := testenv.Command(t, testenv.GoToolPath(t), "tool", "nm", exe).CombinedOutput()
+			if err != nil {
+				t.Fatalf("go tool nm failed: %v\n%s", err, out)
+			}
+			if got := bytes.Contains(out, []byte("main.T.unusedMethod")); got != test.keep {
+				t.Errorf("main.T.unusedMethod in binary: %v, want %v", got, test.keep)
+			}
+		})
+	}
+}
