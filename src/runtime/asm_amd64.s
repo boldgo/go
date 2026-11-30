@@ -645,6 +645,256 @@ TEXT runtime·morestack_noctxt(SB),NOSPLIT,$0
 	MOVL	$0, DX
 	JMP	runtime·morestack(SB)
 
+// morestack_spillN stores the first N integer argument registers of a
+// function that needs a larger stack to their spill slots, words in order
+// from the function's 8(SP), and grows its stack; the function then calls
+// morestack_reloadN to load them back. Sharing this code keeps it out of
+// each function's stack-growth epilogue (see cmd/internal/obj/x86's
+// stacksplit). The return address is the function's PC, which morestack
+// reads as when the function calls it.
+TEXT runtime·morestack_spill1(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill1_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill2(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill2_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill3(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill3_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill4(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill4_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill5(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill5_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill6(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill6_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill7(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	MOVQ	R9, 64(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill7_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	MOVQ	R9, 64(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill8(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	MOVQ	R9, 64(SP)
+	MOVQ	R10, 72(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill8_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	MOVQ	R9, 64(SP)
+	MOVQ	R10, 72(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_spill9(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	MOVQ	R9, 64(SP)
+	MOVQ	R10, 72(SP)
+	MOVQ	R11, 80(SP)
+	JMP	runtime·morestack(SB)
+
+TEXT runtime·morestack_spill9_noctxt(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	AX, 16(SP)
+	MOVQ	BX, 24(SP)
+	MOVQ	CX, 32(SP)
+	MOVQ	DI, 40(SP)
+	MOVQ	SI, 48(SP)
+	MOVQ	R8, 56(SP)
+	MOVQ	R9, 64(SP)
+	MOVQ	R10, 72(SP)
+	MOVQ	R11, 80(SP)
+	JMP	runtime·morestack_noctxt(SB)
+
+TEXT runtime·morestack_reload1(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	RET
+
+TEXT runtime·morestack_reload2(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	RET
+
+TEXT runtime·morestack_reload3(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	RET
+
+TEXT runtime·morestack_reload4(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	MOVQ	40(SP), DI
+	RET
+
+TEXT runtime·morestack_reload5(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	MOVQ	40(SP), DI
+	MOVQ	48(SP), SI
+	RET
+
+TEXT runtime·morestack_reload6(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	MOVQ	40(SP), DI
+	MOVQ	48(SP), SI
+	MOVQ	56(SP), R8
+	RET
+
+TEXT runtime·morestack_reload7(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	MOVQ	40(SP), DI
+	MOVQ	48(SP), SI
+	MOVQ	56(SP), R8
+	MOVQ	64(SP), R9
+	RET
+
+TEXT runtime·morestack_reload8(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	MOVQ	40(SP), DI
+	MOVQ	48(SP), SI
+	MOVQ	56(SP), R8
+	MOVQ	64(SP), R9
+	MOVQ	72(SP), R10
+	RET
+
+TEXT runtime·morestack_reload9(SB),NOSPLIT|NOFRAME,$0-0
+	NOP	SP	// tell vet SP changed - stop checking offsets
+	MOVQ	16(SP), AX
+	MOVQ	24(SP), BX
+	MOVQ	32(SP), CX
+	MOVQ	40(SP), DI
+	MOVQ	48(SP), SI
+	MOVQ	56(SP), R8
+	MOVQ	64(SP), R9
+	MOVQ	72(SP), R10
+	MOVQ	80(SP), R11
+	RET
+
 // spillArgs stores return values from registers to a *internal/abi.RegArgs in R12.
 TEXT ·spillArgs(SB),NOSPLIT,$0-0
 	MOVQ AX, 0(R12)
