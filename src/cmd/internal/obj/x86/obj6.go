@@ -35,6 +35,7 @@ import (
 	"cmd/internal/objabi"
 	"cmd/internal/src"
 	"cmd/internal/sys"
+	"fmt"
 	"internal/abi"
 	"log"
 	"math"
@@ -1184,7 +1185,11 @@ func stacksplit(ctxt *obj.Link, cursym *obj.LSym, p *obj.Prog, newprog obj.ProgA
 
 	pcdata := ctxt.EmitEntryStackMap(cursym, spfix, newprog)
 	spill := ctxt.StartUnsafePoint(pcdata, newprog)
-	pcdata = cursym.Func().SpillRegisterArgs(spill, newprog)
+	shared := sharedSpills(ctxt, cursym)
+	pcdata = spill
+	if shared == 0 {
+		pcdata = cursym.Func().SpillRegisterArgs(spill, newprog)
+	}
 
 	call := obj.Appendp(pcdata, newprog)
 	call.Pos = cursym.Func().Text.Pos
@@ -1197,6 +1202,12 @@ func stacksplit(ctxt *obj.Link, cursym *obj.LSym, p *obj.Prog, newprog obj.ProgA
 		morestack = "runtime.morestackc"
 	case !cursym.Func().Text.From.Sym.NeedCtxt():
 		morestack = "runtime.morestack_noctxt"
+	}
+	if shared > 0 {
+		morestack = fmt.Sprintf("runtime.morestack_spill%d", shared)
+		if !cursym.Func().Text.From.Sym.NeedCtxt() {
+			morestack += "_noctxt"
+		}
 	}
 	call.To.Sym = ctxt.Lookup(morestack)
 	// When compiling 386 code for dynamic linking, the call needs to be adjusted
@@ -1211,7 +1222,21 @@ func stacksplit(ctxt *obj.Link, cursym *obj.LSym, p *obj.Prog, newprog obj.ProgA
 
 	// The instructions which unspill regs should be preemptible.
 	pcdata = ctxt.EndUnsafePoint(callend, newprog, -1)
-	unspill := cursym.Func().UnspillRegisterArgs(pcdata, newprog)
+	var unspill *obj.Prog
+	if shared == 0 {
+		unspill = cursym.Func().UnspillRegisterArgs(pcdata, newprog)
+	} else {
+		unspill = obj.Appendp(pcdata, newprog)
+		unspill.Pos = call.Pos
+		unspill.As = obj.ACALL
+		unspill.To.Type = obj.TYPE_BRANCH
+		unspill.To.Name = obj.NAME_EXTERN
+		unspill.To.Sym = ctxt.Lookup(fmt.Sprintf("runtime.morestack_reload%d", shared))
+		progedit(ctxt, unspill, newprog)
+		for ; unspill.Link != nil; unspill = unspill.Link {
+			progedit(ctxt, unspill.Link, newprog)
+		}
+	}
 
 	jmp := obj.Appendp(unspill, newprog)
 	jmp.As = obj.AJMP
@@ -1225,6 +1250,30 @@ func stacksplit(ctxt *obj.Link, cursym *obj.LSym, p *obj.Prog, newprog obj.ProgA
 	}
 
 	return end
+}
+
+// sharedSpills returns n if the register arguments of cursym are the
+// first n integer argument registers, spilled in order to words from 8(SP),
+// so that its stack-growth epilogue can call the runtime's
+// morestack_spill<n> and morestack_reload<n> rather than spill and reload
+// them itself; otherwise 0.
+func sharedSpills(ctxt *obj.Link, cursym *obj.LSym) int {
+	if ctxt.Arch.Family != sys.AMD64 || cursym.CFunc() {
+		return 0
+	}
+	regs := [...]int16{REG_AX, REG_BX, REG_CX, REG_DI, REG_SI, REG_R8, REG_R9, REG_R10, REG_R11}
+	spills := cursym.Func().Spills()
+	if len(spills) > len(regs) {
+		return 0
+	}
+	for i, ra := range spills {
+		a := ra.Addr
+		if ra.Spill != AMOVQ || ra.Unspill != AMOVQ || ra.Reg != regs[i] || ra.Reg2 != 0 ||
+			a.Type != obj.TYPE_MEM || a.Name != obj.NAME_NONE || a.Reg != REG_SP || a.Index != REG_NONE || a.Sym != nil || a.Offset != int64(8*(i+1)) {
+			return 0
+		}
+	}
+	return len(spills)
 }
 
 func isR15(r int16) bool {

@@ -829,6 +829,11 @@ func (fi *FuncInfo) AddSpill(s RegSpill) {
 	fi.spills = append(fi.spills, s)
 }
 
+// Spills returns the register argument spills AddSpill recorded.
+func (fi *FuncInfo) Spills() []RegSpill {
+	return fi.spills
+}
+
 // Record the type symbol for an auto variable so that the linker
 // an emit DWARF type information for the type.
 func (fi *FuncInfo) RecordAutoType(gotype *LSym) {
