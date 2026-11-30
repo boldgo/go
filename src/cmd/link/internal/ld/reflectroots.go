@@ -36,6 +36,15 @@ var (
 	reflectRootsV   = os.Getenv("GOLINK_REFLECTROOTS_V") != ""
 )
 
+// GOLINK_REFLECTROOTS_OPT (measurement only, unsound): no interface-typed
+// position adds types, as if a flow analysis showed that only types already
+// in the closure reach each one. Each position reached is listed once, with
+// how the closure got there, as what a real flow analysis has to resolve.
+var (
+	reflectRootsOpt = os.Getenv("GOLINK_REFLECTROOTS_OPT") != ""
+	optListed       = make(map[string]bool)
+)
+
 var skipIfaces = func() map[string]bool {
 	m := make(map[string]bool)
 	for _, n := range strings.Split(os.Getenv("GOLINK_REFLECTROOTS_NOIMPL"), "|") {
@@ -181,6 +190,13 @@ func (d *deadcodePass) reflectClosure() map[loader.Sym]bool {
 			case abi.Func:
 				funcResult(s, s)
 			case abi.Interface:
+				if reflectRootsOpt {
+					if n := ldr.SymName(s); !optListed[n] {
+						optListed[n] = true
+						fmt.Fprintf(os.Stderr, "reflectroots: open %s\n", d.reflectWhy(why, s))
+					}
+					continue
+				}
 				if decodetypeIfaceMethodCount(arch, p) == 0 {
 					// Measurement only, unsound: an empty interface adds no
 					// types, as if a flow analysis showed only types already
