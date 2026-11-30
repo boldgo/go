@@ -70,6 +70,11 @@ func newInlineUnwinder(f funcInfo, pc uintptr) (inlineUnwinder, inlineFrame) {
 		return inlineUnwinder{f: f}, inlineFrame{pc: pc, index: -1}
 	}
 	inlTree := (*[1 << 20]inlinedCall)(inldata)
+	if f.datap.compactTabs() {
+		if inlTree = compactInlTree(f, inldata); inlTree == nil {
+			return inlineUnwinder{f: f}, inlineFrame{pc: pc, index: -1}
+		}
+	}
 	u := inlineUnwinder{f: f, inlTree: inlTree}
 	return u, u.resolveInternal(pc)
 }

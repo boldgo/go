@@ -45,12 +45,22 @@ import (
 //	funcID, flag a byte each
 //	nfuncdata    uvarint
 //	present      uvarint, a bit for each funcdata that is not ^0
-//	funcdata     uint32 each present one
+//	funcdata     each present one: the first a uvarint, the others the
+//	             zigzag varint of their distance from the one before
 //
 // findfunc decodes a function's record into an _func of the usual layout
 // the first time it is asked for it, in memory outside the heap that it
 // keeps, so a lookup after that costs about what it does in other modules.
-// The word before a decoded record holds its module.
+// The word before a decoded record holds its module, and the one before
+// that its decoded inline tree, 0 until decoded.
+//
+// An inline tree is the number of entries, a uvarint, then for each entry
+// a uvarint v: if v&1, the entry calls the function an earlier entry,
+// v>>1, calls; otherwise v>>2 is the nameOff of the function it calls,
+// a funcID byte follows if v&2, then its startLine, a zigzag varint.
+// The parentPc follows, the zigzag varint of its distance from the last
+// entry's. newInlineUnwinder decodes a tree on first use, as findfunc
+// does a record.
 //
 // The linker leaves a table in .noptrbss for the addresses of the decoded
 // records and names: a uintptr for each function, at funcsOffset from the
@@ -95,13 +105,14 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 		return nil
 	}
 
-	const hdr = goarch.PtrSize
+	const hdr = 2 * goarch.PtrSize
 	size := alignUp(hdr+unsafe.Sizeof(_func{})+4*uintptr(npcdata+nfuncdata), goarch.PtrSize)
 	mem := compactAlloc(size)
 	if mem == 0 {
 		return nil
 	}
-	*(*uintptr)(unsafe.Pointer(mem)) = uintptr(unsafe.Pointer(md))
+	*(*uintptr)(unsafe.Pointer(mem)) = 0
+	*(*uintptr)(unsafe.Pointer(mem + goarch.PtrSize)) = uintptr(unsafe.Pointer(md))
 	f := (*_func)(unsafe.Pointer(mem + hdr))
 	f.entryOff = md.ftab[idx].entryoff
 	f.nameOff = nameOff
@@ -128,10 +139,17 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 		w += 4
 	}
 	r.p = funcdata
+	first := true
 	for i := range nfuncdata {
 		v := ^uint32(0)
 		if present&(1<<i) != 0 {
-			v = r.uint32()
+			if first {
+				v = r.uvarint()
+				first = false
+			} else {
+				v = prev + uint32(r.varint())
+			}
+			prev = v
 		}
 		*(*uint32)(unsafe.Pointer(w)) = v
 		w += 4
@@ -149,6 +167,56 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 // compactModule returns the module of a record decodeFunc decoded.
 func compactModule(f *_func) *moduledata {
 	return *(**moduledata)(unsafe.Add(unsafe.Pointer(f), -goarch.PtrSize))
+}
+
+// compactInlTree returns the inline tree of f, whose module has compact
+// tables and whose encoded tree is at p, or nil if it cannot be decoded.
+func compactInlTree(f funcInfo, p unsafe.Pointer) *[1 << 20]inlinedCall {
+	slot := (*uintptr)(unsafe.Add(unsafe.Pointer(f._func), -2*goarch.PtrSize))
+	if t := atomic.Loaduintptr(slot); t != 0 {
+		return (*[1 << 20]inlinedCall)(unsafe.Pointer(t))
+	}
+	md := f.datap
+	if uintptr(p) < md.gofunc || uintptr(p) >= md.epclntab {
+		return nil
+	}
+	r := compactReader{b: unsafe.Slice((*byte)(unsafe.Pointer(md.gofunc)), md.epclntab-md.gofunc), p: uintptr(p) - md.gofunc}
+	n := r.uvarint()
+	if r.bad || n == 0 || n > 1<<20 {
+		return nil
+	}
+	mem := compactAlloc(uintptr(n) * unsafe.Sizeof(inlinedCall{}))
+	if mem == 0 {
+		return nil
+	}
+	t := (*[1 << 20]inlinedCall)(unsafe.Pointer(mem))
+	var pc int32
+	for i := range n {
+		c := &t[i]
+		v := r.uvarint()
+		if v&1 != 0 {
+			k := v >> 1
+			if k >= i {
+				return nil
+			}
+			c.funcID, c.nameOff, c.startLine = t[k].funcID, t[k].nameOff, t[k].startLine
+		} else {
+			c.nameOff = int32(v >> 2)
+			if v&2 != 0 {
+				c.funcID = abi.FuncID(r.byte())
+			}
+			c.startLine = r.varint()
+		}
+		pc += r.varint()
+		c.parentPc = pc
+	}
+	if r.bad {
+		return nil
+	}
+	if !atomic.Casuintptr(slot, 0, mem) {
+		return (*[1 << 20]inlinedCall)(unsafe.Pointer(atomic.Loaduintptr(slot)))
+	}
+	return t
 }
 
 // compactReader reads a compact table; bad records that it ran off it.
@@ -180,21 +248,6 @@ func (r *compactReader) byte() byte {
 	}
 	r.p++
 	return r.b[r.p-1]
-}
-
-func (r *compactReader) uint32() uint32 {
-	if r.p+4 > uintptr(len(r.b)) {
-		r.bad = true
-		return 0
-	}
-	var v uint32
-	if goarch.BigEndian {
-		v = uint32(r.b[r.p])<<24 | uint32(r.b[r.p+1])<<16 | uint32(r.b[r.p+2])<<8 | uint32(r.b[r.p+3])
-	} else {
-		v = uint32(r.b[r.p]) | uint32(r.b[r.p+1])<<8 | uint32(r.b[r.p+2])<<16 | uint32(r.b[r.p+3])<<24
-	}
-	r.p += 4
-	return v
 }
 
 func (md *moduledata) compactTabs() bool {
@@ -287,7 +340,7 @@ func compactUint32(tab []byte, off uintptr) uint32 {
 	return *(*uint32)(unsafe.Pointer(&tab[off]))
 }
 
-// compactChunk is the memory decoded names come from, in chunks of
+// compactChunk is the memory decoded tables come from, in chunks of
 // compactChunkSize that are never freed.
 const compactChunkSize = 64 << 10
 
@@ -298,8 +351,8 @@ type compactChunk struct {
 
 var compactCur atomic.UnsafePointer // *compactChunk
 
-// compactAlloc returns size bytes for decoded names, or 0 if there is no
-// memory.
+// compactAlloc returns size bytes of zeroed memory for decoded tables, or 0
+// if there is none.
 func compactAlloc(size uintptr) uintptr {
 	hdr := alignUp(unsafe.Sizeof(compactChunk{}), goarch.PtrSize)
 	if size > compactChunkSize-hdr {
