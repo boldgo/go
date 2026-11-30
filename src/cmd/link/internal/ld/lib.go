@@ -935,6 +935,13 @@ func (ctxt *Link) linksetup() {
 			sb.SetSize(0)
 			sb.AddUint8(1) // true bool
 		}
+
+		if ctxt.compactPclntab {
+			sb := ctxt.loader.MakeSymbolUpdater(ctxt.loader.LookupOrCreateSym("runtime.compactPclntab", 0))
+			sb.SetType(sym.SNOPTRDATA)
+			sb.SetSize(0)
+			sb.AddUint8(1) // true bool
+		}
 	} else {
 		// If OTOH the module does not contain the runtime package,
 		// create a local symbol for the moduledata.

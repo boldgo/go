@@ -360,10 +360,7 @@ func (f *_func) funcInfo() funcInfo {
 	ptr := uintptr(unsafe.Pointer(f))
 	var mod *moduledata
 	for datap := &firstmoduledata; datap != nil; datap = datap.next {
-		if len(datap.pclntable) == 0 {
-			continue
-		}
-		base := uintptr(unsafe.Pointer(&datap.pclntable[0]))
+		base := uintptr(unsafe.Pointer(unsafe.SliceData(datap.pclntable)))
 		if base <= ptr && ptr < base+uintptr(len(datap.pclntable)) {
 			mod = datap
 			break
@@ -632,6 +629,9 @@ func moduledataverify1(datap *moduledata) {
 		println("runtime: pcHeader: magic=", hex(hdr.magic), "pad1=", hdr.pad1, "pad2=", hdr.pad2,
 			"minLC=", hdr.minLC, "ptrSize=", hdr.ptrSize, "pluginpath=", datap.pluginpath)
 		throw("invalid function symbol table")
+	}
+	if hdr.magic == abi.CompactPCLnTabMagic {
+		compactPclntab = true
 	}
 
 	// ftab is lookup table for function by program counter.
@@ -962,15 +962,18 @@ func findfunc(pc uintptr) funcInfo {
 		idx++
 	}
 
-	return funcInfo{datap.funcAt(idx), datap}
+	if compactPclntab {
+		return funcInfo{datap.funcAt(idx), datap}
+	}
+	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[idx].funcoff])), datap}
 }
 
 // funcAt returns the record of function idx of md.
 //
 //go:nosplit
 func (md *moduledata) funcAt(idx uint32) *_func {
-	if h := md.pcHeader; h.magic == abi.CompactPCLnTabMagic {
-		slot := (*uintptr)(unsafe.Pointer(md.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(h)).funcsOffset + uintptr(idx)*goarch.PtrSize))
+	if md.compactTabs() {
+		slot := (*uintptr)(unsafe.Pointer(md.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader)).funcsOffset + uintptr(idx)*goarch.PtrSize))
 		if p := atomic.Loaduintptr(slot); p != 0 {
 			return (*_func)(unsafe.Pointer(p))
 		}

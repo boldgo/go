@@ -250,8 +250,14 @@ func (r *compactReader) byte() byte {
 	return r.b[r.p-1]
 }
 
+// compactPclntab reports whether any module may have compact tables. The
+// linker sets it in a program linked with -compactpclntab, and
+// moduledataverify1 when it meets a module that has them, so lookups in
+// other programs test no more than it.
+var compactPclntab bool
+
 func (md *moduledata) compactTabs() bool {
-	return md.pcHeader.magic == abi.CompactPCLnTabMagic
+	return compactPclntab && md.pcHeader.magic == abi.CompactPCLnTabMagic
 }
 
 // compactFuncName returns the name of index nameOff. md must have compact
