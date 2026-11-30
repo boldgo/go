@@ -1193,6 +1193,7 @@ type Link struct {
 	Headtype             objabi.HeadType
 	Arch                 *LinkArch
 	CompressInstructions bool // use compressed instructions where possible (if supported by architecture)
+	NoJumpPad            bool // do not pad jumps for the Intel JCC erratum (x86)
 	Debugasm             int
 	Debugvlog            bool
 	Debugpcln            string
