@@ -102,7 +102,7 @@ func pluginftabverify(md *moduledata) {
 			continue
 		}
 
-		f := funcInfo{(*_func)(unsafe.Pointer(&md.pclntable[md.ftab[i].funcoff])), md}
+		f := funcInfo{md.funcAt(uint32(i)), md}
 		name := funcname(f)
 
 		// A common bug is f.entry has a relocation to a duplicate

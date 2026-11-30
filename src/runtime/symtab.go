@@ -369,6 +369,10 @@ func (f *_func) funcInfo() funcInfo {
 			break
 		}
 	}
+	if mod == nil && f != nil {
+		// Records of modules with compact tables are decoded elsewhere.
+		mod = compactModule(f)
+	}
 	return funcInfo{f, mod}
 }
 
@@ -635,15 +639,14 @@ func moduledataverify1(datap *moduledata) {
 	for i := 0; i < nftab; i++ {
 		// NOTE: ftab[nftab].entry is legal; it is the address beyond the final function.
 		if datap.ftab[i].entryoff > datap.ftab[i+1].entryoff {
-			f1 := funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[i].funcoff])), datap}
-			f2 := funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[i+1].funcoff])), datap}
+			f1 := funcInfo{datap.funcAt(uint32(i)), datap}
 			f2name := "end"
 			if i+1 < nftab {
-				f2name = funcname(f2)
+				f2name = funcname(funcInfo{datap.funcAt(uint32(i + 1)), datap})
 			}
 			println("function symbol table not sorted by PC offset:", hex(datap.ftab[i].entryoff), funcname(f1), ">", hex(datap.ftab[i+1].entryoff), f2name, ", plugin:", datap.pluginpath)
 			for j := 0; j <= i; j++ {
-				println("\t", hex(datap.ftab[j].entryoff), funcname(funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[j].funcoff])), datap}))
+				println("\t", hex(datap.ftab[j].entryoff), funcname(funcInfo{datap.funcAt(uint32(j)), datap}))
 			}
 			if GOOS == "aix" && isarchive {
 				println("-Wl,-bnoobjreorder is mandatory on aix/ppc64 with c-archive")
@@ -959,8 +962,21 @@ func findfunc(pc uintptr) funcInfo {
 		idx++
 	}
 
-	funcoff := datap.ftab[idx].funcoff
-	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[funcoff])), datap}
+	return funcInfo{datap.funcAt(idx), datap}
+}
+
+// funcAt returns the record of function idx of md.
+//
+//go:nosplit
+func (md *moduledata) funcAt(idx uint32) *_func {
+	if h := md.pcHeader; h.magic == abi.CompactPCLnTabMagic {
+		slot := (*uintptr)(unsafe.Pointer(md.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(h)).funcsOffset + uintptr(idx)*goarch.PtrSize))
+		if p := atomic.Loaduintptr(slot); p != 0 {
+			return (*_func)(unsafe.Pointer(p))
+		}
+		return md.decodeFunc(idx, slot)
+	}
+	return (*_func)(unsafe.Pointer(&md.pclntable[md.ftab[idx].funcoff]))
 }
 
 // A srcFunc represents a logical function in the source code. This may

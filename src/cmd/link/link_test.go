@@ -2893,8 +2893,8 @@ func main() {
 
 func TestCompactPclntab(t *testing.T) {
 	// Test that a binary linked with -compactpclntab reports the same
-	// function names, to itself, in a traceback and to debug/gosym, as one
-	// linked without it, inlined functions' too, and is smaller.
+	// functions and lines, to itself, in a traceback and to debug/gosym,
+	// as one linked without it, inlined functions' too, and is smaller.
 	testenv.MustHaveGoBuild(t)
 
 	t.Parallel()
@@ -2905,9 +2905,16 @@ func TestCompactPclntab(t *testing.T) {
 		t.Fatal(err)
 	}
 	hex := regexp.MustCompile(`0x[0-9a-f]+`)
-	var outs, names [2]string
-	var sizes [2]int64
-	for i, flag := range []string{"", "-compactpclntab"} {
+	flags := []string{"", "-compactpclntab"}
+	if testenv.HasCGO() {
+		// The runtime finds its decoded records from moduledata, which
+		// an external linker relocates.
+		flags = append(flags, "-compactpclntab -linkmode=external")
+	}
+	outs := make([]string, len(flags))
+	names := make([]string, len(flags))
+	sizes := make([]int64, len(flags))
+	for i, flag := range flags {
 		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
 		out, err := goCmd(t, "build", "-ldflags="+flag, "-o", exe, src).CombinedOutput()
 		if err != nil {
@@ -2928,8 +2935,10 @@ func TestCompactPclntab(t *testing.T) {
 			t.Fatalf("with %q: %v", flag, err)
 		}
 		var fns []string
-		for _, fn := range tab.(*gosym.Table).Funcs {
-			fns = append(fns, fmt.Sprintf("%#x %s", fn.Entry, fn.Name))
+		gt := tab.(*gosym.Table)
+		for _, fn := range gt.Funcs {
+			file, line, _ := gt.PCToLine(fn.Entry)
+			fns = append(fns, fmt.Sprintf("%s %s:%d", fn.Name, file, line))
 		}
 		f.Close()
 		names[i] = strings.Join(fns, "\n")
@@ -2945,14 +2954,19 @@ func TestCompactPclntab(t *testing.T) {
 			t.Errorf("with -compactpclntab, output lacks %q", want)
 		}
 	}
-	if outs[0] != outs[1] {
-		t.Errorf("output differs with -compactpclntab:\n%s\n=== without:\n%s", outs[1], outs[0])
+	for i := 1; i < len(flags); i++ {
+		if outs[i] != outs[0] {
+			t.Errorf("output differs with %s:\n%s\n=== without:\n%s", flags[i], outs[i], outs[0])
+		}
 	}
-	if !strings.Contains(names[1], " main.main") || !strings.Contains(names[1], " runtime.main") {
+	if !strings.Contains(names[1], "\nmain.main ") || !strings.Contains(names[1], "\nruntime.main ") {
 		t.Errorf("with -compactpclntab, debug/gosym reports:\n%.2000s", names[1])
 	}
 	if names[0] != names[1] {
-		t.Errorf("debug/gosym reports different names with -compactpclntab")
+		t.Errorf("debug/gosym reports different functions or lines with -compactpclntab")
+	}
+	if len(flags) > 2 && !strings.Contains(names[2], "/x.go:28\n") {
+		t.Errorf("with %s, debug/gosym reports:\n%.2000s", flags[2], names[2])
 	}
 	if sizes[1] >= sizes[0] {
 		t.Errorf("-compactpclntab binary is %d bytes, not smaller than %d", sizes[1], sizes[0])

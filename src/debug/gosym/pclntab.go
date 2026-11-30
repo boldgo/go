@@ -73,6 +73,9 @@ type LineTable struct {
 	// -compactpclntab, where a function's name offset is the index of
 	// its name, from 1.
 	compactNames []string
+	// compactFuncs is set for such a table, whose function records are
+	// compact too.
+	compactFuncs bool
 	strings      map[uint32]string // interned substrings of Data, keyed by offset
 	// fileMap varies depending on the version of the object file.
 	// For ver12, it maps the name to the index in the file table.
@@ -295,6 +298,7 @@ func (t *LineTable) parsePclnTab() {
 		if compact && !t.decodeNames() {
 			return
 		}
+		t.compactFuncs = compact
 	case ver116:
 		t.nfunctab = uint32(offset(0))
 		t.nfiletab = uint32(offset(1))
@@ -553,8 +557,50 @@ type funcData struct {
 
 // funcData returns the ith funcData in t.functab.
 func (t *LineTable) funcData(i uint32) funcData {
-	data := t.funcdata[t.funcTab().funcOff(int(i)):]
+	ft := t.funcTab()
+	data := t.funcdata[ft.funcOff(int(i)):]
+	if t.compactFuncs {
+		data = t.expandFunc(uint32(ft.uint(ft.functab[2*int(i)*ft.sz:])), data)
+	}
 	return funcData{t: t, data: data}
+}
+
+// expandFunc returns the fields of the compact function record rec, whose
+// entry offset is entryOff, as they are laid out in other tables, up to
+// startLine. Keep in sync with runtime/symtabcompact.go.
+func (t *LineTable) expandFunc(entryOff uint32, rec []byte) []byte {
+	p := 0
+	uv := func() uint32 {
+		v, k := binary.Uvarint(rec[p:])
+		if k <= 0 {
+			panic("bad compact function record")
+		}
+		p += k
+		return uint32(v)
+	}
+	zz := func() uint32 {
+		u := uv()
+		return uint32(int32(u>>1) ^ -int32(u&1))
+	}
+	var f [10]uint32
+	f[0] = entryOff
+	f[1] = uv()        // nameOff
+	f[2] = zz()        // args
+	f[3] = uv()        // deferreturn
+	f[4] = uv()        // pcsp
+	f[5] = f[4] + zz() // pcfile
+	f[6] = f[5] + zz() // pcln
+	f[7] = uv()        // npcdata
+	for range f[7] {
+		uv()
+	}
+	f[8] = uv() - 1 // cuOffset
+	f[9] = zz()     // startLine
+	out := make([]byte, 4*len(f))
+	for j, v := range f {
+		t.binary.PutUint32(out[4*j:], v)
+	}
+	return out
 }
 
 // IsZero reports whether f is the zero value.

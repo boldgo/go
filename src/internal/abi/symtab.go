@@ -29,9 +29,11 @@ const (
 	// The header continues with the fields of runtime.pcHeaderCompressed.
 	CompressedPCLnTabMagic PCLnTabMagic = 0xfffffff2
 	// CompactPCLnTabMagic marks the Go 1.20 layout with the function names
-	// sorted and front-coded, as the linker writes them under
-	// -compactpclntab; a function's name offset is its name's index, from
-	// 1. runtime/symtabcompact.go describes the table.
+	// sorted and front-coded and the function records varint-coded, as
+	// the linker writes them under -compactpclntab; a function's name
+	// offset is its name's index, from 1. The header continues with the
+	// fields of runtime.pcHeaderCompact. runtime/symtabcompact.go
+	// describes the tables.
 	CompactPCLnTabMagic PCLnTabMagic = 0xfffffff3
 
 	// CurrentPCLnTabMagic is the value emitted by the current toolchain.
