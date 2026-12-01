@@ -552,6 +552,9 @@ func (d *deadcodePass) flowStep() bool {
 		return off("reflect method call in " + d.reflectOther)
 	}
 	d.flow.update()
+	if d.flow.stop {
+		return off("the flow solve stopped at -flowsolvelimit")
+	}
 	_, names, dynamic := d.flow.templates()
 	if dynamic != "" {
 		return off(dynamic)
