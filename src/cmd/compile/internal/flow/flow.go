@@ -1174,13 +1174,16 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		return -1
 	case ir.OADDSTR:
 		n := n.(*ir.AddStringExpr)
+		parts := make([]int64, 0, len(n.List))
 		for _, x := range n.List {
-			s.discard(x)
+			parts = append(parts, opt(s.expr(x)))
 		}
-		if tracked {
-			return s.unknown(n.Type())
+		if !tracked {
+			return -1
 		}
-		return -1
+		t := s.temp()
+		s.op(flowsum.OpConcat, append([]int64{int64(t), int64(len(parts))}, parts...)...)
+		return t
 	case ir.OMOVE2HEAP:
 		return s.expr(n.(*ir.MoveToHeapExpr).Slice)
 	}
@@ -1338,7 +1341,7 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 		if t >= 0 {
 			v := s.temp()
 			s.conv(v, x, a.Type(), n.Type().Elem())
-			vals = append(vals, int64(v))
+			vals = append(vals, opt(v))
 		}
 	}
 	if t >= 0 {

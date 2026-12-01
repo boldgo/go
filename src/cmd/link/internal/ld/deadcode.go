@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"internal/buildcfg"
+	"os"
 	"strings"
 	"unicode"
 )
@@ -29,6 +30,14 @@ type deadcodePass struct {
 	markableMethods    []methodref        // methods of reached types
 	reflectSeen        bool               // whether we have seen a reflect method call
 	dynlink            bool
+
+	// With -reflectnames, while every reflect method call is the template
+	// evaluator's and every template text is known, flow solves the flow
+	// summaries and only the methods those texts name are kept for
+	// reflection.
+	flow         *flowSolver
+	reflNames    map[string]bool
+	reflectOther string // a reflect method caller other than the template evaluator
 
 	methodsigstmp []methodsig // scratch buffer for decoding method signatures
 	pkginits      []loader.Sym
@@ -143,7 +152,14 @@ func (d *deadcodePass) flood() {
 
 		// Methods may be called via reflection. Give up on static analysis,
 		// and mark all exported methods of all reachable types as reachable.
-		d.reflectSeen = d.reflectSeen || d.ldr.IsReflectMethod(symIdx)
+		if d.ldr.IsReflectMethod(symIdx) {
+			d.reflectSeen = true
+			if d.flow != nil && d.reflectOther == "" {
+				if name := d.ldr.SymName(symIdx); name != "text/template.(*state).evalField" {
+					d.reflectOther = name
+				}
+			}
+		}
 
 		isgotype := d.ldr.IsGoType(symIdx)
 		relocs := d.ldr.Relocs(symIdx)
@@ -461,6 +477,10 @@ func deadcode(ctxt *Link) {
 	pluginCapable := ctxt.canUsePlugins
 	ctxt.canUsePlugins = false
 
+	if *flagReflectNames && !ctxt.DynlinkingGo() {
+		d.flow = newFlowSolver(ctxt, *flagReflectNames2)
+		d.reflNames = map[string]bool{}
+	}
 	d.init()
 	d.flood()
 
@@ -477,7 +497,7 @@ func deadcode(ctxt *Link) {
 		// in the last pass.
 		rem := d.markableMethods[:0]
 		for _, m := range d.markableMethods {
-			if (d.reflectSeen && (m.isExported() || d.dynlink)) || d.ifaceMethod[m.m] || d.genericIfaceMethod[m.m.name] {
+			if (d.reflectSeen && d.reflectKeeps(m)) || d.ifaceMethod[m.m] || d.genericIfaceMethod[m.m.name] {
 				d.markMethod(m)
 			} else {
 				rem = append(rem, m)
@@ -486,6 +506,9 @@ func deadcode(ctxt *Link) {
 		d.markableMethods = rem
 
 		if d.wq.empty() {
+			if d.flowStep() {
+				continue
+			}
 			if !pluginCapable || ctxt.canUsePlugins || !d.loadsPlugin() {
 				// No new work was discovered. Done.
 				break
@@ -500,6 +523,55 @@ func deadcode(ctxt *Link) {
 	if *flagInitCapture != "" {
 		d.captureGraph()
 	}
+}
+
+// reflectKeeps reports whether a reflect method call can call m.
+func (d *deadcodePass) reflectKeeps(m methodref) bool {
+	if !m.isExported() && !d.dynlink {
+		return false
+	}
+	return d.flow == nil || d.reflNames[m.m.name]
+}
+
+// flowStep runs the flow solver over what is reachable, and reports
+// whether the methods kept for reflection grew: by the names of new
+// template texts, or by giving up on names.
+func (d *deadcodePass) flowStep() bool {
+	if d.flow == nil || !d.reflectSeen {
+		return false
+	}
+	off := func(why string) bool {
+		fmt.Fprintf(os.Stderr, "reflectnames: off: %s\n", why)
+		d.flow = nil
+		return true
+	}
+	if d.dynlink || d.ctxt.canUsePlugins {
+		return off("plugins")
+	}
+	if d.reflectOther != "" {
+		return off("reflect method call in " + d.reflectOther)
+	}
+	d.flow.update()
+	_, names, dynamic := d.flow.templates()
+	if dynamic != "" {
+		return off(dynamic)
+	}
+	if names["Method"] || names["MethodByName"] {
+		return off("a template text looks up Method or MethodByName")
+	}
+	var add []string
+	for n := range names {
+		if !d.reflNames[n] {
+			d.reflNames[n] = true
+			add = append(add, n)
+		}
+	}
+	if len(add) == 0 {
+		fmt.Fprintf(os.Stderr, "reflectnames: %d names\n", len(d.reflNames))
+		return false
+	}
+	d.flow.reflectNames(add)
+	return true
 }
 
 // loadsPlugin reports whether the runtime hook that plugin.Open calls to

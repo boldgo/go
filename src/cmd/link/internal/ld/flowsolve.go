@@ -39,7 +39,7 @@ const (
 	lFunc                 // sym: text symbol
 	lObj                  // a slice, map or chan: sym its type, node its site
 	lDict                 // sym: dictionary
-	lStr                  // sym: string data
+	lStr                  // name: the string
 	lMethod               // a method value: sym the method, node the receiver
 	lIMethod              // an interface method value: name the method, node the receiver
 	lBox                  // an interface holding a pointer: node is what it points to
@@ -67,6 +67,7 @@ const (
 	cCallFunc          // call site a with the node as the func
 	cDictSlot          // a := slot b of the dictionary
 	cRCallIface        // reflection calls the method named a on the node's types
+	cConcat            // the node is a part of concatenation a
 )
 
 type fcons struct {
@@ -132,11 +133,13 @@ type flowSolver struct {
 	R, panics       int32
 	top, topStr, rl int32
 
-	tmplCalls []tmplCall
-	later     []flowLater
-	reflNames map[int32]bool // names reflection calls methods by
-	waiting   map[flowLater]bool
-	stats     struct{ mismatch, nosum, unions int }
+	tmplCalls  []tmplCall
+	later      []flowLater
+	mismatches []string
+	concats    []fconcat
+	reflNames  map[int32]bool // names reflection calls methods by
+	waiting    map[flowLater]bool
+	stats      struct{ mismatch, nosum, unions int }
 }
 
 // A flowLater is a call, or with c -1 a reflection call, of a function
@@ -412,7 +415,7 @@ func (s *flowSolver) staticString(g loader.Sym, n int32) {
 	relocs := ldr.Relocs(g)
 	for i := 0; i < relocs.Count(); i++ {
 		if r := relocs.At(i); r.Off() == 0 && r.Sym() != 0 {
-			s.addLabel(n, s.label(flabel{kind: lStr, sym: r.Sym()}))
+			s.addLabel(n, s.str(ldr.DataString(r.Sym())))
 		}
 	}
 }
@@ -741,6 +744,13 @@ func symPkg(name string) string {
 	return name[:slash+1+dot]
 }
 
+// textPreserving functions return their argument with the same template
+// actions in it.
+var textPreserving = map[string]bool{
+	"strings.TrimSpace":                  true,
+	"github.com/MakeNowJust/heredoc.Doc": true,
+}
+
 func isTmplPkg(p string) bool { return p == "text/template" || p == "html/template" }
 
 // ops adds the constraints of f's ops.
@@ -814,6 +824,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
 				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, args: s.calls[c].args})
 			}
+			if textPreserving[ldr.SymName(callee)] && len(args) == 1 && len(results) == 1 {
+				if args[0] >= 0 && results[0] >= 0 {
+					s.edge(node(int64(args[0])), node(int64(results[0])))
+				}
+				continue
+			}
 			if callee != 0 {
 				s.call(c, callee, -1)
 			}
@@ -857,7 +873,9 @@ func (s *flowSolver) ops(f *flowFunc) {
 				continue
 			}
 			for _, v := range a[4:] {
-				s.addCons(dst, fcons{kind: cStore, a: node(v), b: flowsum.PartElem})
+				if v != 0 {
+					s.addCons(dst, fcons{kind: cStore, a: node(v - 1), b: flowsum.PartElem})
+				}
 			}
 		case flowsum.OpCopyElems:
 			s.copyElems(node(a[0]), node(a[1]))
@@ -873,7 +891,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.edge(node(a[0]), s.R)
 		case flowsum.OpString:
 			if t := sym(a[1]); t != 0 {
-				s.addLabel(node(a[0]), s.label(flabel{kind: lStr, sym: t}))
+				s.addLabel(node(a[0]), s.str(ldr.DataString(t)))
 			}
 		case flowsum.OpUnsafe:
 			if !unsafeR {
@@ -889,6 +907,9 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.structConv(s.intern(sum.Strs[a[0]]), s.intern(sum.Strs[a[1]]))
 		case flowsum.OpBox:
 			s.addLabel(node(a[0]), s.label(flabel{kind: lBox, node: node(a[1])}))
+		case flowsum.OpConcat:
+			parts, _ := op.Lists()
+			s.concat(node(a[0]), list(parts))
 		}
 	}
 }
@@ -900,6 +921,67 @@ func (s *flowSolver) methodName(name string) int32 {
 		name = name[i+1:]
 	}
 	return s.intern(name)
+}
+
+func (s *flowSolver) str(v string) int32 {
+	return s.label(flabel{kind: lStr, name: s.intern(v)})
+}
+
+type fconcat struct {
+	dst   int32
+	parts []int32
+}
+
+// concat makes dst the concatenations of the strings parts can hold.
+func (s *flowSolver) concat(dst int32, parts []int32) {
+	c := int32(len(s.concats))
+	s.concats = append(s.concats, fconcat{dst: dst, parts: parts})
+	for _, p := range parts {
+		if p < 0 {
+			s.addLabel(dst, s.topStr)
+			return
+		}
+	}
+	for _, p := range parts {
+		s.addCons(p, fcons{kind: cConcat, a: c})
+	}
+}
+
+// concatAll recomputes the strings of concatenation c.
+func (s *flowSolver) concatAll(c int32) {
+	const maxStrings, maxBytes = 256, 1 << 20
+	cc := s.concats[c]
+	out := []string{""}
+	for _, p := range cc.parts {
+		var next []string
+		for _, l := range s.labelsOf(p) {
+			switch lab := s.labels[l]; lab.kind {
+			case lStr:
+				for _, o := range out {
+					next = append(next, o+s.nameStr[lab.name])
+				}
+			case lTop, lTopStr:
+				s.addLabel(cc.dst, s.topStr)
+				return
+			}
+			if len(next) > maxStrings {
+				s.addLabel(cc.dst, s.topStr)
+				return
+			}
+		}
+		out = next
+	}
+	n := 0
+	for _, o := range out {
+		n += len(o)
+	}
+	if n > maxBytes {
+		s.addLabel(cc.dst, s.topStr)
+		return
+	}
+	for _, o := range out {
+		s.addLabel(cc.dst, s.str(o))
+	}
 }
 
 func (s *flowSolver) site(args, results []int32, name int32) int32 {
@@ -979,7 +1061,15 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 	}
 	nin := f.sum.NParam - f.sum.NResult
 	if off+len(call.args) != nin || len(call.results) != f.sum.NResult {
+		// An interface call reaches the methods of its receiver's types by
+		// name; one with another signature is not a target.
+		if call.name >= 0 {
+			return
+		}
 		s.stats.mismatch++
+		if len(s.mismatches) < 15 {
+			s.mismatches = append(s.mismatches, fmt.Sprintf("%s(%d+%d args, %d results; has %d params, %d results)", s.ldr.SymName(fn), off, len(call.args), len(call.results), nin, f.sum.NResult))
+		}
 		s.unknownCall(c)
 		return
 	}
@@ -1039,6 +1129,10 @@ func (s *flowSolver) unknownCall(c int32) {
 func (s *flowSolver) apply(n, ci, l int32) {
 	c := s.cons[ci]
 	if l == s.rl {
+		if c.kind == cConcat {
+			s.addLabel(s.concats[c.a].dst, s.topStr)
+			return
+		}
 		if !s.onR[ci] {
 			s.onR[ci] = true
 			r := s.find(s.R)
@@ -1144,6 +1238,11 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lTop:
 			s.addLabel(c.a, s.top)
 		}
+	case cConcat:
+		switch lab.kind {
+		case lStr, lTop, lTopStr:
+			s.concatAll(c.a)
+		}
 	case cRCallIface:
 		switch lab.kind {
 		case lType:
@@ -1209,7 +1308,7 @@ func (ctxt *Link) flowSolve(mode int) {
 		}
 		if s.fn(fn) != nil {
 			nfn++
-		} else if ldr.AttrReachable(fn) && !ldr.IsFromAssembly(fn) && ldr.SymSize(fn) > 0 {
+		} else if ldr.AttrReachable(fn) && !ldr.IsFromAssembly(fn) && ldr.SymSize(fn) > 0 && ldr.SymVersion(fn) == abiInternalVer && !strings.HasPrefix(ldr.SymName(fn), "type:") {
 			nmissing++
 			if len(missing) < 20 {
 				missing = append(missing, ldr.SymName(fn))
@@ -1234,6 +1333,9 @@ func (ctxt *Link) flowSolve(mode int) {
 	rTop := s.has(s.find(s.R), s.top)
 	rTopStr := s.has(s.find(s.R), s.topStr)
 	fmt.Printf("flowsolve: R has any value %v, any string %v\n", rTop, rTopStr)
+	for _, m := range s.mismatches {
+		fmt.Printf("flowsolve: mismatched call of %s\n", m)
+	}
 	s.reportTemplates()
 }
 
@@ -1263,7 +1365,7 @@ func (s *flowSolver) strs(n int32) (out []string, unknown bool) {
 	for _, l := range s.labelsOf(n) {
 		switch lab := s.labels[l]; lab.kind {
 		case lStr:
-			out = append(out, s.ldr.DataString(lab.sym))
+			out = append(out, s.nameStr[lab.name])
 		case lTop, lTopStr:
 			unknown = true
 		}

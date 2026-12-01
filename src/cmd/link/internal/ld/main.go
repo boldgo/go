@@ -89,6 +89,8 @@ var (
 	flagExtar      = flag.String("extar", "", "archive program for buildmode=c-archive")
 
 	flagCaptureHostObjs = flag.String("capturehostobjs", "", "capture host object files loaded during internal linking to specified dir")
+	flagReflectNames    = flag.Bool("reflectnames", false, "keep for reflection only the methods known template texts name, when the template evaluator is the only reflect method caller (needs -gcflags=all=-d=flowsum=2)")
+	flagReflectNames2   = flag.Bool("reflectnamesunsafe", false, "with -reflectnames, unsafe conversions everywhere join reflection")
 	flagFlowSolve       = flag.Int("flowsolve", 0, "solve the flow summaries and report what reaches templates (1: unsafe joins reflection in reflect only, 2: everywhere)")
 	flagFlowNames       = flag.String("flownames", "", "with -flowsolve, write the names template texts can look up to `file`")
 	flagFlowDump        = flag.String("flowdump", "", "print the flow summaries of reachable functions whose name contains `pattern` (\"*\": totals only)")

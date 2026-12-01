@@ -65,6 +65,7 @@ const (
 	OpUnsafe                      // node elemkey: a pointer converted to or from unsafe.Pointer
 	OpStructConv                  // fromkey tokey: a conversion between struct types
 	OpBox                         // dst ptr: an interface holding ptr, which stands for what it points to
+	OpConcat                      // dst parts: the concatenation of strings
 	NumOps
 )
 
@@ -113,6 +114,7 @@ var Formats = [NumOps]string{
 	OpUnsafe:           "oT",
 	OpStructConv:       "tt",
 	OpBox:              "nn",
+	OpConcat:           "nL",
 }
 
 var names = [NumOps]string{
@@ -124,7 +126,7 @@ var names = [NumOps]string{
 	OpCapture: "capture", OpMethodValue: "methodvalue", OpIfaceMethodValue: "ifacemethodvalue",
 	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
 	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
-	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box",
+	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box", OpConcat: "concat",
 }
 
 // An Op is a decoded op. Args holds its operands as encoded, a list as
