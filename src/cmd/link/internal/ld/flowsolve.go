@@ -129,7 +129,7 @@ type flowSolver struct {
 	imeths    map[loader.Sym][]fmethod
 	data      map[int32]int32 // interface node: its data words
 	partNames map[[2]int32]int32
-	impl      map[[2]loader.Sym]bool
+	impl      map[loader.Sym]*implBits
 	implByNm  map[int32][]loader.Sym
 	dictRel   map[loader.Sym]map[int32]loader.Sym
 	reflT     map[loader.Sym]bool
@@ -154,6 +154,10 @@ type flowSolver struct {
 	stats      struct{ mismatch, nosum, unions, cycles int }
 	nedges     int // edges added
 	collapseAt int // nedges at which to collapse cycles next
+
+	start, deadline, report time.Time
+	stop                    bool // past the deadline
+	npts, steps             int
 }
 
 // A flowLater is a call, or with c -1 a reflection call, of a function
@@ -184,7 +188,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		names: map[string]int32{}, fields: map[[2]int32]int32{},
 		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
-		imeths: map[loader.Sym][]fmethod{}, impl: map[[2]loader.Sym]bool{}, data: map[int32]int32{},
+		imeths: map[loader.Sym][]fmethod{}, impl: map[loader.Sym]*implBits{}, data: map[int32]int32{},
 		partNames: map[[2]int32]int32{},
 		dictRel:   map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
@@ -248,6 +252,9 @@ func (s *flowSolver) addLabel(n, l int32) {
 		return
 	}
 	s.pts[r] = append(s.pts[r], l)
+	if s.npts++; s.npts&0xffff == 0 {
+		s.tick()
+	}
 	if m := s.big[r]; m != nil {
 		m[l] = struct{}{}
 	} else if len(s.pts[r]) > 32 {
@@ -677,14 +684,23 @@ func (s *flowSolver) imethods(t loader.Sym) []fmethod {
 	return ms
 }
 
-// implements reports whether type t has the methods of interface type
-// iface.
-func (s *flowSolver) implements(t, iface loader.Sym) bool {
-	key := [2]loader.Sym{t, iface}
-	if v, ok := s.impl[key]; ok {
-		return v
+// implements reports whether the type of label l has the methods of
+// interface type iface.
+func (s *flowSolver) implements(l int32, iface loader.Sym) bool {
+	b := s.impl[iface]
+	if b == nil {
+		b = new(implBits)
+		s.impl[iface] = b
 	}
-	ms := s.methodsOf(t)
+	w, bit := int(l/64), uint64(1)<<(l%64)
+	if w < len(b.known) && b.known[w]&bit != 0 {
+		return b.yes[w]&bit != 0
+	}
+	for w >= len(b.known) {
+		b.known = append(b.known, 0)
+		b.yes = append(b.yes, 0)
+	}
+	ms := s.methodsOf(s.labels[l].sym)
 	ok := true
 	for _, im := range s.imethods(iface) {
 		found := false
@@ -699,9 +715,15 @@ func (s *flowSolver) implements(t, iface loader.Sym) bool {
 			break
 		}
 	}
-	s.impl[key] = ok
+	b.known[w] |= bit
+	if ok {
+		b.yes[w] |= bit
+	}
 	return ok
 }
+
+// implBits caches which type labels implement an interface.
+type implBits struct{ known, yes []uint64 }
 
 // dataOf returns a node for the data words of the interface n, the
 // receivers of its methods: its labels but its dynamic types.
@@ -733,7 +755,7 @@ func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
 	}
 	switch decodetypeKind(s.ctxt.Arch, p) {
 	case abi.Interface:
-		return lab.kind == lBox || s.implements(lab.sym, t)
+		return lab.kind == lBox || s.implements(l, t)
 	case abi.Pointer:
 		return lab.kind == lBox
 	}
@@ -1344,6 +1366,12 @@ func (s *flowSolver) unknownCall(c, top int32) {
 
 // apply applies constraint ci of node n to its label l.
 func (s *flowSolver) apply(n, ci, l int32) {
+	if s.steps++; s.steps&0xffff == 0 {
+		s.tick()
+	}
+	if s.stop {
+		return
+	}
 	c := s.cons[ci]
 	if l == s.rl {
 		if !s.onR[ci] {
@@ -1595,11 +1623,36 @@ func (s *flowSolver) topAt(fn loader.Sym, k int32) int32 {
 	return s.label(flabel{kind: lTop, sym: fn, node: k})
 }
 
+// tick reports progress every 30 seconds and stops the solve at the
+// deadline.
+func (s *flowSolver) tick() {
+	if s.start.IsZero() {
+		return
+	}
+	now := time.Now()
+	if now.After(s.report) {
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		fmt.Printf("flowsolve: after %v: %d nodes, %d labels, %d pts, %d constraints, %d bindings, %d to do, heap %d MB\n",
+			now.Sub(s.start).Round(time.Second), len(s.parent), len(s.labels), s.npts, len(s.cons), len(s.bound), len(s.work), ms.HeapAlloc>>20)
+		s.report = now.Add(30 * time.Second)
+	}
+	if !s.deadline.IsZero() && now.After(s.deadline) && !s.stop {
+		fmt.Printf("flowsolve: stopped after %v with %d nodes to process\n", now.Sub(s.start).Round(time.Second), len(s.work))
+		s.stop = true
+	}
+}
+
 func (s *flowSolver) solve() {
-	start := time.Now()
-	for iter := 0; len(s.work) > 0 || len(s.pending) > 0; iter++ {
-		if lim := *flagFlowSolveLimit; lim > 0 && iter&4095 == 0 && time.Since(start) > lim {
-			fmt.Printf("flowsolve: stopped after %v with %d nodes to process\n", lim, len(s.work))
+	if s.start.IsZero() {
+		s.start = time.Now()
+		s.report = s.start.Add(30 * time.Second)
+		if lim := *flagFlowSolveLimit; lim > 0 {
+			s.deadline = s.start.Add(lim)
+		}
+	}
+	for len(s.work) > 0 || len(s.pending) > 0 {
+		if s.stop {
 			s.work = nil
 			s.pending = nil
 			return
@@ -1620,7 +1673,7 @@ func (s *flowSolver) solve() {
 		if s.find(n) != n {
 			continue
 		}
-		for s.done[n] < int32(len(s.pts[n])) && s.find(n) == n {
+		for s.done[n] < int32(len(s.pts[n])) && s.find(n) == n && !s.stop {
 			l := s.pts[n][s.done[n]]
 			s.done[n]++
 			if n == s.R {
