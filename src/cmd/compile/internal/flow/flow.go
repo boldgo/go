@@ -245,6 +245,17 @@ func (s *fsum) str(v string) int64 {
 // typeSym is t's type symbol, without asking for its descriptor.
 func typeSym(t *types.Type) *obj.LSym { return types.TypeSym(t).Linksym() }
 
+// objSym names the containers made with type t for the linker, which
+// keeps one label per name: a named map type by its own name, so that a
+// FuncMap is not one with every map[string]any, and other containers by
+// their underlying type.
+func objSym(t *types.Type) *obj.LSym {
+	if t.IsMap() && t.Sym() != nil && !t.HasShape() {
+		return typeSym(t)
+	}
+	return typeSym(t.Underlying())
+}
+
 // fieldKey names the struct type t for field nodes: its type symbol name,
 // or the generic type's name without type arguments for an instantiated
 // one, so that shaped and concrete code share the nodes.
@@ -1092,7 +1103,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			return -1
 		}
 		t := s.temp()
-		s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type().Underlying())))
+		s.op(flowsum.OpObj, int64(t), s.sym(objSym(n.Type())))
 		return t
 	case ir.OMETHVALUE:
 		n := n.(*ir.SelectorExpr)
@@ -1147,7 +1158,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		var t int32 = -1
 		if tracked {
 			t = s.temp()
-			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type().Underlying())))
+			s.op(flowsum.OpObj, int64(t), s.sym(objSym(n.Type())))
 		}
 		for _, elt := range n.List {
 			if elt.Op() == ir.OKEY {
@@ -1188,7 +1199,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		var t int32 = -1
 		if tracked {
 			t = s.temp()
-			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type().Underlying())))
+			s.op(flowsum.OpObj, int64(t), s.sym(objSym(n.Type())))
 		}
 		for _, elt := range n.List {
 			kv := elt.(*ir.KeyExpr)
