@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Running a template of an unknown set runs every set.
+// Running a template of an unknown set runs every set: set b, with any
+// text, on a T.
 
 package main
 

@@ -32,12 +32,13 @@ type deadcodePass struct {
 	dynlink            bool
 
 	// With -reflectnames, while every reflect method call is the template
-	// evaluator's and every template text is known, flow solves the flow
-	// summaries and only the methods those texts name are kept for
-	// reflection.
+	// evaluator's, flow solves the flow summaries, and only the methods
+	// that the known template texts name, and those of the types that
+	// templates with unknown texts can see, are kept for reflection.
 	flow         *flowSolver
 	reflNames    map[string]bool
-	reflectOther string // a reflect method caller other than the template evaluator
+	reflTypes    map[loader.Sym]bool // types whose exported methods are all kept
+	reflectOther string              // a reflect method caller other than the template evaluator
 
 	methodsigstmp []methodsig // scratch buffer for decoding method signatures
 	pkginits      []loader.Sym
@@ -480,6 +481,7 @@ func deadcode(ctxt *Link) {
 	if *flagReflectNames && !ctxt.DynlinkingGo() {
 		d.flow = newFlowSolver(ctxt, *flagReflectNames2)
 		d.reflNames = map[string]bool{}
+		d.reflTypes = map[loader.Sym]bool{}
 		defer solverGC()()
 	}
 	d.init()
@@ -531,7 +533,7 @@ func (d *deadcodePass) reflectKeeps(m methodref) bool {
 	if !m.isExported() && !d.dynlink {
 		return false
 	}
-	return d.flow == nil || d.reflNames[m.m.name]
+	return d.flow == nil || d.reflNames[m.m.name] || d.reflTypes[m.src]
 }
 
 // flowStep runs the flow solver over what is reachable, and reports
@@ -556,25 +558,37 @@ func (d *deadcodePass) flowStep() bool {
 	if d.flow.stop {
 		return off("the flow solve stopped at -flowsolvelimit")
 	}
-	_, names, withArgs, dynamic := d.flow.templates()
-	if dynamic != "" {
-		return off(dynamic)
+	tr := d.flow.templates()
+	if tr.dynamic != "" {
+		return off(tr.dynamic)
 	}
-	if n := d.flow.callsReflectMethods(names, withArgs); n != "" {
+	if n := d.flow.callsReflectMethods(tr.names, tr.withArgs); n != "" {
 		return off("a template text can call " + n + " of reflect")
 	}
 	var add []string
-	for n := range names {
+	for n := range tr.names {
 		if !d.reflNames[n] {
 			d.reflNames[n] = true
 			add = append(add, n)
 		}
 	}
-	if len(add) == 0 {
-		fmt.Fprintf(os.Stderr, "reflectnames: %d names\n", len(d.reflNames))
+	var addT []loader.Sym
+	for _, t := range tr.types {
+		if !d.reflTypes[t] {
+			d.reflTypes[t] = true
+			addT = append(addT, t)
+		}
+	}
+	if len(add) == 0 && len(addT) == 0 {
+		msg := fmt.Sprintf("reflectnames: %d names", len(d.reflNames))
+		if len(d.reflTypes) > 0 {
+			msg += fmt.Sprintf(", all methods of %d types", len(d.reflTypes))
+		}
+		fmt.Fprintln(os.Stderr, msg)
 		return false
 	}
 	d.flow.reflectNames(add)
+	d.flow.reflectTypes(addT)
 	return true
 }
 

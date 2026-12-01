@@ -150,8 +150,11 @@ type flowSolver struct {
 
 	tmplCalls  []tmplCall
 	later      []flowLater
-	indirect   string // a template text entry used as a func value
-	tmplRefl   string // a template text entry or Execute reflection can call
+	indirect   string                    // a template text entry used as a func value
+	tmplRefl   string                    // a template text entry or Execute reflection can call
+	tmplFuncs  string                    // a Funcs reflection can call
+	reflAll    map[loader.Sym]bool       // types reflection calls all exported methods of
+	funcType   map[loader.Sym]loader.Sym // a func's type, where it is converted to an interface
 	tmplAPIs   map[loader.Sym]string
 	mismatches []string
 	nosums     []string
@@ -617,8 +620,11 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 		return
 	}
 	s.reflF[fn] = true
-	if s.tmplRefl == "" && tmplRuns(s.tmplAPIOf(fn)) {
+	switch api := s.tmplAPIOf(fn); {
+	case s.tmplRefl == "" && tmplRuns(api):
 		s.tmplRefl = s.ldr.SymName(fn)
+	case s.tmplFuncs == "" && api == "(*Template).Funcs":
+		s.tmplFuncs = s.ldr.SymName(fn)
 	}
 	nin := int32(f.sum.NParam - f.sum.NResult)
 	for i := int32(0); i < nin; i++ {
@@ -1149,6 +1155,10 @@ func (s *flowSolver) ops(f *flowFunc) {
 	}
 	pkg := symPkg(ldr.SymName(f.sym))
 	unsafeR := s.all || pkg == "reflect" || pkg == "internal/reflectlite"
+	tmplObj := isTmplPkg(pkg) || pkg == "text/template/parse"
+	// The funcs each node gets in this function, to learn a func's type
+	// where it is converted to an interface.
+	var funcsAt map[int64][]loader.Sym
 	for k, op := range sum.Ops {
 		a := op.Args
 		switch op.Code {
@@ -1156,19 +1166,32 @@ func (s *flowSolver) ops(f *flowFunc) {
 			if f.subst[a[0]] == int32(a[0]) {
 				s.edge(node(a[1]), node(a[0]))
 			}
+			if fns := funcsAt[a[1]]; fns != nil {
+				funcsAt[a[0]] = append(funcsAt[a[0]], fns...)
+			}
 		case flowsum.OpAlias:
 			s.union(node(a[0]), node(a[1]))
 		case flowsum.OpType:
 			if t := sym(a[1]); t != 0 {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lType, sym: t}))
+				for _, fn := range funcsAt[a[0]] {
+					if s.funcType == nil {
+						s.funcType = map[loader.Sym]loader.Sym{}
+					}
+					s.funcType[fn] = t
+				}
 			}
 		case flowsum.OpFunc:
 			s.noteIndirect(sym(a[1]), f.sym)
 			if t := sym(a[1]); t != 0 {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lFunc, sym: t}))
+				if funcsAt == nil {
+					funcsAt = map[int64][]loader.Sym{}
+				}
+				funcsAt[a[0]] = append(funcsAt[a[0]], t)
 			}
 		case flowsum.OpObj:
-			s.addLabel(node(a[0]), s.obj(sym(a[1]), node(a[0])))
+			s.addLabel(node(a[0]), s.obj(sym(a[1]), node(a[0]), tmplObj))
 		case flowsum.OpLoadField:
 			s.edge(s.field(s.intern(sum.Strs[a[1]]), int32(a[2])), node(a[0]))
 		case flowsum.OpStoreField:
@@ -1234,6 +1257,10 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.noteIndirect(sym(a[2]), f.sym)
 			if m := sym(a[2]); m != 0 {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lMethod, sym: m, node: node(a[1])}))
+				if funcsAt == nil {
+					funcsAt = map[int64][]loader.Sym{}
+				}
+				funcsAt[a[0]] = append(funcsAt[a[0]], m)
 			}
 		case flowsum.OpIfaceMethodValue:
 			s.addLabel(node(a[0]), s.label(flabel{kind: lIMethod, name: s.methodName(sum.Strs[a[2]]), node: node(a[1])}))
@@ -1245,7 +1272,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.addCons(node(a[1]), fcons{kind: cDictSlot, a: node(a[0]), b: int32(a[2])})
 		case flowsum.OpAppend, flowsum.OpAppendSlice:
 			dst := node(a[0])
-			s.addLabel(dst, s.obj(sym(a[1]), dst))
+			s.addLabel(dst, s.obj(sym(a[1]), dst, tmplObj))
 			s.edge(node(a[2]), dst)
 			if op.Code == flowsum.OpAppendSlice {
 				s.copyElems(dst, node(a[3]))
@@ -1325,12 +1352,16 @@ type fconcat struct {
 }
 
 // obj returns the label of the containers of type t made at site. The
-// containers of a type are one label, apart from the one reflection makes:
-// a label per site makes the sets too big to solve, and a callee merges
-// the containers of its callers anyway.
-func (s *flowSolver) obj(t loader.Sym, site int32) int32 {
-	if t == 0 {
+// containers of a type are one label, apart from the one reflection makes
+// and the one the template packages make (tmpl), which hold FuncMaps and
+// reach no reflection: a label per site makes the sets too big to solve,
+// and a callee merges the containers of its callers anyway.
+func (s *flowSolver) obj(t loader.Sym, site int32, tmpl bool) int32 {
+	switch {
+	case t == 0:
 		return s.label(flabel{kind: lObj, node: site})
+	case tmpl:
+		return s.label(flabel{kind: lObj, sym: t, node: -3})
 	}
 	return s.label(flabel{kind: lObj, sym: t, node: -2})
 }
@@ -1490,7 +1521,7 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 	}
 	s.bound[key] = struct{}{}
 	call := &s.calls[c]
-	if !call.static && tmplRuns(s.tmplAPIOf(fn)) {
+	if api := s.tmplAPIOf(fn); !call.static && (tmplRuns(api) || api == "(*Template).Funcs") {
 		args := call.args
 		if recv >= 0 {
 			args = append([]int32{recv}, args...)
@@ -1570,8 +1601,16 @@ func (s *flowSolver) unknownCall(c, top int32) {
 		}
 	}
 	if call.name >= 0 {
+		refl := s.tmplRefl
 		for _, fn := range s.implementers(call.name) {
 			s.bindR(fn, -1)
+		}
+		if refl == "" && s.tmplRefl != "" {
+			at := "a call"
+			if nodes := append(slices.Clone(call.args), call.results...); len(nodes) > 0 {
+				at = s.namer()(nodes[0])
+			}
+			s.tmplRefl += fmt.Sprintf(" (a call of the method %s of any value, at %s)", s.nameStr[call.name], at)
 		}
 	}
 }
@@ -2147,6 +2186,9 @@ func (s *flowSolver) describe(l int32) string {
 	case lBox:
 		return fmt.Sprintf("box %d", lab.node)
 	case lTop:
+		if lab.sym != 0 {
+			return fmt.Sprintf("top from %s op %d", name, lab.node)
+		}
 		return "top"
 	case lTopStr:
 		return "topstr"
@@ -2159,23 +2201,40 @@ func (s *flowSolver) describe(l int32) string {
 // trace prints how a label of the node spec, "func:node@label", got
 // there: the chains of edges from where it entered, through nodes that
 // all hold it. The label is the first whose description contains the
-// text after @, or the first type.
+// text after @, or the first type. With "func:node/part@label", it traces
+// that part of the first container the node holds; "R@label" traces R.
 func (s *flowSolver) trace(spec string) {
 	want := ""
-	if i := strings.LastIndexByte(spec, '@'); i > strings.LastIndexByte(spec, ':') {
+	if i := strings.IndexByte(spec, '@'); i >= 0 {
 		spec, want = spec[:i], spec[i+1:]
 	}
-	i := strings.LastIndexByte(spec, ':')
-	k, err := strconv.Atoi(spec[i+1:])
-	var f *flowFunc
-	if i > 0 && err == nil {
-		f = s.funcs[s.ldr.Lookup(spec[:i], abiInternalVer)]
+	part := -1
+	if i := strings.LastIndexByte(spec, '/'); i > strings.LastIndexByte(spec, ':') {
+		part, _ = strconv.Atoi(spec[i+1:])
+		spec = spec[:i]
 	}
-	if f == nil || k < 0 || k >= f.sum.NNodes {
-		fmt.Printf("flowtrace: no node %s\n", spec)
-		return
+	r := s.find(s.R)
+	if spec != "R" {
+		i := strings.LastIndexByte(spec, ':')
+		k, err := strconv.Atoi(spec[i+1:])
+		var f *flowFunc
+		if i > 0 && err == nil {
+			f = s.funcs[s.ldr.Lookup(spec[:i], abiInternalVer)]
+		}
+		if f == nil || k < 0 || k >= f.sum.NNodes {
+			fmt.Printf("flowtrace: no node %s\n", spec)
+			return
+		}
+		r = s.find(f.base + f.subst[k])
 	}
-	r := s.find(f.base + f.subst[k])
+	if part >= 0 {
+		for _, o := range s.labelsOf(r) {
+			if s.labels[o].kind == lObj {
+				r = s.find(s.part(o, part))
+				break
+			}
+		}
+	}
 	l := int32(-1)
 	for _, x := range s.labelsOf(r) {
 		if want == "" && s.labels[x].kind == lType || want != "" && strings.Contains(s.describe(x), want) {
@@ -2189,6 +2248,11 @@ func (s *flowSolver) trace(spec string) {
 	}
 	name := s.namer()
 	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.describe(l), s.cnt[r])
+	for _, x := range s.labelsOf(r) {
+		if s.labels[x].kind == lTop {
+			fmt.Printf("flowtrace: holds %s\n", s.describe(x))
+		}
+	}
 	start, rev := s.reverse(true)
 	next := map[int32]int32{r: -1}
 	queue := []int32{r}
@@ -2502,14 +2566,24 @@ func (f *strFlow) strs(n int32) (out []string, unknown bool) {
 	return out, unknown || f.unk[r]
 }
 
+// A tmplReach is what the templates a program runs can reach by
+// reflection.
+type tmplReach struct {
+	texts           []string
+	names, withArgs map[string]bool // what the texts look up, and call with arguments
+	types           []loader.Sym    // the types a template with unknown texts can see
+	dynamic         string          // why that is not known, or ""
+}
+
 // templates returns the texts the program adds to the templates it runs
 // from outside the template packages, the names those texts can look up,
-// and why the texts are not all known ("" if they are).
+// and, for the sets whose texts are not all known, the types of the values
+// they can see.
 //
 // Templates are labeled by the set they belong to, and only the texts of
 // the sets that something executes count. Templates of an unknown set
 // count as run, and running one runs every set.
-func (s *flowSolver) templates() (texts []string, names, withArgs map[string]bool, dynamic string) {
+func (s *flowSolver) templates() (tr tmplReach) {
 	ldr := s.ldr
 	var q []int32
 	for _, tc := range s.tmplCalls {
@@ -2558,6 +2632,19 @@ func (s *flowSolver) templates() (texts []string, names, withArgs map[string]boo
 		return ls
 	}
 	var delims [][2][]string
+	// The data each Execute gets and the FuncMaps each Funcs adds, with the
+	// sets of their receivers.
+	type setArg struct {
+		recv []int32
+		a    int32
+	}
+	var execs, funcs []setArg
+	argOf := func(tc tmplCall, i int) int32 {
+		if i < 0 || i >= len(tc.args) {
+			return -1
+		}
+		return tc.args[i]
+	}
 	for _, tc := range s.tmplCalls {
 		name := ldr.SymName(tc.callee)
 		where := "a dynamic call of " + name
@@ -2616,6 +2703,9 @@ func (s *flowSolver) templates() (texts []string, names, withArgs map[string]boo
 				run[l] = true
 				runAll = runAll || l == -1
 			}
+			execs = append(execs, setArg{recv, argOf(tc, len(tc.args)-1)})
+		case "(*Template).Funcs":
+			funcs = append(funcs, setArg{recv, argOf(tc, 1)})
 		}
 	}
 	ls := make([]int32, 0, len(sets))
@@ -2623,23 +2713,57 @@ func (s *flowSolver) templates() (texts []string, names, withArgs map[string]boo
 		ls = append(ls, l)
 	}
 	slices.Sort(ls)
-	for _, l := range ls {
-		if st := sets[l]; runAll || run[l] {
-			texts = append(texts, st.texts...)
-			if dynamic == "" {
-				dynamic = st.dynamic
+	// of returns the args of the calls on templates that can be of set l.
+	of := func(args []setArg, l int32) []int32 {
+		var ns []int32
+		for _, a := range args {
+			if slices.Contains(a.recv, l) || slices.Contains(a.recv, -1) {
+				ns = append(ns, a.a)
 			}
 		}
+		return ns
+	}
+	types := map[loader.Sym]bool{}
+	for _, l := range ls {
+		st := sets[l]
+		if !runAll && !run[l] {
+			continue
+		}
+		tr.texts = append(tr.texts, st.texts...)
+		if st.dynamic == "" || tr.dynamic != "" {
+			continue
+		}
+		// A set with texts that are not known can look up any name, but
+		// only in the values its executions are given.
+		why := "a template of an unknown set"
+		if l != -1 {
+			var ts []loader.Sym
+			ts, why = s.tmplClosure(of(execs, l), of(funcs, l))
+			for _, t := range ts {
+				types[t] = true
+			}
+		}
+		if why != "" {
+			tr.dynamic = st.dynamic + " (" + why + ")"
+		}
+	}
+	if tr.dynamic == "" {
+		for t := range types {
+			tr.types = append(tr.types, t)
+		}
+		slices.Sort(tr.types)
 	}
 	if s.tmplRefl != "" {
-		dynamic = "reflection can call " + s.tmplRefl
+		tr.dynamic = "reflection can call " + s.tmplRefl
 	}
 	if s.indirect != "" {
-		dynamic = s.indirect
+		tr.dynamic = s.indirect
 	}
+	texts := tr.texts
 	slices.Sort(texts)
 	texts = slices.Compact(texts)
-	names, withArgs = map[string]bool{}, map[string]bool{}
+	tr.texts = texts
+	names, withArgs := map[string]bool{}, map[string]bool{}
 	pairs := [][2]string{{"", ""}}
 	for _, d := range delims {
 		for _, l := range d[0] {
@@ -2653,7 +2777,217 @@ func (s *flowSolver) templates() (texts []string, names, withArgs map[string]boo
 			templateNames(t, d[0], d[1], names, withArgs)
 		}
 	}
-	return texts, names, withArgs, dynamic
+	tr.names, tr.withArgs = names, withArgs
+	return tr
+}
+
+// tmplClosure returns the types of the values a template can see when
+// it is executed with the data at nodes data and has the FuncMaps at nodes
+// funcMaps, whatever its texts: the dynamic types of the data, and the
+// types the evaluator reaches from them through fields, elements, map
+// keys, and the results of methods and funcs. A value of a concrete type
+// is of that type. One of an interface type is known only where the flow
+// knows it: the data, and the results of methods and of FuncMap funcs.
+// It returns why it cannot tell instead, if it cannot.
+func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, why string) {
+	if s.tmplFuncs != "" {
+		return nil, "reflection can call " + s.tmplFuncs
+	}
+	ldr, arch := s.ldr, s.ctxt.Arch
+	seen := map[loader.Sym]bool{}
+	via := map[loader.Sym]loader.Sym{} // the type each was reached from
+	var q []loader.Sym
+	var cur loader.Sym // the type being walked
+	root := map[loader.Sym]string{}
+	var src string // what the types added outside the walk come from
+	add := func(t loader.Sym) {
+		if t != 0 && !seen[t] {
+			seen[t] = true
+			via[t] = cur
+			if cur == 0 {
+				root[t] = src
+			}
+			q = append(q, t)
+		}
+	}
+	// path names t and the types it was reached through.
+	path := func(t loader.Sym) string {
+		var ns []string
+		for ; t != 0 && len(ns) < 6; t = via[t] {
+			ns = append(ns, strings.TrimPrefix(ldr.SymName(t), "type:"))
+			if via[t] == 0 {
+				ns = append(ns, root[t])
+			}
+		}
+		return strings.Join(ns, " from ")
+	}
+	isIface := func(t loader.Sym) bool {
+		p := ldr.Data(t)
+		return len(p) > 0 && decodetypeKind(arch, p) == abi.Interface
+	}
+	// dyn adds the dynamic types at the interface node n.
+	dyn := func(n int32, what string) string {
+		if n < 0 {
+			return "untracked " + what
+		}
+		for _, l := range s.labelsOf(s.find(n)) {
+			switch lab := s.labels[l]; lab.kind {
+			case lType:
+				add(lab.sym)
+			case lTop, lR:
+				return what + " that can be any value"
+			}
+		}
+		return ""
+	}
+	// fnType adds what a call of a func of type t gives: its results, and
+	// what an iterator yields. With fns, results of interface type are
+	// those of the funcs fns; without, they are not known.
+	fnType := func(t loader.Sym, fns []loader.Sym) string {
+		p := ldr.Data(t)
+		relocs := ldr.Relocs(t)
+		nout := decodetypeFuncOutCount(arch, p)
+		for i := 0; i < nout; i++ {
+			o := decodetypeFuncOutType(ldr, arch, t, &relocs, i)
+			if !isIface(o) {
+				add(o)
+				continue
+			}
+			if fns == nil {
+				return "a func of type " + strings.TrimPrefix(ldr.SymName(t), "type:") + " with an interface result"
+			}
+			for _, fn := range fns {
+				if !ldr.AttrReachable(fn) {
+					// Not kept yet: once it is, the flow knows its results
+					// and the closure is computed again.
+					continue
+				}
+				f := s.fn(fn)
+				if f == nil {
+					return "no summary for " + ldr.SymName(fn)
+				}
+				if int(f.sum.NResult) != nout {
+					continue // not of type t
+				}
+				k := int32(f.sum.NParam-f.sum.NResult) + int32(i)
+				if f.used[k] {
+					src = "a result of " + ldr.SymName(fn)
+					if why := dyn(f.base+k, src); why != "" {
+						return why
+					}
+				}
+			}
+		}
+		for i := 0; i < decodetypeFuncInCount(arch, p); i++ {
+			y := decodetypeFuncInType(ldr, arch, t, &relocs, i)
+			if yp := ldr.Data(y); len(yp) > 0 && decodetypeKind(arch, yp) == abi.Func {
+				yrel := ldr.Relocs(y)
+				for j := 0; j < decodetypeFuncInCount(arch, yp); j++ {
+					add(decodetypeFuncInType(ldr, arch, y, &yrel, j))
+				}
+			}
+		}
+		return ""
+	}
+	for _, d := range data {
+		src = "data"
+		if why := dyn(d, "data"); why != "" {
+			return nil, why
+		}
+	}
+	for _, m := range funcMaps {
+		if m < 0 {
+			return nil, "an untracked FuncMap"
+		}
+		for _, l := range s.labelsOf(s.find(m)) {
+			if s.labels[l].kind != lObj {
+				return nil, "a FuncMap that can be any value"
+			}
+			// The values are funcs in interfaces; Funcs panics on any other.
+			// The value parts of all maps of the type are one, and inside
+			// the template packages they are one with the builtins', which
+			// the evaluator calls itself and no other code can name.
+			for _, f := range s.labelsOf(s.find(s.part(l, flowsum.PartVal))) {
+				switch lab := s.labels[f]; lab.kind {
+				case lFunc, lMethod:
+					name := ldr.SymName(lab.sym)
+					if pkg := symPkg(name); isTmplPkg(pkg) && !exported(name[len(pkg)+1:]) {
+						continue
+					}
+					t, ok := s.funcType[lab.sym]
+					if !ok {
+						return nil, "a FuncMap func whose type is not known: " + name
+					}
+					src = "a FuncMap func " + name
+					if why := fnType(t, []loader.Sym{lab.sym}); why != "" {
+						return nil, why
+					}
+				case lIMethod, lTop, lR:
+					return nil, "a FuncMap func that is not known: " + s.describe(f)
+				}
+			}
+		}
+	}
+	for len(q) > 0 {
+		t := q[len(q)-1]
+		q = q[:len(q)-1]
+		cur = t
+		p := ldr.Data(t)
+		name := strings.TrimPrefix(ldr.SymName(t), "type:")
+		if len(p) == 0 {
+			return nil, "a type without data: " + name
+		}
+		if pkg := symPkg(strings.TrimLeft(name, "*")); isTmplPkg(pkg) || pkg == "reflect" {
+			return nil, "a value of type " + path(t)
+		}
+		types = append(types, t)
+		switch decodetypeKind(arch, p) {
+		case abi.Interface:
+			return nil, "a value of interface type that is not known: " + path(t)
+		case abi.Pointer, abi.Array, abi.Slice, abi.Chan:
+			add(decodetypePtrElem(ldr, arch, t))
+		case abi.Map:
+			add(decodetypeMapKey(ldr, arch, t))
+			add(decodetypeMapValue(ldr, arch, t))
+		case abi.Func:
+			if why := fnType(t, nil); why != "" {
+				return nil, why
+			}
+		case abi.Struct:
+			for i, n := 0, decodetypeStructFieldCount(ldr, arch, t); i < n; i++ {
+				if exported(decodetypeStructFieldName(ldr, arch, t, i)) || decodetypeStructFieldEmbedded(ldr, arch, t, i) {
+					add(decodetypeStructFieldType(s.ctxt, arch, t, i))
+				}
+			}
+		}
+		for _, m := range s.methodsOf(t) {
+			if !exported(s.nameStr[m.name]) {
+				continue
+			}
+			if m.mtyp == 0 {
+				return nil, "a method of " + name + " without a type"
+			}
+			var fns []loader.Sym
+			for _, fn := range []loader.Sym{m.tfn, m.ifn} {
+				if fn != 0 {
+					fns = append(fns, fn)
+				}
+			}
+			if why := fnType(m.mtyp, fns); why != "" {
+				return nil, why
+			}
+		}
+		// The evaluator calls the methods of a pointer to an addressable
+		// value.
+		if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
+			relocs := ldr.Relocs(t)
+			if r := decodeReloc(ldr, t, &relocs, int32(4*arch.PtrSize+12)); r.Reloc != nil {
+				add(r.Sym())
+			}
+		}
+		add(ldr.Lookup("type:*"+name, 0))
+	}
+	return types, ""
 }
 
 // callsReflectMethods returns the name of Method, MethodByName or Methods
@@ -2720,6 +3054,31 @@ func (s *flowSolver) reflectNames(names []string) {
 	}
 }
 
+// reflectTypes lets reflection call every exported method of the types
+// ts, as the template evaluator does for a set whose texts are not known.
+func (s *flowSolver) reflectTypes(ts []loader.Sym) {
+	if s.reflAll == nil {
+		s.reflAll = map[loader.Sym]bool{}
+	}
+	for _, t := range ts {
+		if s.reflAll[t] {
+			continue
+		}
+		s.reflAll[t] = true
+		s.reflType(t)
+		for _, m := range s.methodsOf(t) {
+			if !exported(s.nameStr[m.name]) {
+				continue
+			}
+			for _, fn := range []loader.Sym{m.ifn, m.tfn} {
+				if fn != 0 {
+					s.bindR(fn, -1)
+				}
+			}
+		}
+	}
+}
+
 // reflMethods lets reflection call the methods of t named in names, or in
 // s.reflNames if names is nil.
 func (s *flowSolver) reflMethods(t loader.Sym, names []int32) {
@@ -2743,8 +3102,9 @@ func (s *flowSolver) reflMethods(t loader.Sym, names []int32) {
 }
 
 func (s *flowSolver) reportTemplates() {
-	texts, names, _, dynamic := s.templates()
-	fmt.Printf("flowsolve: %d template calls, %d texts, %d names\n", len(s.tmplCalls), len(texts), len(names))
+	tr := s.templates()
+	texts, names, dynamic := tr.texts, tr.names, tr.dynamic
+	fmt.Printf("flowsolve: %d template calls, %d texts, %d names, %d types\n", len(s.tmplCalls), len(texts), len(names), len(tr.types))
 	if dynamic != "" {
 		fmt.Printf("flowsolve: DYNAMIC: %s\n", dynamic)
 	}
@@ -2762,6 +3122,9 @@ func (s *flowSolver) reportTemplates() {
 		sort.Strings(list)
 		if dynamic != "" {
 			list = append([]string{"# dynamic: " + dynamic}, list...)
+		}
+		for _, t := range tr.types {
+			list = append(list, "# type: "+strings.TrimPrefix(s.ldr.SymName(t), "type:"))
 		}
 		if err := os.WriteFile(out, []byte(strings.Join(list, "\n")+"\n"), 0666); err != nil {
 			Errorf("flownames: %v", err)

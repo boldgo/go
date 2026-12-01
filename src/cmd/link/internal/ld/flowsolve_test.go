@@ -24,12 +24,15 @@ func TestFlowTemplates(t *testing.T) {
 		src     string
 		dynamic bool
 		names   []string // if not dynamic
+		types   []string // some of the types, if not dynamic
 	}{
-		{"sets", false, []string{"Run"}},
-		{"setshtml", false, []string{"Run"}},
-		{"setsiface", true, nil},
-		{"setsnew", true, nil},
-		{"setsall", true, nil},
+		{"sets", false, []string{"Run"}, nil},
+		{"setshtml", false, []string{"Run"}, nil},
+		{"setsiface", false, []string{"Run"}, []string{"main.T"}},
+		{"setsnew", true, nil, nil},
+		{"setsall", false, []string{"Other"}, []string{"main.T"}},
+		{"closure", false, nil, []string{"main.T", "*main.T", "*main.D", "main.U", "*errors.errorString"}},
+		{"closureany", true, nil, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -45,12 +48,14 @@ func TestFlowTemplates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var names []string
+			var names, types []string
 			dynamic := false
 			for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
 				switch {
 				case strings.HasPrefix(l, "# dynamic"):
 					dynamic = true
+				case strings.HasPrefix(l, "# type: "):
+					types = append(types, strings.TrimPrefix(l, "# type: "))
 				case l != "":
 					names = append(names, l)
 				}
@@ -60,6 +65,11 @@ func TestFlowTemplates(t *testing.T) {
 			}
 			if !dynamic && !slices.Equal(names, test.names) {
 				t.Errorf("names %q, want %q", names, test.names)
+			}
+			for _, typ := range test.types {
+				if !slices.Contains(types, typ) {
+					t.Errorf("types %q lack %q", types, typ)
+				}
 			}
 		})
 	}
@@ -119,5 +129,27 @@ func TestFlowReflectNames(t *testing.T) {
 				t.Errorf("output does not have %q:\n%s", test.want, b)
 			}
 		})
+	}
+}
+
+func TestFlowReflectTypes(t *testing.T) {
+	// The methods a text that is not known calls are kept, though no
+	// known text names them.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	exe := filepath.Join(t.TempDir(), "closure.exe")
+	src := filepath.Join("testdata", "flowtmpl", "closure.go")
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames", "-o", exe, src)
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+	}
+	if !strings.Contains(string(b), "reflectnames: 0 names, all methods of ") {
+		t.Fatalf("reflectnames is not on with types:\n%s", b)
+	}
+	out, err := testenv.Command(t, exe, "{{.T.Hello}} {{.T.Ptr}} {{.T.Err}} {{(u).Other}}").CombinedOutput()
+	if err != nil || string(out) != "hello ptr err other" {
+		t.Errorf("got %q, %v; want %q", out, err, "hello ptr err other")
 	}
 }

@@ -2,7 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// The set with any text runs through an interface.
+// The set with any text runs through an interface, on a T: it can call
+// any method of T.
 
 package main
 
