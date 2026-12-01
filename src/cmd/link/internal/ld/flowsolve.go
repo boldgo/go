@@ -1261,6 +1261,11 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.strSeeds = append(s.strSeeds, [2]int32{node(a[0]), s.str(ldr.DataString(t))})
 			}
 		case flowsum.OpUnsafe:
+			if a[0] != 0 {
+				// Strings made from raw memory, as by unsafe.String in
+				// strings.Builder or from argv, can be any string.
+				s.strSeeds = append(s.strSeeds, [2]int32{node(a[0] - 1), s.topStr})
+			}
 			if !unsafeR {
 				continue
 			}
