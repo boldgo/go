@@ -133,7 +133,17 @@ type flowSolver struct {
 	top, topStr, rl int32
 
 	tmplCalls []tmplCall
+	later     []flowLater
+	reflNames map[int32]bool // names reflection calls methods by
+	waiting   map[flowLater]bool
 	stats     struct{ mismatch, nosum, unions int }
+}
+
+// A flowLater is a call, or with c -1 a reflection call, of a function
+// that is not reachable yet.
+type flowLater struct {
+	c, recv int32
+	fn      loader.Sym
 }
 
 type fmethod struct {
@@ -160,6 +170,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		dictRel: map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
+		waiting: map[flowLater]bool{},
 	}
 	s.R = s.newNode()
 	s.panics = s.newNode()
@@ -481,12 +492,19 @@ func (s *flowSolver) reflLabel(l int32) {
 		s.joinR(lab.node)
 	case lType:
 		s.reflType(lab.sym)
+		if s.reflNames != nil {
+			s.reflMethods(lab.sym, nil)
+		}
 	}
 }
 
 // bindR lets reflection call fn: its params get R and its results flow
 // into it. recv, if not -1, is the receiver of a method value.
 func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
+	if !s.ldr.AttrReachable(fn) {
+		s.wait(flowLater{c: -1, fn: fn, recv: recv})
+		return
+	}
 	f := s.fn(fn)
 	if f == nil {
 		return
@@ -669,6 +687,10 @@ func (s *flowSolver) fn(fn loader.Sym) *flowFunc {
 	if f, ok := s.funcs[fn]; ok {
 		return f
 	}
+	ldr := s.ldr
+	if fn == 0 || !ldr.SymType(fn).IsText() || !ldr.AttrReachable(fn) && !isInitFunc(ldr.SymName(fn)) {
+		return nil
+	}
 	f := s.load(fn)
 	s.funcs[fn] = f
 	return f
@@ -676,9 +698,6 @@ func (s *flowSolver) fn(fn loader.Sym) *flowFunc {
 
 func (s *flowSolver) load(fn loader.Sym) *flowFunc {
 	ldr := s.ldr
-	if fn == 0 || !ldr.SymType(fn).IsText() || !ldr.AttrReachable(fn) && !isInitFunc(ldr.SymName(fn)) {
-		return nil
-	}
 	fs := ldr.FlowSym(fn)
 	if fs == 0 {
 		return nil
@@ -795,10 +814,9 @@ func (s *flowSolver) ops(f *flowFunc) {
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
 				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, args: s.calls[c].args})
 			}
-			if callee == 0 || !ldr.AttrReachable(callee) {
-				continue
+			if callee != 0 {
+				s.call(c, callee, -1)
 			}
-			s.bind(c, callee, -1, 0)
 		case flowsum.OpCallIface:
 			args, results := op.Lists()
 			c := s.site(list(args), list(results), s.methodName(sum.Strs[a[1]]))
@@ -893,6 +911,51 @@ func (s *flowSolver) site(args, results []int32, name int32) int32 {
 func (s *flowSolver) copyElems(dst, src int32) {
 	s.addCons(dst, fcons{kind: cCopyFrom, a: src})
 	s.addCons(src, fcons{kind: cCopyTo, a: dst})
+}
+
+// call binds call site c to fn now if fn is reachable, else when it
+// becomes reachable.
+func (s *flowSolver) call(c int32, fn loader.Sym, recv int32) {
+	if !s.ldr.AttrReachable(fn) {
+		s.wait(flowLater{c: c, fn: fn, recv: recv})
+		return
+	}
+	s.bind(c, fn, recv, 0)
+}
+
+func (s *flowSolver) wait(w flowLater) {
+	if !s.waiting[w] {
+		s.waiting[w] = true
+		s.later = append(s.later, w)
+	}
+}
+
+// update loads the summaries of the functions that became reachable
+// since the last update, binds the calls that were waiting for them, and
+// solves.
+func (s *flowSolver) update() {
+	ldr := s.ldr
+	for fn := loader.Sym(1); fn < loader.Sym(ldr.NSym()); fn++ {
+		if _, ok := s.funcs[fn]; !ok && ldr.AttrReachable(fn) && ldr.SymType(fn).IsText() {
+			s.fn(fn)
+		}
+	}
+	later := s.later
+	s.later = nil
+	for _, w := range later {
+		if !ldr.AttrReachable(w.fn) {
+			s.later = append(s.later, w)
+			continue
+		}
+		delete(s.waiting, w)
+		switch {
+		case w.c < 0:
+			s.bindR(w.fn, w.recv)
+		default:
+			s.bind(w.c, w.fn, w.recv, 0)
+		}
+	}
+	s.solve()
 }
 
 // bind binds call site c to the function fn. recv, if not -1, is passed
@@ -1048,8 +1111,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		switch lab.kind {
 		case lType:
 			for _, m := range s.methodsOf(lab.sym) {
-				if m.name == call.name && m.ifn != 0 && s.ldr.AttrReachable(m.ifn) {
-					s.bind(c.a, m.ifn, n, 0)
+				if m.name == call.name && m.ifn != 0 {
+					s.call(c.a, m.ifn, n)
 				}
 			}
 		case lTop:
@@ -1058,13 +1121,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	case cCallFunc:
 		switch lab.kind {
 		case lFunc:
-			if s.ldr.AttrReachable(lab.sym) {
-				s.bind(c.a, lab.sym, -1, 0)
-			}
+			s.call(c.a, lab.sym, -1)
 		case lMethod:
-			if s.ldr.AttrReachable(lab.sym) {
-				s.bind(c.a, lab.sym, lab.node, 0)
-			}
+			s.call(c.a, lab.sym, lab.node)
 		case lIMethod:
 			key := [2]int32{c.a, l}
 			if _, ok := s.derived[key]; !ok {
@@ -1089,7 +1148,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		switch lab.kind {
 		case lType:
 			for _, m := range s.methodsOf(lab.sym) {
-				if m.name == c.a && m.ifn != 0 && s.ldr.AttrReachable(m.ifn) {
+				if m.name == c.a && m.ifn != 0 {
 					s.bindR(m.ifn, n)
 				}
 			}
@@ -1139,6 +1198,8 @@ func (ctxt *Link) flowSolve(mode int) {
 	ldr := ctxt.loader
 	s := newFlowSolver(ctxt, mode >= 2)
 	nfn := 0
+	var missing []string
+	nmissing := 0
 	for fn := loader.Sym(1); fn < loader.Sym(ldr.NSym()); fn++ {
 		if !ldr.SymType(fn).IsText() {
 			continue
@@ -1148,8 +1209,14 @@ func (ctxt *Link) flowSolve(mode int) {
 		}
 		if s.fn(fn) != nil {
 			nfn++
+		} else if ldr.AttrReachable(fn) && !ldr.IsFromAssembly(fn) && ldr.SymSize(fn) > 0 {
+			nmissing++
+			if len(missing) < 20 {
+				missing = append(missing, ldr.SymName(fn))
+			}
 		}
 	}
+	fmt.Printf("flowsolve: %d reachable Go functions without a summary: %s\n", nmissing, strings.Join(missing, " "))
 	s.solve()
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
@@ -1204,16 +1271,20 @@ func (s *flowSolver) strs(n int32) (out []string, unknown bool) {
 	return out, unknown
 }
 
-func (s *flowSolver) reportTemplates() {
+// templates returns the texts the program adds to templates from outside
+// the template packages, the names those texts can look up, and why the
+// texts are not all known ("" if they are).
+func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic string) {
 	ldr := s.ldr
-	dynamic := ""
-	var texts []string
 	var delims [][2][]string
 	for _, tc := range s.tmplCalls {
 		name := ldr.SymName(tc.callee)
 		where := name + " in " + ldr.SymName(tc.caller)
+		if !ldr.AttrReachable(tc.caller) && !isInitFunc(ldr.SymName(tc.caller)) {
+			continue
+		}
 		i := strings.LastIndexByte(name, '.')
-		switch method := name[i+1:]; method {
+		switch name[i+1:] {
 		case "Parse":
 			if len(tc.args) < 2 || tc.args[1] < 0 {
 				dynamic = "untracked text of " + where
@@ -1239,7 +1310,68 @@ func (s *flowSolver) reportTemplates() {
 		}
 	}
 	sort.Strings(texts)
-	fmt.Printf("flowsolve: %d template calls, %d texts, %d delims\n", len(s.tmplCalls), len(texts), len(delims))
+	names = map[string]bool{}
+	pairs := [][2]string{{"", ""}}
+	for _, d := range delims {
+		for _, l := range d[0] {
+			for _, r := range d[1] {
+				pairs = append(pairs, [2]string{l, r})
+			}
+		}
+	}
+	for _, t := range texts {
+		for _, d := range pairs {
+			templateNames(t, d[0], d[1], names)
+		}
+	}
+	return texts, names, dynamic
+}
+
+// reflectNames lets reflection call the methods named names of the types
+// in R, as the template evaluator does for the names its texts look up.
+func (s *flowSolver) reflectNames(names []string) {
+	if s.reflNames == nil {
+		s.reflNames = map[int32]bool{}
+	}
+	var add []int32
+	for _, n := range names {
+		if id := s.intern(n); !s.reflNames[id] {
+			s.reflNames[id] = true
+			add = append(add, id)
+		}
+	}
+	for _, l := range s.pts[s.find(s.R)] {
+		if lab := s.labels[l]; lab.kind == lType {
+			s.reflMethods(lab.sym, add)
+		}
+	}
+}
+
+// reflMethods lets reflection call the methods of t named in names, or in
+// s.reflNames if names is nil.
+func (s *flowSolver) reflMethods(t loader.Sym, names []int32) {
+	for _, m := range s.methodsOf(t) {
+		ok := s.reflNames[m.name]
+		if names != nil {
+			ok = false
+			for _, n := range names {
+				ok = ok || n == m.name
+			}
+		}
+		if !ok {
+			continue
+		}
+		for _, fn := range []loader.Sym{m.ifn, m.tfn} {
+			if fn != 0 {
+				s.bindR(fn, -1)
+			}
+		}
+	}
+}
+
+func (s *flowSolver) reportTemplates() {
+	texts, names, dynamic := s.templates()
+	fmt.Printf("flowsolve: %d template calls, %d texts, %d names\n", len(s.tmplCalls), len(texts), len(names))
 	if dynamic != "" {
 		fmt.Printf("flowsolve: DYNAMIC: %s\n", dynamic)
 	}
@@ -1250,20 +1382,6 @@ func (s *flowSolver) reportTemplates() {
 		fmt.Printf("flowsolve: text %q\n", t)
 	}
 	if out := *flagFlowNames; out != "" {
-		names := map[string]bool{}
-		pairs := [][2]string{{"", ""}}
-		for _, d := range delims {
-			for _, l := range d[0] {
-				for _, r := range d[1] {
-					pairs = append(pairs, [2]string{l, r})
-				}
-			}
-		}
-		for _, t := range texts {
-			for _, d := range pairs {
-				templateNames(t, d[0], d[1], names)
-			}
-		}
 		var list []string
 		for n := range names {
 			list = append(list, n)

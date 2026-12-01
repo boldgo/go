@@ -277,7 +277,7 @@ func (s *fsum) finish() *obj.LSym {
 	b = binary.AppendUvarint(b, uint64(len(s.syms)))
 	off := len(b)
 	b = append(b, make([]byte, len(s.syms))...)
-	l := &obj.LSym{Type: objabi.SNOPTRDATA}
+	l := &obj.LSym{Type: objabi.SNOPTRDATA, Align: 1}
 	l.Set(obj.AttrContentAddressable, true)
 	l.WriteBytes(base.Ctxt, 0, b)
 	for i, t := range s.syms {
@@ -1163,13 +1163,13 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		return t
 	case ir.OCLOSURE:
 		return s.closure(n.(*ir.ClosureExpr))
-	case ir.ORUNES2STR, ir.OBYTES2STR, ir.ORUNESTR:
+	case ir.ORUNES2STR, ir.OBYTES2STR, ir.OBYTES2STRTMP, ir.ORUNESTR:
 		s.discard(n.(*ir.ConvExpr).X)
 		if tracked {
 			return s.unknown(n.Type())
 		}
 		return -1
-	case ir.OSTR2BYTES, ir.OSTR2RUNES:
+	case ir.OSTR2BYTES, ir.OSTR2BYTESTMP, ir.OSTR2RUNES:
 		s.discard(n.(*ir.ConvExpr).X)
 		return -1
 	case ir.OADDSTR:
