@@ -36,6 +36,7 @@ func TestFlowTemplates(t *testing.T) {
 		{"closuremap", false, nil, []string{"*main.D", "main.U"}},
 		{"closuregeneric", false, nil, []string{"main.T"}},
 		{"closurerefl", true, nil, nil},
+		{"closuregetter", true, nil, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -141,18 +142,32 @@ func TestFlowReflectTypes(t *testing.T) {
 	testenv.MustHaveGoBuild(t)
 	t.Parallel()
 
-	exe := filepath.Join(t.TempDir(), "closure.exe")
-	src := filepath.Join("testdata", "flowtmpl", "closure.go")
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames", "-o", exe, src)
-	b, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+	tmpdir := t.TempDir()
+	tests := []struct {
+		src, text, want string
+		on              bool // -reflectnames keeps all methods of some types only
+	}{
+		{"closure", "{{.T.Hello}} {{.T.Ptr}} {{.T.Err}} {{(u).Other}}", "hello ptr err other", true},
+		{"closurerefl", "{{.Get.Hello}}", "hello", false},
+		{"closuregetter", `{{.Fill}}{{(index .M "k").Hello}}`, "hello", false},
 	}
-	if !strings.Contains(string(b), "reflectnames: 0 names, all methods of ") {
-		t.Fatalf("reflectnames is not on with types:\n%s", b)
-	}
-	out, err := testenv.Command(t, exe, "{{.T.Hello}} {{.T.Ptr}} {{.T.Err}} {{(u).Other}}").CombinedOutput()
-	if err != nil || string(out) != "hello ptr err other" {
-		t.Errorf("got %q, %v; want %q", out, err, "hello ptr err other")
+	for _, test := range tests {
+		t.Run(test.src, func(t *testing.T) {
+			t.Parallel()
+			exe := filepath.Join(tmpdir, test.src+".exe")
+			src := filepath.Join("testdata", "flowtmpl", test.src+".go")
+			cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames", "-o", exe, src)
+			b, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+			}
+			if test.on && !strings.Contains(string(b), "reflectnames: 0 names, all methods of ") {
+				t.Fatalf("reflectnames is not on with types:\n%s", b)
+			}
+			out, err := testenv.Command(t, exe, test.text).CombinedOutput()
+			if err != nil || string(out) != test.want {
+				t.Errorf("got %q, %v; want %q", out, err, test.want)
+			}
+		})
 	}
 }
