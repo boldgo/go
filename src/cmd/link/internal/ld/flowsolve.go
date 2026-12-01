@@ -74,6 +74,7 @@ const (
 type fcons struct {
 	kind uint8
 	a, b int32
+	t    int32 // name of the part's type for the element constraints, or -1
 }
 
 type fcall struct {
@@ -124,17 +125,18 @@ type flowSolver struct {
 	unsafeKeys map[int32]bool
 	globals    map[loader.Sym]int32
 
-	methods  map[loader.Sym][]fmethod
-	imeths   map[loader.Sym][]fmethod
-	data     map[int32]int32 // interface node: its data words
-	impl     map[[2]loader.Sym]bool
-	implByNm map[int32][]loader.Sym
-	dictRel  map[loader.Sym]map[int32]loader.Sym
-	reflT    map[loader.Sym]bool
-	reflF    map[loader.Sym]bool
-	unsafeT  map[loader.Sym]bool
-	topCalls map[int32]bool
-	derived  map[[2]int32]int32
+	methods   map[loader.Sym][]fmethod
+	imeths    map[loader.Sym][]fmethod
+	data      map[int32]int32 // interface node: its data words
+	partNames map[[2]int32]int32
+	impl      map[[2]loader.Sym]bool
+	implByNm  map[int32][]loader.Sym
+	dictRel   map[loader.Sym]map[int32]loader.Sym
+	reflT     map[loader.Sym]bool
+	reflF     map[loader.Sym]bool
+	unsafeT   map[loader.Sym]bool
+	topCalls  map[int32]bool
+	derived   map[[2]int32]int32
 
 	R, panics       int32
 	top, topStr, rl int32
@@ -183,7 +185,8 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
 		imeths: map[loader.Sym][]fmethod{}, impl: map[[2]loader.Sym]bool{}, data: map[int32]int32{},
-		dictRel: map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
+		partNames: map[[2]int32]int32{},
+		dictRel:   map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
 		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
@@ -907,6 +910,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 		}
 		return f.syms[a]
 	}
+	typ := func(a int64) int32 {
+		if a <= 0 || int(a) > len(sum.Strs) {
+			return -1
+		}
+		return s.intern(sum.Strs[a-1])
+	}
 	list := func(l []int32) []int32 {
 		out := make([]int32, len(l))
 		for i, n := range l {
@@ -952,11 +961,11 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.edge(node(a[1]), s.global(g))
 			}
 		case flowsum.OpLoadElem:
-			s.addCons(node(a[1]), fcons{kind: cLoad, a: node(a[0]), b: int32(a[2])})
+			s.addCons(node(a[1]), fcons{kind: cLoad, a: node(a[0]), b: int32(a[2]), t: typ(a[3])})
 		case flowsum.OpStoreElem:
-			s.addCons(node(a[0]), fcons{kind: cStore, a: node(a[2]), b: int32(a[1])})
+			s.addCons(node(a[0]), fcons{kind: cStore, a: node(a[2]), b: int32(a[1]), t: typ(a[3])})
 		case flowsum.OpAliasElem:
-			s.addCons(node(a[1]), fcons{kind: cAlias, a: node(a[0]), b: int32(a[2])})
+			s.addCons(node(a[1]), fcons{kind: cAlias, a: node(a[0]), b: int32(a[2]), t: typ(a[3])})
 		case flowsum.OpArraySlice:
 			o := s.label(flabel{kind: lObj, node: node(a[0])})
 			s.union(s.part(o, flowsum.PartElem), node(a[1]))
@@ -1018,9 +1027,10 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.copyElems(dst, node(a[3]))
 				continue
 			}
+			et := s.partName(sym(a[1]), flowsum.PartElem)
 			for _, v := range a[4:] {
 				if v != 0 {
-					s.addCons(dst, fcons{kind: cStore, a: node(v - 1), b: flowsum.PartElem})
+					s.addCons(dst, fcons{kind: cStore, a: node(v - 1), b: flowsum.PartElem, t: et})
 				}
 			}
 		case flowsum.OpCopyElems:
@@ -1094,6 +1104,70 @@ func (s *flowSolver) obj(t loader.Sym, site int32) int32 {
 		return s.label(flabel{kind: lObj, node: site})
 	}
 	return s.label(flabel{kind: lObj, sym: t, node: -2})
+}
+
+// partFits reports whether the container o can hold part p of the type
+// named t.
+func (s *flowSolver) partFits(o, p, t int32) bool {
+	if t < 0 {
+		return true
+	}
+	n := s.partName(s.labels[o].sym, p)
+	return n < 0 || n == t
+}
+
+// partName returns the name of the type of part p of the container type
+// t, from t's name, or -1.
+func (s *flowSolver) partName(t loader.Sym, p int32) int32 {
+	if t == 0 {
+		return -1
+	}
+	key := [2]int32{int32(t), p}
+	if n, ok := s.partNames[key]; ok {
+		return n
+	}
+	name, _ := strings.CutPrefix(s.ldr.SymName(t), "type:")
+	part := ""
+	switch {
+	case strings.HasPrefix(name, "map[") && !strings.ContainsRune(name, '"'):
+		depth := 0
+		for i := 3; i < len(name); i++ {
+			switch name[i] {
+			case '[':
+				depth++
+			case ']':
+				depth--
+			}
+			if depth == 0 {
+				switch p {
+				case flowsum.PartKey:
+					part = name[4:i]
+				case flowsum.PartVal:
+					part = name[i+1:]
+				}
+				break
+			}
+		}
+	case p != flowsum.PartElem:
+	case strings.HasPrefix(name, "[]"):
+		part = name[2:]
+	case strings.HasPrefix(name, "chan<- "):
+		part = name[len("chan<- "):]
+	case strings.HasPrefix(name, "<-chan "):
+		part = name[len("<-chan "):]
+	case strings.HasPrefix(name, "chan "):
+		part = name[len("chan "):]
+	case strings.HasPrefix(name, "["):
+		if i := strings.IndexByte(name, ']'); i > 1 && strings.Trim(name[1:i], "0123456789") == "" {
+			part = name[i+1:]
+		}
+	}
+	n := int32(-1)
+	if part != "" {
+		n = s.intern(part)
+	}
+	s.partNames[key] = n
+	return n
 }
 
 func (s *flowSolver) site(args, results []int32, name int32) int32 {
@@ -1260,21 +1334,27 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	case cLoad:
 		switch lab.kind {
 		case lObj:
-			s.edge(s.part(l, int(c.b)), c.a)
+			if s.partFits(l, c.b, c.t) {
+				s.edge(s.part(l, int(c.b)), c.a)
+			}
 		case lTop:
 			s.addLabel(c.a, l)
 		}
 	case cStore:
 		switch lab.kind {
 		case lObj:
-			s.edge(c.a, s.part(l, int(c.b)))
+			if s.partFits(l, c.b, c.t) {
+				s.edge(c.a, s.part(l, int(c.b)))
+			}
 		case lTop:
 			s.edge(c.a, s.R)
 		}
 	case cAlias:
 		switch lab.kind {
 		case lObj:
-			s.union(c.a, s.part(l, int(c.b)))
+			if s.partFits(l, c.b, c.t) {
+				s.union(c.a, s.part(l, int(c.b)))
+			}
 		case lTop:
 			s.addLabel(c.a, l)
 			s.edge(c.a, s.R)
@@ -1289,6 +1369,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				o := other[i]
 				switch s.labels[o].kind {
 				case lObj:
+					if !s.partFits(o, flowsum.PartElem, s.partName(lab.sym, flowsum.PartElem)) {
+						continue
+					}
 					if c.kind == cCopyFrom {
 						s.edge(s.part(o, flowsum.PartElem), s.part(l, flowsum.PartElem))
 					} else {

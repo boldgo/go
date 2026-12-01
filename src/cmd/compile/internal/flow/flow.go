@@ -638,12 +638,12 @@ func (s *fsum) storeElem(c int32, part int, src int32, st, et *types.Type) {
 	}
 	t := s.temp()
 	if s.byref(et) {
-		s.op(flowsum.OpAliasElem, int64(t), int64(c), int64(part))
+		s.op(flowsum.OpAliasElem, int64(t), int64(c), int64(part), s.typeName(et))
 		s.conv(t, src, st, et)
 		return
 	}
 	s.conv(t, src, st, et)
-	s.op(flowsum.OpStoreElem, int64(c), int64(part), int64(t))
+	s.op(flowsum.OpStoreElem, int64(c), int64(part), int64(t), s.typeName(et))
 }
 
 func (s *fsum) loadElem(c int32, part int, et *types.Type) int32 {
@@ -656,11 +656,20 @@ func (s *fsum) loadElem(c int32, part int, et *types.Type) int32 {
 		return t
 	}
 	if s.byref(et) {
-		s.op(flowsum.OpAliasElem, int64(t), int64(c), int64(part))
+		s.op(flowsum.OpAliasElem, int64(t), int64(c), int64(part), s.typeName(et))
 	} else {
-		s.op(flowsum.OpLoadElem, int64(t), int64(c), int64(part))
+		s.op(flowsum.OpLoadElem, int64(t), int64(c), int64(part), s.typeName(et))
 	}
 	return t
+}
+
+// typeName returns the type operand for t: its link string, or absent for
+// a shape.
+func (s *fsum) typeName(t *types.Type) int64 {
+	if t == nil || t.HasShape() {
+		return 0
+	}
+	return s.str(t.LinkString()) + 1
 }
 
 func (s *fsum) escape(src int32) {
@@ -982,7 +991,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			s.op(flowsum.OpUnknown, int64(t))
 			return t
 		}
-		s.op(flowsum.OpAliasElem, int64(t), int64(x), flowsum.PartElem)
+		s.op(flowsum.OpAliasElem, int64(t), int64(x), flowsum.PartElem, s.typeName(n.X.Type().Elem()))
 		return t
 	case ir.ORECV:
 		n := n.(*ir.UnaryExpr)
@@ -1030,7 +1039,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 				s.op(flowsum.OpCopyElems, int64(d), int64(x))
 			case d >= 0:
 				t := s.unknown(n.X.Type().Elem())
-				s.op(flowsum.OpStoreElem, int64(d), flowsum.PartElem, int64(t))
+				s.op(flowsum.OpStoreElem, int64(d), flowsum.PartElem, int64(t), s.typeName(n.X.Type().Elem()))
 			}
 		}
 		return -1
@@ -1286,7 +1295,7 @@ func (s *fsum) addr(x ir.Node) int32 {
 			s.op(flowsum.OpUnsafe, opt(t), 0)
 			return t
 		}
-		s.op(flowsum.OpAliasElem, int64(t), int64(c), flowsum.PartElem)
+		s.op(flowsum.OpAliasElem, int64(t), int64(c), flowsum.PartElem, s.typeName(x.Type()))
 		return t
 	case ir.ODEREF:
 		return s.expr(x.(*ir.StarExpr).X)

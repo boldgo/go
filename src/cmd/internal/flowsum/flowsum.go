@@ -41,9 +41,9 @@ const (
 	OpAliasField                  // dst key index: dst stands for the field
 	OpLoadGlobal                  // dst global
 	OpStoreGlobal                 // global src
-	OpLoadElem                    // dst container part
-	OpStoreElem                   // container part src
-	OpAliasElem                   // dst container part: dst stands for the part
+	OpLoadElem                    // dst container part type
+	OpStoreElem                   // container part src type
+	OpAliasElem                   // dst container part type: dst stands for the part
 	OpArraySlice                  // dst array: a slice of the array's storage
 	OpCall                        // func args results
 	OpCallIface                   // recv method args results
@@ -70,7 +70,9 @@ const (
 	NumOps
 )
 
-// Container parts, the operand of the element ops.
+// Container parts, the operand of the element ops. The type operand of
+// those ops is the part's type, as its link string, if known: a container
+// of another part type does not hold it.
 const (
 	PartElem = iota
 	PartKey
@@ -91,9 +93,9 @@ var Formats = [NumOps]string{
 	OpAliasField:       "nti",
 	OpLoadGlobal:       "ns",
 	OpStoreGlobal:      "sn",
-	OpLoadElem:         "nni",
-	OpStoreElem:        "nin",
-	OpAliasElem:        "nni",
+	OpLoadElem:         "nniT",
+	OpStoreElem:        "ninT",
+	OpAliasElem:        "nniT",
 	OpArraySlice:       "nn",
 	OpCall:             "sLL",
 	OpCallIface:        "ntLL",
