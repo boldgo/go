@@ -1817,10 +1817,44 @@ func (s *flowSolver) reportBig() {
 	}
 }
 
-// trace prints how the first type label of the node spec, "func:node",
-// got there: the chains of edges from where it entered, through nodes
-// that all hold it.
+// describe returns a description of label l.
+func (s *flowSolver) describe(l int32) string {
+	lab := s.labels[l]
+	name := s.ldr.SymName(lab.sym)
+	switch lab.kind {
+	case lType:
+		return "type " + name
+	case lFunc:
+		return "func " + name
+	case lObj:
+		return fmt.Sprintf("obj %s@%d", name, lab.node)
+	case lDict:
+		return "dict " + name
+	case lStr:
+		return fmt.Sprintf("str %q", s.nameStr[lab.name])
+	case lMethod:
+		return "method " + name
+	case lIMethod:
+		return "imethod " + s.nameStr[lab.name]
+	case lBox:
+		return fmt.Sprintf("box %d", lab.node)
+	case lTop:
+		return "top"
+	case lTopStr:
+		return "topstr"
+	}
+	return "R"
+}
+
+// trace prints how a label of the node spec, "func:node@label", got
+// there: the chains of edges from where it entered, through nodes that
+// all hold it. The label is the first whose description contains the
+// text after @, or the first type.
 func (s *flowSolver) trace(spec string) {
+	want := ""
+	if i := strings.LastIndexByte(spec, '@'); i > strings.LastIndexByte(spec, ':') {
+		spec, want = spec[:i], spec[i+1:]
+	}
 	i := strings.LastIndexByte(spec, ':')
 	k, err := strconv.Atoi(spec[i+1:])
 	var f *flowFunc
@@ -1834,17 +1868,17 @@ func (s *flowSolver) trace(spec string) {
 	r := s.find(f.base + int32(k))
 	l := int32(-1)
 	for _, x := range s.pts[r] {
-		if s.labels[x].kind == lType {
+		if want == "" && s.labels[x].kind == lType || want != "" && strings.Contains(s.describe(x), want) {
 			l = x
 			break
 		}
 	}
 	if l < 0 {
-		fmt.Printf("flowtrace: %s holds no type\n", spec)
+		fmt.Printf("flowtrace: %s holds no such label\n", spec)
 		return
 	}
 	name := s.namer()
-	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.ldr.SymName(s.labels[l].sym), len(s.pts[r]))
+	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.describe(l), len(s.pts[r]))
 	start, rev := s.reverse(true)
 	next := map[int32]int32{r: -1}
 	queue := []int32{r}
