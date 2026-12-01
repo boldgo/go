@@ -102,7 +102,7 @@ type flowSolver struct {
 	adj    [][]int32 // copy edges as nodes, constraints as ^index
 	done   []int32
 	queued []bool
-	big    map[int32]map[int32]struct{}
+	bits   [][]uint64 // per node with many labels: the labels as a bitset
 	work   []int32
 
 	labels  []flabel
@@ -183,8 +183,8 @@ type tmplCall struct {
 func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s := &flowSolver{
 		ctxt: ctxt, ldr: ctxt.loader, all: all,
-		big: map[int32]map[int32]struct{}{}, labelOf: map[flabel]int32{},
-		bound: map[[3]int32]struct{}{}, funcs: map[loader.Sym]*flowFunc{},
+		labelOf: map[flabel]int32{},
+		bound:   map[[3]int32]struct{}{}, funcs: map[loader.Sym]*flowFunc{},
 		names: map[string]int32{}, fields: map[[2]int32]int32{},
 		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
@@ -212,6 +212,7 @@ func (s *flowSolver) newNode() int32 {
 	s.adj = append(s.adj, nil)
 	s.done = append(s.done, 0)
 	s.queued = append(s.queued, false)
+	s.bits = append(s.bits, nil)
 	return n
 }
 
@@ -227,9 +228,9 @@ func (s *flowSolver) find(n int32) int32 {
 }
 
 func (s *flowSolver) has(r, l int32) bool {
-	if m := s.big[r]; m != nil {
-		_, ok := m[l]
-		return ok
+	if b := s.bits[r]; b != nil {
+		w := int(l >> 6)
+		return w < len(b) && b[w]&(1<<(l&63)) != 0
 	}
 	for _, x := range s.pts[r] {
 		if x == l {
@@ -255,16 +256,24 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if s.npts++; s.npts&0xffff == 0 {
 		s.tick()
 	}
-	if m := s.big[r]; m != nil {
-		m[l] = struct{}{}
+	if s.bits[r] != nil {
+		s.setBit(r, l)
 	} else if len(s.pts[r]) > 32 {
-		m := make(map[int32]struct{}, 64)
 		for _, x := range s.pts[r] {
-			m[x] = struct{}{}
+			s.setBit(r, x)
 		}
-		s.big[r] = m
 	}
 	s.push(r)
+}
+
+func (s *flowSolver) setBit(r, l int32) {
+	w := int(l >> 6)
+	b := s.bits[r]
+	if w >= len(b) {
+		b = append(b, make([]uint64, w+1-len(b)+len(s.labels)/64/4)...)
+		s.bits[r] = b
+	}
+	b[w] |= 1 << (l & 63)
 }
 
 func (s *flowSolver) label(l flabel) int32 {
@@ -321,7 +330,7 @@ func (s *flowSolver) union(a, b int32) {
 	s.parent[rb] = ra
 	small := s.pts[rb]
 	s.pts[rb] = nil
-	delete(s.big, rb)
+	s.bits[rb] = nil
 	moved := s.adj[rb]
 	s.adj[rb] = nil
 	s.adj[ra] = append(s.adj[ra], moved...)
@@ -2070,6 +2079,7 @@ func (s *flowSolver) strTarget(a int32, strs bool) int32 {
 type strFlow struct {
 	s    *flowSolver
 	in   []bool
+	unk  []bool // can hold any string
 	pts  map[int32][]int32
 	seen map[[2]int32]bool
 	work []int32
@@ -2096,9 +2106,6 @@ func (s *flowSolver) solveStrings(q []int32) *strFlow {
 			}
 		}
 	}
-	for _, sd := range s.strSeeds {
-		f.add(s.find(sd[0]), sd[1])
-	}
 	partOf := map[int32][]int32{}
 	for i, c := range s.concats {
 		if !f.in[s.find(c.dst)] {
@@ -2109,7 +2116,52 @@ func (s *flowSolver) solveStrings(q []int32) *strFlow {
 				partOf[s.find(p)] = append(partOf[s.find(p)], int32(i))
 			}
 		}
-		f.concat(int32(i))
+	}
+	// First the nodes that can hold any string: most strings in a big
+	// program can, and need no strings of their own.
+	f.unk = make([]bool, n)
+	mark := func(r int32) {
+		if f.in[r] && !f.unk[r] {
+			f.unk[r] = true
+			stack = append(stack, r)
+		}
+	}
+	for v := int32(0); v < n; v++ {
+		if f.in[v] && s.parent[v] == v && s.anyValue(v) {
+			mark(v)
+		}
+	}
+	for _, sd := range s.strSeeds {
+		if sd[1] == s.topStr {
+			mark(s.find(sd[0]))
+		}
+	}
+	for _, c := range s.concats {
+		for _, p := range c.parts {
+			if p < 0 {
+				mark(s.find(c.dst))
+			}
+		}
+	}
+	for len(stack) > 0 {
+		v := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, a := range s.adj[v] {
+			if t := s.strTarget(a, true); t >= 0 {
+				mark(t)
+			}
+		}
+		for _, c := range partOf[v] {
+			mark(s.find(s.concats[c].dst))
+		}
+	}
+	for _, sd := range s.strSeeds {
+		f.add(s.find(sd[0]), sd[1])
+	}
+	for i, c := range s.concats {
+		if f.in[s.find(c.dst)] {
+			f.concat(int32(i))
+		}
 	}
 	done := map[int32]int{}
 	for len(f.work) > 0 {
@@ -2136,7 +2188,7 @@ func (s *flowSolver) solveStrings(q []int32) *strFlow {
 }
 
 func (f *strFlow) add(r, l int32) {
-	if !f.in[r] || f.seen[[2]int32{r, l}] {
+	if !f.in[r] || f.unk[r] || f.seen[[2]int32{r, l}] {
 		return
 	}
 	f.seen[[2]int32{r, l}] = true
@@ -2150,7 +2202,7 @@ func (f *strFlow) concat(c int32) {
 	s := f.s
 	cc := s.concats[c]
 	d := s.find(cc.dst)
-	if f.seen[[2]int32{d, s.topStr}] {
+	if f.unk[d] {
 		return
 	}
 	out := []string{""}
@@ -2201,7 +2253,7 @@ func (f *strFlow) strs(n int32) (out []string, unknown bool) {
 			unknown = true
 		}
 	}
-	return out, unknown || s.anyValue(r)
+	return out, unknown || f.unk[r]
 }
 
 // templates returns the texts the program adds to templates from outside
