@@ -1106,18 +1106,17 @@ func (s *flowSolver) obj(t loader.Sym, site int32) int32 {
 	return s.label(flabel{kind: lObj, sym: t, node: -2})
 }
 
-// partFits reports whether the container o can hold part p of the type
-// named t.
+// partFits reports whether the container o has part p and it can be of
+// the type named t.
 func (s *flowSolver) partFits(o, p, t int32) bool {
-	if t < 0 {
-		return true
-	}
 	n := s.partName(s.labels[o].sym, p)
-	return n < 0 || n == t
+	return n != noPart && (t < 0 || n < 0 || n == t)
 }
 
+const noPart = -2
+
 // partName returns the name of the type of part p of the container type
-// t, from t's name, or -1.
+// t, from t's name: -1 if unknown, noPart if t has no such part.
 func (s *flowSolver) partName(t loader.Sym, p int32) int32 {
 	if t == 0 {
 		return -1
@@ -1126,9 +1125,33 @@ func (s *flowSolver) partName(t loader.Sym, p int32) int32 {
 	if n, ok := s.partNames[key]; ok {
 		return n
 	}
-	name, _ := strings.CutPrefix(s.ldr.SymName(t), "type:")
+	ldr, arch := s.ldr, s.ctxt.Arch
+	name, _ := strings.CutPrefix(ldr.SymName(t), "type:")
 	part := ""
+	n := int32(-1)
+	partSym := func(e loader.Sym) {
+		if e != 0 {
+			part, _ = strings.CutPrefix(ldr.SymName(e), "type:")
+		}
+	}
+	data := ldr.Data(t)
+	if len(data) == 0 || !ldr.IsGoType(t) {
+		data = nil
+	}
 	switch {
+	case data != nil:
+		switch k := decodetypeKind(arch, data); {
+		case k == abi.Map && p == flowsum.PartKey:
+			partSym(decodetypeMapKey(ldr, arch, t))
+		case k == abi.Map && p == flowsum.PartVal:
+			partSym(decodetypeMapValue(ldr, arch, t))
+		case k == abi.Map, p != flowsum.PartElem:
+			n = noPart
+		case k == abi.Slice || k == abi.Array || k == abi.Chan:
+			partSym(decodetypePtrElem(ldr, arch, t))
+		}
+	case strings.HasPrefix(name, "map[") && p == flowsum.PartElem:
+		n = noPart
 	case strings.HasPrefix(name, "map[") && !strings.ContainsRune(name, '"'):
 		depth := 0
 		for i := 3; i < len(name); i++ {
@@ -1149,6 +1172,9 @@ func (s *flowSolver) partName(t loader.Sym, p int32) int32 {
 			}
 		}
 	case p != flowsum.PartElem:
+		if strings.HasPrefix(name, "[") || strings.Contains(name, "chan") {
+			n = noPart
+		}
 	case strings.HasPrefix(name, "[]"):
 		part = name[2:]
 	case strings.HasPrefix(name, "chan<- "):
@@ -1162,7 +1188,6 @@ func (s *flowSolver) partName(t loader.Sym, p int32) int32 {
 			part = name[i+1:]
 		}
 	}
-	n := int32(-1)
 	if part != "" {
 		n = s.intern(part)
 	}
@@ -1369,7 +1394,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				o := other[i]
 				switch s.labels[o].kind {
 				case lObj:
-					if !s.partFits(o, flowsum.PartElem, s.partName(lab.sym, flowsum.PartElem)) {
+					if t := s.partName(lab.sym, flowsum.PartElem); t == noPart || !s.partFits(o, flowsum.PartElem, t) {
 						continue
 					}
 					if c.kind == cCopyFrom {

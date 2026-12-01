@@ -1080,7 +1080,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			return -1
 		}
 		t := s.temp()
-		s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type())))
+		s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type().Underlying())))
 		return t
 	case ir.OMETHVALUE:
 		n := n.(*ir.SelectorExpr)
@@ -1132,7 +1132,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		var t int32 = -1
 		if tracked {
 			t = s.temp()
-			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type())))
+			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type().Underlying())))
 		}
 		for _, elt := range n.List {
 			if elt.Op() == ir.OKEY {
@@ -1173,7 +1173,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		var t int32 = -1
 		if tracked {
 			t = s.temp()
-			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type())))
+			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type().Underlying())))
 		}
 		for _, elt := range n.List {
 			kv := elt.(*ir.KeyExpr)
@@ -1350,12 +1350,12 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 		if t >= 0 {
 			if x < 0 {
 				if args[1].Type().IsString() {
-					s.op(flowsum.OpAppend, int64(t), s.sym(typeSym(n.Type())), int64(sl), 0)
+					s.op(flowsum.OpAppend, int64(t), s.sym(typeSym(n.Type().Underlying())), int64(sl), 0)
 					return t
 				}
 				x = s.unknown(args[1].Type())
 			}
-			s.op(flowsum.OpAppendSlice, int64(t), s.sym(typeSym(n.Type())), int64(sl), int64(x))
+			s.op(flowsum.OpAppendSlice, int64(t), s.sym(typeSym(n.Type().Underlying())), int64(sl), int64(x))
 		}
 		return t
 	}
@@ -1369,7 +1369,7 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 		}
 	}
 	if t >= 0 {
-		s.op(flowsum.OpAppend, append([]int64{int64(t), s.sym(typeSym(n.Type())), int64(sl), int64(len(vals))}, vals...)...)
+		s.op(flowsum.OpAppend, append([]int64{int64(t), s.sym(typeSym(n.Type().Underlying())), int64(sl), int64(len(vals))}, vals...)...)
 	}
 	return t
 }
