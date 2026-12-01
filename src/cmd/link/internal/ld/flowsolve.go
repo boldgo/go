@@ -1452,11 +1452,23 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	edges -= cons
 	sumPts := 0
+	var byKind [lR + 1]int
+	var labelsByKind [lR + 1]int
 	for _, p := range s.pts {
 		sumPts += len(p)
+		for _, l := range p {
+			byKind[s.labels[l].kind]++
+		}
+	}
+	for _, l := range s.labels {
+		labelsByKind[l.kind]++
 	}
 	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d in cycles, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
 		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), len(s.pts[s.find(s.R)]), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
+	fmt.Printf("flowsolve: pts by kind (labels): type %d (%d), func %d (%d), obj %d (%d), dict %d (%d), str %d (%d), method %d (%d), imethod %d (%d), box %d (%d), top %d (%d), R %d\n",
+		byKind[lType], labelsByKind[lType], byKind[lFunc], labelsByKind[lFunc], byKind[lObj], labelsByKind[lObj], byKind[lDict], labelsByKind[lDict], byKind[lStr], labelsByKind[lStr],
+		byKind[lMethod], labelsByKind[lMethod], byKind[lIMethod], labelsByKind[lIMethod], byKind[lBox], labelsByKind[lBox], byKind[lTop], labelsByKind[lTop], byKind[lR])
+	s.reportBig()
 	rTop := false
 	var why []string
 	for _, l := range s.pts[s.find(s.R)] {
@@ -1499,6 +1511,55 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	fmt.Printf("flowsolve: unknown values by package: %s\n", strings.Join(top, " "))
 	s.reportTemplates()
+}
+
+// reportBig prints the nodes with the most labels and whose they are.
+func (s *flowSolver) reportBig() {
+	type owner struct {
+		base int32
+		fn   loader.Sym
+	}
+	var owners []owner
+	for _, f := range s.funcs {
+		owners = append(owners, owner{f.base, f.sym})
+	}
+	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
+	var roots []int32
+	for v := range s.pts {
+		if s.parent[v] == int32(v) && len(s.pts[v]) > 0 {
+			roots = append(roots, int32(v))
+		}
+	}
+	sort.Slice(roots, func(i, j int) bool { return len(s.pts[roots[i]]) > len(s.pts[roots[j]]) })
+	hist := map[int]int{}
+	for _, r := range roots {
+		b := 1
+		for b < len(s.pts[r]) {
+			b *= 4
+		}
+		hist[b]++
+	}
+	var hs []string
+	for b := 1; b <= 1<<20; b *= 4 {
+		if hist[b] > 0 {
+			hs = append(hs, fmt.Sprintf("<=%d:%d", b, hist[b]))
+		}
+	}
+	fmt.Printf("flowsolve: roots by labels: %s\n", strings.Join(hs, " "))
+	for _, r := range roots[:min(len(roots), 15)] {
+		var k [lR + 1]int
+		for _, l := range s.pts[r] {
+			k[s.labels[l].kind]++
+		}
+		who := "-"
+		i := sort.Search(len(owners), func(i int) bool { return owners[i].base > r }) - 1
+		if r == s.R {
+			who = "R"
+		} else if i >= 0 && r-owners[i].base < int32(s.funcs[owners[i].fn].sum.NNodes) {
+			who = fmt.Sprintf("%s n%d", s.ldr.SymName(owners[i].fn), r-owners[i].base)
+		}
+		fmt.Printf("flowsolve: big %d labels (type %d func %d obj %d method %d box %d) adj %d: %s\n", len(s.pts[r]), k[lType], k[lFunc], k[lObj], k[lMethod], k[lBox], len(s.adj[r]), who)
+	}
 }
 
 func isInitFunc(name string) bool {
