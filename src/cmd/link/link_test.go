@@ -2751,7 +2751,10 @@ func TestCompressPclntab(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build with %q failed: %v\n%s", flag, err, out)
 		}
-		out, err = testenv.Command(t, exe).CombinedOutput()
+		// Under cmd/dist's GOTRACEBACK=system, runtime goroutines vary.
+		cmd := testenv.Command(t, exe)
+		cmd.Env = append(cmd.Environ(), "GOTRACEBACK=single")
+		out, err = cmd.CombinedOutput()
 		if err == nil {
 			t.Fatalf("with %q: program did not panic:\n%s", flag, out)
 		}
@@ -2920,7 +2923,10 @@ func TestCompactPclntab(t *testing.T) {
 		if err != nil {
 			t.Fatalf("build with %q failed: %v\n%s", flag, err, out)
 		}
-		out, err = testenv.Command(t, exe).CombinedOutput()
+		// Under cmd/dist's GOTRACEBACK=system, runtime goroutines vary.
+		cmd := testenv.Command(t, exe)
+		cmd.Env = append(cmd.Environ(), "GOTRACEBACK=single")
+		out, err = cmd.CombinedOutput()
 		if err == nil {
 			t.Fatalf("with %q: program did not panic:\n%s", flag, out)
 		}
