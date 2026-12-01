@@ -67,6 +67,7 @@ const (
 	cCallFunc          // call site a with the node as the func
 	cDictSlot          // a := slot b of the dictionary
 	cRCallIface        // reflection calls the method named a on the node's types
+	cAssert            // the node asserted to type b flows into a
 )
 
 type fcons struct {
@@ -123,6 +124,8 @@ type flowSolver struct {
 	globals    map[loader.Sym]int32
 
 	methods  map[loader.Sym][]fmethod
+	imeths   map[loader.Sym][]fmethod
+	impl     map[[2]loader.Sym]bool
 	implByNm map[int32][]loader.Sym
 	dictRel  map[loader.Sym]map[int32]loader.Sym
 	reflT    map[loader.Sym]bool
@@ -177,6 +180,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		names: map[string]int32{}, fields: map[[2]int32]int32{},
 		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
+		imeths: map[loader.Sym][]fmethod{}, impl: map[[2]loader.Sym]bool{},
 		dictRel: map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
@@ -646,6 +650,73 @@ func (s *flowSolver) methodsOf(t loader.Sym) []fmethod {
 	return ms
 }
 
+// imethods returns the methods of interface type t.
+func (s *flowSolver) imethods(t loader.Sym) []fmethod {
+	if m, ok := s.imeths[t]; ok {
+		return m
+	}
+	ldr, arch := s.ldr, s.ctxt.Arch
+	var ms []fmethod
+	p := ldr.Data(t)
+	if n := int(decodetypeIfaceMethodCount(arch, p)); n > 0 {
+		relocs := ldr.Relocs(t)
+		marr := decodeReloc(ldr, t, &relocs, int32(commonsize(arch)+arch.PtrSize))
+		for k := 0; k < n; k++ {
+			off := int(marr.Add()) + k*8
+			ms = append(ms, fmethod{name: s.intern(decodetypeName(ldr, t, &relocs, off)), mtyp: decodeRelocSym(ldr, t, &relocs, int32(off+4))})
+		}
+	}
+	s.imeths[t] = ms
+	return ms
+}
+
+// implements reports whether type t has the methods of interface type
+// iface.
+func (s *flowSolver) implements(t, iface loader.Sym) bool {
+	key := [2]loader.Sym{t, iface}
+	if v, ok := s.impl[key]; ok {
+		return v
+	}
+	ms := s.methodsOf(t)
+	ok := true
+	for _, im := range s.imethods(iface) {
+		found := false
+		for _, m := range ms {
+			if m.name == im.name && (m.mtyp == 0 || im.mtyp == 0 || m.mtyp == im.mtyp) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			ok = false
+			break
+		}
+	}
+	s.impl[key] = ok
+	return ok
+}
+
+// asserts reports whether label l passes the assertion to type t: a
+// concrete type holds no dynamic types, an interface those with its
+// methods.
+func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
+	lab := s.labels[l]
+	if lab.kind != lType && lab.kind != lBox {
+		return true
+	}
+	p := s.ldr.Data(t)
+	if len(p) == 0 {
+		return true
+	}
+	switch decodetypeKind(s.ctxt.Arch, p) {
+	case abi.Interface:
+		return lab.kind == lBox || s.implements(lab.sym, t)
+	case abi.Pointer:
+		return lab.kind == lBox
+	}
+	return false
+}
+
 // implementers returns the interface entry points of the methods named
 // name of every reachable type that is converted to an interface.
 func (s *flowSolver) implementers(name int32) []loader.Sym {
@@ -965,6 +1036,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.structConv(s.intern(sum.Strs[a[0]]), s.intern(sum.Strs[a[1]]))
 		case flowsum.OpBox:
 			s.addLabel(node(a[0]), s.label(flabel{kind: lBox, node: node(a[1])}))
+		case flowsum.OpAssert:
+			if t := sym(a[2]); t != 0 {
+				s.addCons(node(a[1]), fcons{kind: cAssert, a: node(a[0]), b: int32(t)})
+			} else {
+				s.edge(node(a[1]), node(a[0]))
+			}
 		case flowsum.OpConcat:
 			parts, _ := op.Lists()
 			s.concats = append(s.concats, fconcat{dst: node(a[0]), parts: list(parts)})
@@ -1255,6 +1332,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				s.addLabel(c.a, d)
 			}
 		case lTop:
+			s.addLabel(c.a, l)
+		}
+	case cAssert:
+		if s.asserts(loader.Sym(c.b), l) {
 			s.addLabel(c.a, l)
 		}
 	case cRCallIface:

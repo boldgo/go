@@ -66,6 +66,7 @@ const (
 	OpStructConv                  // fromkey tokey: a conversion between struct types
 	OpBox                         // dst ptr: an interface holding ptr, which stands for what it points to
 	OpConcat                      // dst parts: the concatenation of strings
+	OpAssert                      // dst src type: src asserted to type
 	NumOps
 )
 
@@ -115,6 +116,7 @@ var Formats = [NumOps]string{
 	OpStructConv:       "tt",
 	OpBox:              "nn",
 	OpConcat:           "nL",
+	OpAssert:           "nns",
 }
 
 var names = [NumOps]string{
@@ -126,7 +128,7 @@ var names = [NumOps]string{
 	OpCapture: "capture", OpMethodValue: "methodvalue", OpIfaceMethodValue: "ifacemethodvalue",
 	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
 	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
-	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box", OpConcat: "concat",
+	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box", OpConcat: "concat", OpAssert: "assert",
 }
 
 // An Op is a decoded op. Args holds its operands as encoded, a list as

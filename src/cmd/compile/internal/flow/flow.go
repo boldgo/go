@@ -323,8 +323,12 @@ func (s *fsum) stmt(n ir.Node) {
 		if guard, ok := n.Tag.(*ir.TypeSwitchGuard); ok {
 			x := s.expr(guard.X)
 			for _, cas := range n.Cases {
-				if cas.Var != nil {
-					s.assignNode(cas.Var, x, guard.X.Type())
+				if v := cas.Var; v != nil && s.tracked(v.Type()) {
+					src, st := x, guard.X.Type()
+					if !types.Identical(v.Type(), st) {
+						src, st = s.assert(x, v.Type()), v.Type()
+					}
+					s.assignNode(v, src, st)
 				}
 			}
 		} else {
@@ -506,6 +510,17 @@ func (s *fsum) byref(t *types.Type) bool {
 		return s.byref(t.Elem())
 	}
 	return false
+}
+
+// assert returns a node for the interface x asserted to type t, which
+// holds only the dynamic types that pass the assertion.
+func (s *fsum) assert(x int32, t *types.Type) int32 {
+	if x < 0 || t.HasShape() || s.byref(t) {
+		return x
+	}
+	d := s.temp()
+	s.op(flowsum.OpAssert, int64(d), int64(x), s.sym(typeSym(t)))
+	return d
 }
 
 // fieldNode returns a node for the field key.i of type ft: a load of it,
@@ -812,7 +827,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		if !tracked {
 			return -1
 		}
-		return x
+		return s.assert(x, n.Type())
 	case ir.ODYNAMICDOTTYPE, ir.ODYNAMICDOTTYPE2:
 		n := n.(*ir.DynamicTypeAssertExpr)
 		x := s.expr(n.X)
