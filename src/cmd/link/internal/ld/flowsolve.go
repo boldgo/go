@@ -87,6 +87,7 @@ type flowFunc struct {
 	base  int32
 	syms  []loader.Sym
 	byref []bool
+	used  []bool // params and results the ops use
 }
 
 type flowSolver struct {
@@ -302,13 +303,23 @@ func (s *flowSolver) union(a, b int32) {
 	small := s.pts[rb]
 	s.pts[rb] = nil
 	delete(s.big, rb)
-	s.adj[ra] = append(s.adj[ra], s.adj[rb]...)
+	moved := s.adj[rb]
 	s.adj[rb] = nil
+	s.adj[ra] = append(s.adj[ra], moved...)
+	// The labels ra has processed have not met rb's edges and constraints.
+	for i := int32(0); i < s.done[ra] && i < int32(len(s.pts[ra])); i++ {
+		l := s.pts[ra][i]
+		for _, a := range moved {
+			if a >= 0 {
+				s.addLabel(a, l)
+			} else {
+				s.apply(ra, ^a, l)
+			}
+		}
+	}
 	for _, l := range small {
 		s.addLabel(ra, l)
 	}
-	s.done[ra] = 0
-	s.push(ra)
 }
 
 func (s *flowSolver) addCons(n int32, c fcons) {
@@ -516,7 +527,7 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 	if f == nil {
 		return
 	}
-	if recv >= 0 && f.sum.NParam > 0 {
+	if recv >= 0 && f.sum.NParam > 0 && f.used[0] {
 		s.edge(recv, f.base)
 	}
 	if s.reflF[fn] {
@@ -525,10 +536,14 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 	s.reflF[fn] = true
 	nin := int32(f.sum.NParam - f.sum.NResult)
 	for i := int32(0); i < nin; i++ {
-		s.addLabel(f.base+i, s.rl)
+		if f.used[i] {
+			s.addLabel(f.base+i, s.rl)
+		}
 	}
 	for i := nin; i < int32(f.sum.NParam); i++ {
-		s.edge(f.base+i, s.R)
+		if f.used[i] {
+			s.edge(f.base+i, s.R)
+		}
 	}
 }
 
@@ -726,6 +741,30 @@ func (s *flowSolver) load(fn loader.Sym) *flowFunc {
 	}
 	for _, b := range sum.Byref {
 		f.byref[b] = true
+	}
+	f.used = make([]bool, sum.NParam)
+	mark := func(n int64) {
+		if n >= 0 && n < int64(sum.NParam) {
+			f.used[n] = true
+		}
+	}
+	for _, op := range sum.Ops {
+		i := 0
+		for _, k := range flowsum.Formats[op.Code] {
+			switch k {
+			case 'n':
+				mark(op.Args[i])
+			case 'o':
+				mark(op.Args[i] - 1)
+			case 'L':
+				n := int(op.Args[i])
+				for j := 1; j <= n; j++ {
+					mark(op.Args[i+j] - 1)
+				}
+				i += n
+			}
+			i++
+		}
 	}
 	f.base = int32(len(s.parent))
 	for range sum.NNodes {
@@ -976,6 +1015,12 @@ func (s *flowSolver) concat(dst int32, parts []int32) {
 func (s *flowSolver) concatAll(c int32) {
 	const maxStrings, maxBytes = 256, 1 << 20
 	cc := s.concats[c]
+	for _, p := range cc.parts {
+		if s.has(s.find(p), s.rl) {
+			s.addLabel(cc.dst, s.topStr)
+			return
+		}
+	}
 	out := []string{""}
 	for _, p := range cc.parts {
 		var next []string
@@ -1102,11 +1147,11 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		s.unknownCall(c)
 		return
 	}
-	if recv >= 0 {
+	if recv >= 0 && f.used[0] {
 		s.edge(recv, f.base)
 	}
 	for i, a := range call.args {
-		if a < 0 {
+		if a < 0 || !f.used[off+i] {
 			continue
 		}
 		p := f.base + int32(off+i)
@@ -1117,7 +1162,7 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		}
 	}
 	for j, r := range call.results {
-		if r < 0 {
+		if r < 0 || !f.used[nin+j] {
 			continue
 		}
 		p := f.base + int32(nin+j)
@@ -1199,7 +1244,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	case cCopyFrom, cCopyTo:
 		switch lab.kind {
 		case lObj:
-			other := s.labelsOf(c.a)
+			// The other side's R objects are paired by its own
+			// constraint, registered on R.
+			other := s.pts[s.find(c.a)]
 			for i := 0; i < len(other); i++ {
 				o := other[i]
 				switch s.labels[o].kind {
@@ -1218,7 +1265,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				}
 			}
 		case lTop:
-			for _, o := range s.labelsOf(c.a) {
+			for _, o := range s.pts[s.find(c.a)] {
 				if s.labels[o].kind != lObj {
 					continue
 				}
@@ -1289,7 +1336,14 @@ func (s *flowSolver) apply(n, ci, l int32) {
 }
 
 func (s *flowSolver) solve() {
-	for len(s.work) > 0 || len(s.pending) > 0 {
+	start := time.Now()
+	for iter := 0; len(s.work) > 0 || len(s.pending) > 0; iter++ {
+		if lim := *flagFlowSolveLimit; lim > 0 && iter&4095 == 0 && time.Since(start) > lim {
+			fmt.Printf("flowsolve: stopped after %v with %d nodes to process\n", lim, len(s.work))
+			s.work = nil
+			s.pending = nil
+			return
+		}
 		if len(s.pending) > 0 {
 			f := s.pending[len(s.pending)-1]
 			s.pending = s.pending[:len(s.pending)-1]
