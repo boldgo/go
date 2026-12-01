@@ -1383,6 +1383,19 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	}
 	c := s.cons[ci]
 	if l == s.rl {
+		// The parts of the containers in R and what passes an assertion
+		// from R are in R: what they hold is R's.
+		switch c.kind {
+		case cLoad, cAssert:
+			s.addLabel(c.a, s.rl)
+			return
+		case cStore:
+			s.edge(c.a, s.R)
+			return
+		case cAlias:
+			s.joinR(c.a)
+			return
+		}
 		if !s.onR[ci] {
 			s.onR[ci] = true
 			r := s.find(s.R)
