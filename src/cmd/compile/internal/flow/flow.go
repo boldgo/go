@@ -70,7 +70,8 @@ func Func(fn *ir.Func) {
 	} else {
 		s.stmts(fn.Body)
 	}
-	lsym := fn.Linksym()
+	// An ABI wrapper has the symbol of what it wraps; its own is by ABI.
+	lsym := fn.LinksymABI(fn.ABI)
 	sum := s.finish()
 	if base.Ctxt.FlowSyms == nil {
 		base.Ctxt.FlowSyms = map[*obj.LSym]*obj.LSym{}
