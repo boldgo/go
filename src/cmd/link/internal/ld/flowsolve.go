@@ -126,6 +126,7 @@ type flowSolver struct {
 
 	methods  map[loader.Sym][]fmethod
 	imeths   map[loader.Sym][]fmethod
+	data     map[int32]int32 // interface node: its data words
 	impl     map[[2]loader.Sym]bool
 	implByNm map[int32][]loader.Sym
 	dictRel  map[loader.Sym]map[int32]loader.Sym
@@ -181,7 +182,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		names: map[string]int32{}, fields: map[[2]int32]int32{},
 		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
-		imeths: map[loader.Sym][]fmethod{}, impl: map[[2]loader.Sym]bool{},
+		imeths: map[loader.Sym][]fmethod{}, impl: map[[2]loader.Sym]bool{}, data: map[int32]int32{},
 		dictRel: map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
@@ -697,13 +698,29 @@ func (s *flowSolver) implements(t, iface loader.Sym) bool {
 	return ok
 }
 
+// dataOf returns a node for the data words of the interface n, the
+// receivers of its methods: its labels but its dynamic types.
+func (s *flowSolver) dataOf(n int32) int32 {
+	r := s.find(n)
+	if d, ok := s.data[r]; ok {
+		return d
+	}
+	d := s.newNode()
+	s.data[r] = d
+	s.addCons(r, fcons{kind: cAssert, a: d})
+	return d
+}
+
 // asserts reports whether label l passes the assertion to type t: a
 // concrete type holds no dynamic types, an interface those with its
-// methods.
+// methods. Type 0 is the data words of an interface.
 func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
 	lab := s.labels[l]
 	if lab.kind != lType && lab.kind != lBox {
 		return true
+	}
+	if t == 0 {
+		return lab.kind == lBox
 	}
 	p := s.ldr.Data(t)
 	if len(p) == 0 {
@@ -1303,7 +1320,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lType:
 			for _, m := range s.methodsOf(lab.sym) {
 				if m.name == call.name && m.ifn != 0 {
-					s.call(c.a, m.ifn, n)
+					s.call(c.a, m.ifn, s.dataOf(n))
 				}
 			}
 		case lTop:
@@ -1344,7 +1361,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lType:
 			for _, m := range s.methodsOf(lab.sym) {
 				if m.name == c.a && m.ifn != 0 {
-					s.bindR(m.ifn, n)
+					s.bindR(m.ifn, s.dataOf(n))
 				}
 			}
 		case lTop:
@@ -1637,9 +1654,17 @@ func (s *flowSolver) namer() func(int32) string {
 			}
 		}
 	}
-	return func(v int32) string {
+	dataOf := map[int32]int32{}
+	for r, d := range s.data {
+		dataOf[d] = r
+	}
+	var name func(int32) string
+	name = func(v int32) string {
 		if w, ok := special[v]; ok {
 			return w
+		}
+		if r, ok := dataOf[v]; ok {
+			return "data of " + name(r)
 		}
 		i := sort.Search(len(owners), func(i int) bool { return owners[i].base > v }) - 1
 		if i >= 0 && v-owners[i].base < int32(owners[i].f.sum.NNodes) {
@@ -1647,6 +1672,7 @@ func (s *flowSolver) namer() func(int32) string {
 		}
 		return fmt.Sprintf("node %d", v)
 	}
+	return name
 }
 
 // reportBig prints the nodes with the most labels and whose they are.
@@ -1711,7 +1737,7 @@ func (s *flowSolver) trace(spec string) {
 	}
 	name := s.namer()
 	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.ldr.SymName(s.labels[l].sym), len(s.pts[r]))
-	start, rev := s.reverse(false)
+	start, rev := s.reverse(true)
 	next := map[int32]int32{r: -1}
 	queue := []int32{r}
 	nsrc := 0
@@ -1776,21 +1802,22 @@ func (s *flowSolver) anyValue(r int32) bool {
 }
 
 // reverse returns the edges of the roots reversed: the sources of root v
-// are rev[start[v]:start[v+1]]. With concats, the parts of a
-// concatenation are sources of its result.
-func (s *flowSolver) reverse(concats bool) (start, rev []int32) {
+// are rev[start[v]:start[v+1]]. With strs, the edges strings take too:
+// from the parts of a concatenation to its result, and through type
+// assertions.
+func (s *flowSolver) reverse(strs bool) (start, rev []int32) {
 	n := int32(len(s.parent))
 	start = make([]int32, n+1)
 	for v := int32(0); v < n; v++ {
 		if s.parent[v] == v {
 			for _, a := range s.adj[v] {
-				if a >= 0 {
-					start[s.find(a)+1]++
+				if t := s.strTarget(a, strs); t >= 0 {
+					start[t+1]++
 				}
 			}
 		}
 	}
-	if concats {
+	if strs {
 		for _, c := range s.concats {
 			start[s.find(c.dst)+1] += int32(len(c.parts))
 		}
@@ -1803,15 +1830,14 @@ func (s *flowSolver) reverse(concats bool) (start, rev []int32) {
 	for v := int32(0); v < n; v++ {
 		if s.parent[v] == v {
 			for _, a := range s.adj[v] {
-				if a >= 0 {
-					t := s.find(a)
+				if t := s.strTarget(a, strs); t >= 0 {
 					rev[fill[t]] = v
 					fill[t]++
 				}
 			}
 		}
 	}
-	if concats {
+	if strs {
 		for _, c := range s.concats {
 			d := s.find(c.dst)
 			for _, p := range c.parts {
@@ -1826,6 +1852,18 @@ func (s *flowSolver) reverse(concats bool) (start, rev []int32) {
 		}
 	}
 	return start, rev
+}
+
+// strTarget returns the root adjacency entry a flows into, or -1: an
+// edge's target, or with strs an assertion's result.
+func (s *flowSolver) strTarget(a int32, strs bool) int32 {
+	switch {
+	case a >= 0:
+		return s.find(a)
+	case strs && s.cons[^a].kind == cAssert:
+		return s.find(s.cons[^a].a)
+	}
+	return -1
 }
 
 // A strFlow holds the strings of the nodes that reach a set of nodes.
@@ -1886,8 +1924,8 @@ func (s *flowSolver) solveStrings(q []int32) *strFlow {
 			done[v]++
 			grew = true
 			for _, a := range s.adj[v] {
-				if a >= 0 {
-					f.add(s.find(a), l)
+				if t := s.strTarget(a, true); t >= 0 {
+					f.add(t, l)
 				}
 			}
 		}
