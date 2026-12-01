@@ -138,6 +138,8 @@ type flowSolver struct {
 	later      []flowLater
 	indirect   string // a template text entry used as a func value
 	mismatches []string
+	nosums     []string
+	unknownOps map[string]int // OpUnknown ops by package
 	concats    []fconcat
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool
@@ -175,7 +177,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		dictRel: map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
-		waiting: map[flowLater]bool{},
+		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
 	}
 	s.R = s.newNode()
 	s.panics = s.newNode()
@@ -906,6 +908,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 		case flowsum.OpRecover:
 			s.edge(s.panics, node(a[0]))
 		case flowsum.OpUnknown:
+			s.unknownOps[pkg]++
 			s.addLabel(node(a[0]), s.top)
 		case flowsum.OpStrUnknown:
 			s.addLabel(node(a[0]), s.topStr)
@@ -1075,6 +1078,9 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 	f := s.fn(fn)
 	if f == nil {
 		s.stats.nosum++
+		if len(s.nosums) < 15 {
+			s.nosums = append(s.nosums, s.ldr.SymName(fn))
+		}
 		s.unknownCall(c)
 		return
 	}
@@ -1359,6 +1365,21 @@ func (ctxt *Link) flowSolve(mode int) {
 	for _, m := range s.mismatches {
 		fmt.Printf("flowsolve: mismatched call of %s\n", m)
 	}
+	fmt.Printf("flowsolve: calls without a summary: %s\n", strings.Join(s.nosums, " "))
+	type pkgCount struct {
+		pkg string
+		n   int
+	}
+	var pcs []pkgCount
+	for p, n := range s.unknownOps {
+		pcs = append(pcs, pkgCount{p, n})
+	}
+	sort.Slice(pcs, func(i, j int) bool { return pcs[i].n > pcs[j].n })
+	var top []string
+	for i := 0; i < len(pcs) && i < 12; i++ {
+		top = append(top, fmt.Sprintf("%s:%d", pcs[i].pkg, pcs[i].n))
+	}
+	fmt.Printf("flowsolve: unknown values by package: %s\n", strings.Join(top, " "))
 	s.reportTemplates()
 }
 
