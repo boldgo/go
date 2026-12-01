@@ -1316,7 +1316,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 				// strings.Builder or from argv, can be any string.
 				s.strSeeds = append(s.strSeeds, [2]int32{node(a[0] - 1), s.topStr})
 			}
-			if !unsafeR {
+			if !unsafeR && a[2] == 0 {
 				continue
 			}
 			if a[0] != 0 {

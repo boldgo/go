@@ -62,7 +62,7 @@ const (
 	OpStrUnknown                  // dst: any string
 	OpEscape                      // src: reaches anywhere
 	OpString                      // dst sym: a constant string, the data of sym
-	OpUnsafe                      // node elemkey: a pointer converted to or from unsafe.Pointer
+	OpUnsafe                      // node elemkey refl: a pointer converted to or from unsafe.Pointer, by reflection's own code if refl is 1
 	OpStructConv                  // fromkey tokey: a conversion between struct types
 	OpBox                         // dst ptr: an interface holding ptr, which stands for what it points to
 	OpConcat                      // dst parts: the concatenation of strings
@@ -114,7 +114,7 @@ var Formats = [NumOps]string{
 	OpStrUnknown:       "n",
 	OpEscape:           "n",
 	OpString:           "ns",
-	OpUnsafe:           "oT",
+	OpUnsafe:           "oTi",
 	OpStructConv:       "tt",
 	OpBox:              "nn",
 	OpConcat:           "nL",

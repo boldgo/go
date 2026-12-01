@@ -35,6 +35,7 @@ func TestFlowTemplates(t *testing.T) {
 		{"closureany", true, nil, nil},
 		{"closuremap", false, nil, []string{"*main.D", "main.U"}},
 		{"closuregeneric", false, nil, []string{"main.T"}},
+		{"closurerefl", true, nil, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {

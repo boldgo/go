@@ -100,6 +100,7 @@ type fsum struct {
 	next   int32
 	nparam int
 	dict   *ir.Name
+	inRefl int // depth of bodies inlined from reflect
 
 	ops    []byte
 	nops   int
@@ -227,6 +228,15 @@ func (s *fsum) container(t *types.Type) bool {
 // Encoding.
 
 func (s *fsum) op(code int, args ...int64) {
+	// Code inlined from reflect is reflection's own: its unsafe pointers,
+	// and the values it makes that the summary cannot follow, are values
+	// reflection holds, as in reflect itself.
+	switch {
+	case code == flowsum.OpUnsafe:
+		args = append(args, int64(min(s.inRefl, 1)))
+	case code == flowsum.OpUnknown && s.inRefl > 0:
+		code, args = flowsum.OpUnsafe, []int64{args[0] + 1, 0, 1}
+	}
 	if f := flowsum.Formats[code]; !strings.Contains(f, "L") && len(f) != len(args) {
 		base.Fatalf("flow: op %d has %d operands, want %d", code, len(args), len(f))
 	}
@@ -1433,16 +1443,35 @@ func methodName(sym *types.Sym) string {
 	return sym.Pkg.Prefix + "." + sym.Name
 }
 
+// inlinedReflect reports whether n is the inlined body of a function of
+// reflect or internal/reflectlite.
+func inlinedReflect(n *ir.InlinedCallExpr) bool {
+	for _, st := range n.Init() {
+		if m, ok := st.(*ir.InlineMarkStmt); ok {
+			p := base.Ctxt.InlTree.InlinedFuncPkg(int(m.Index))
+			return p == "reflect" || p == "internal/reflectlite"
+		}
+	}
+	return false
+}
+
 // callSkipInit evaluates the call n and returns the nodes of its results
 // (-1 for results that carry no label).
 func (s *fsum) callSkipInit(n ir.Node) []int32 {
 	switch n.Op() {
 	case ir.OINLCALL:
 		n := n.(*ir.InlinedCallExpr)
+		refl := inlinedReflect(n)
+		if refl {
+			s.inRefl++
+		}
 		s.stmts(n.Body)
 		res := make([]int32, len(n.ReturnVars))
 		for i, r := range n.ReturnVars {
 			res[i] = s.expr(r)
+		}
+		if refl {
+			s.inRefl--
 		}
 		return res
 	case ir.OCALLFUNC, ir.OCALLINTER:
