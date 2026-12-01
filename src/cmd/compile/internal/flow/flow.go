@@ -245,6 +245,7 @@ func (s *fsum) finish() *obj.LSym {
 	var b []byte
 	b = binary.AppendUvarint(b, flowsum.Version)
 	b = binary.AppendUvarint(b, uint64(s.nparam))
+	b = binary.AppendUvarint(b, uint64(s.fn.Type().NumResults()))
 	b = binary.AppendUvarint(b, uint64(len(s.fn.ClosureVars)))
 	b = binary.AppendUvarint(b, uint64(s.next))
 	b = binary.AppendUvarint(b, uint64(len(s.byrefs)))
@@ -465,6 +466,9 @@ func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
 		}
 	}
 	if st != nil && dt.IsInterface() && !st.IsInterface() && st.Kind() != types.TNIL && !st.IsUntyped() {
+		if src >= 0 && s.byref(st) {
+			s.op(flowsum.OpBox, int64(dst), int64(src))
+		}
 		if st.HasShape() {
 			s.op(flowsum.OpUnknown, int64(dst))
 		} else {
@@ -916,6 +920,9 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			s.op(flowsum.OpCopy, int64(t), int64(x))
 		}
 		if !n.X.Type().IsInterface() {
+			if x >= 0 && s.byref(n.X.Type()) {
+				s.op(flowsum.OpBox, int64(t), int64(x))
+			}
 			s.typeWord(t, n)
 		}
 		return t

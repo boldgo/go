@@ -7,7 +7,7 @@
 //
 // A summary is the data of the function's AuxFlow symbol:
 //
-//	version nparam nclosure nnodes
+//	version nparam nresult nclosure nnodes
 //	nbyref slot...
 //	nstrs (len bytes)...
 //	nops op...
@@ -64,6 +64,7 @@ const (
 	OpString                      // dst sym: a constant string, the data of sym
 	OpUnsafe                      // node elemkey: a pointer converted to or from unsafe.Pointer
 	OpStructConv                  // fromkey tokey: a conversion between struct types
+	OpBox                         // dst ptr: an interface holding ptr, which stands for what it points to
 	NumOps
 )
 
@@ -111,6 +112,7 @@ var Formats = [NumOps]string{
 	OpString:           "ns",
 	OpUnsafe:           "oT",
 	OpStructConv:       "tt",
+	OpBox:              "nn",
 }
 
 var names = [NumOps]string{
@@ -122,7 +124,7 @@ var names = [NumOps]string{
 	OpCapture: "capture", OpMethodValue: "methodvalue", OpIfaceMethodValue: "ifacemethodvalue",
 	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
 	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
-	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv",
+	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box",
 }
 
 // An Op is a decoded op. Args holds its operands as encoded, a list as
@@ -135,6 +137,7 @@ type Op struct {
 // A Summary is a decoded summary.
 type Summary struct {
 	NParam   int // receiver, params and results
+	NResult  int // results, the last of the params
 	NClosure int // closure variables, the nodes after the params
 	NNodes   int
 	Byref    []int // param and result slots that alias
@@ -169,7 +172,10 @@ func Decode(data []byte) (*Summary, error) {
 	if v := d.uint(); v != Version {
 		return nil, fmt.Errorf("flowsum: version %d, want %d", v, Version)
 	}
-	s := &Summary{NParam: int(d.uint()), NClosure: int(d.uint()), NNodes: int(d.uint())}
+	s := &Summary{NParam: int(d.uint()), NResult: int(d.uint()), NClosure: int(d.uint()), NNodes: int(d.uint())}
+	if s.NResult > s.NParam || s.NParam+s.NClosure > s.NNodes {
+		return nil, errBad
+	}
 	nb := d.uint()
 	if nb > uint64(s.NParam) {
 		return nil, errBad
