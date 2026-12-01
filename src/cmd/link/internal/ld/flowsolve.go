@@ -2642,6 +2642,36 @@ func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic
 	return texts, names, dynamic
 }
 
+// callsReflectMethods reports whether reflection, calling the methods
+// named in names, can call Method, MethodByName or Methods of reflect.Type
+// or reflect.Value, or of a type that has them by embedding: the methods
+// those give back can be any method.
+func (s *flowSolver) callsReflectMethods(names map[string]bool) bool {
+	if !names["Method"] && !names["MethodByName"] && !names["Methods"] {
+		return false
+	}
+	for _, l := range s.labelsOf(s.find(s.R)) {
+		lab := s.labels[l]
+		switch lab.kind {
+		case lTop:
+			return true
+		case lType:
+			for _, m := range s.methodsOf(lab.sym) {
+				switch n := s.nameStr[m.name]; n {
+				case "Method", "MethodByName", "Methods":
+					if !names[n] {
+						continue
+					}
+					if t := s.ldr.SymName(m.mtyp); m.mtyp == 0 || strings.Contains(t, "reflect.Method") || strings.Contains(t, "reflect.Value") {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 // reflectNames lets reflection call the methods named names of the types
 // in R, as the template evaluator does for the names its texts look up.
 func (s *flowSolver) reflectNames(names []string) {

@@ -559,8 +559,8 @@ func (d *deadcodePass) flowStep() bool {
 	if dynamic != "" {
 		return off(dynamic)
 	}
-	if names["Method"] || names["MethodByName"] {
-		return off("a template text looks up Method or MethodByName")
+	if d.flow.callsReflectMethods(names) {
+		return off("a template text can call Method, MethodByName or Methods of reflect")
 	}
 	var add []string
 	for n := range names {
