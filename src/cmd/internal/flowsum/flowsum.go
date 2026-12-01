@@ -53,12 +53,13 @@ const (
 	OpIfaceMethodValue            // dst recv method
 	OpDict                        // dst dict: a dictionary's address
 	OpDictSlot                    // dst dict slot: what the dictionaries at dict hold at slot
-	OpAppend                      // dst slice vals
-	OpAppendSlice                 // dst slice slice2
+	OpAppend                      // dst type slice vals: append of type
+	OpAppendSlice                 // dst type slice slice2
 	OpCopyElems                   // dst src: copy(dst, src)
 	OpPanic                       // src
 	OpRecover                     // dst
 	OpUnknown                     // dst: any value
+	OpStrUnknown                  // dst: any string
 	OpEscape                      // src: reaches anywhere
 	OpString                      // dst sym: a constant string, the data of sym
 	OpUnsafe                      // node elemkey: a pointer converted to or from unsafe.Pointer
@@ -99,12 +100,13 @@ var Formats = [NumOps]string{
 	OpIfaceMethodValue: "nnt",
 	OpDict:             "ns",
 	OpDictSlot:         "nni",
-	OpAppend:           "nnL",
-	OpAppendSlice:      "nnn",
+	OpAppend:           "nsnL",
+	OpAppendSlice:      "nsnn",
 	OpCopyElems:        "nn",
 	OpPanic:            "n",
 	OpRecover:          "n",
 	OpUnknown:          "n",
+	OpStrUnknown:       "n",
 	OpEscape:           "n",
 	OpString:           "ns",
 	OpUnsafe:           "oT",
@@ -119,7 +121,7 @@ var names = [NumOps]string{
 	OpArraySlice: "arrayslice", OpCall: "call", OpCallIface: "calliface", OpCallFunc: "callfunc",
 	OpCapture: "capture", OpMethodValue: "methodvalue", OpIfaceMethodValue: "ifacemethodvalue",
 	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
-	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown",
+	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
 	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv",
 }
 

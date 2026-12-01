@@ -13,8 +13,8 @@
 // field of a struct type, keyed by the type), slices, maps and channels are
 // objects per allocation site, arrays are their elements, and a pointer to
 // a tracked non-struct value stands for what it points to. Anything the
-// summary cannot follow becomes flowsum.OpUnknown (a source the linker treats as
-// any value) or flowsum.OpEscape (a sink it treats as reaching anywhere).
+// summary cannot follow becomes an unknown source (any value, or any
+// string) or an escape (a sink the linker treats as reaching anywhere).
 package flow
 
 import (
@@ -338,9 +338,7 @@ func (s *fsum) stmt(n ir.Node) {
 		n := n.(*ir.AssignOpStmt)
 		s.discard(n.Y)
 		if s.tracked(n.X.Type()) {
-			t := s.temp()
-			s.op(flowsum.OpUnknown, int64(t))
-			s.store(n.X, t, n.X.Type())
+			s.store(n.X, s.unknown(n.X.Type()), n.X.Type())
 		} else {
 			s.discard(n.X)
 		}
@@ -618,7 +616,7 @@ func (s *fsum) loadElem(c int32, part int, et *types.Type) int32 {
 	}
 	t := s.temp()
 	if c < 0 {
-		s.op(flowsum.OpUnknown, int64(t))
+		s.unknownInto(t, et)
 		return t
 	}
 	if s.byref(et) {
@@ -677,10 +675,20 @@ func (s *fsum) expr(n ir.Node) int32 {
 	return s.exprSkipInit(n)
 }
 
-func (s *fsum) unknown() int32 {
-	t := s.temp()
-	s.op(flowsum.OpUnknown, int64(t))
-	return t
+// unknown returns a node holding any value of type t: any string if t is
+// a string type.
+func (s *fsum) unknown(t *types.Type) int32 {
+	n := s.temp()
+	s.unknownInto(n, t)
+	return n
+}
+
+func (s *fsum) unknownInto(n int32, t *types.Type) {
+	if t != nil && t.IsString() {
+		s.op(flowsum.OpStrUnknown, int64(n))
+		return
+	}
+	s.op(flowsum.OpUnknown, int64(n))
 }
 
 func (s *fsum) exprSkipInit(n ir.Node) int32 {
@@ -746,7 +754,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		s.discard(n.X)
 		s.discard(n.Y)
 		if tracked {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		return -1
 	case ir.OANDAND, ir.OOROR:
@@ -763,7 +771,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			return -1
 		}
 		if p < 0 {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		return p
 	case ir.ODOT, ir.ODOTPTR:
@@ -774,7 +782,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		}
 		key, i, ok := s.field(n)
 		if !ok {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		return s.fieldNode(key, i, n.Type())
 	case ir.ODOTTYPE, ir.ODOTTYPE2:
@@ -798,7 +806,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		if x, ok := n.X.(*ir.Name); ok && x == s.dict {
 			s.discard(n.Index)
 			if !ir.IsConst(n.Index, 0) && n.Index.Op() != ir.OLITERAL {
-				return s.unknown()
+				return s.unknown(n.Type())
 			}
 			t := s.temp()
 			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(x)), ir.Int64Val(n.Index))
@@ -813,18 +821,18 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		switch {
 		case xt.IsArray():
 			if x < 0 {
-				return s.unknown()
+				return s.unknown(n.Type())
 			}
 			return x
 		case xt.IsPtr() && xt.Elem().IsArray():
 			if x < 0 {
-				return s.unknown()
+				return s.unknown(n.Type())
 			}
 			return x
 		case xt.IsSlice():
 			return s.loadElem(x, flowsum.PartElem, n.Type())
 		}
-		return s.unknown()
+		return s.unknown(n.Type())
 	case ir.OINDEXMAP:
 		n := n.(*ir.IndexExpr)
 		m := s.expr(n.X)
@@ -843,13 +851,13 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			return -1
 		}
 		if n.Op() == ir.OSLICESTR {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		xt := n.X.Type()
 		if xt.IsPtr() && xt.Elem().IsArray() || xt.IsArray() {
 			t := s.temp()
 			if x < 0 {
-				x = s.unknown()
+				x = s.unknown(xt)
 			}
 			s.op(flowsum.OpArraySlice, int64(t), int64(x))
 			return t
@@ -882,7 +890,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 				return t
 			}
 			if tracked {
-				return s.unknown()
+				return s.unknown(n.Type())
 			}
 			return -1
 		}
@@ -899,7 +907,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		case x >= 0, from.IsUntyped(), from.Kind() == types.TNIL, s.tracked(from):
 			return x
 		}
-		return s.unknown()
+		return s.unknown(n.Type())
 	case ir.OCONVIFACE:
 		n := n.(*ir.ConvExpr)
 		x := s.expr(n.X)
@@ -914,7 +922,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 	case ir.OMAKEFACE, ir.OITAB, ir.OIDATA, ir.OSPTR:
 		s.discardChildren(n)
 		if tracked {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		return -1
 	case ir.OSLICE2ARR:
@@ -982,7 +990,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			case d >= 0 && x >= 0:
 				s.op(flowsum.OpCopyElems, int64(d), int64(x))
 			case d >= 0:
-				t := s.unknown()
+				t := s.unknown(n.X.Type().Elem())
 				s.op(flowsum.OpStoreElem, int64(d), flowsum.PartElem, int64(t))
 			}
 		}
@@ -1032,7 +1040,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		t := s.temp()
 		if n.X.Type().IsInterface() {
 			if x < 0 {
-				x = s.unknown()
+				x = s.unknown(n.X.Type())
 			}
 			s.op(flowsum.OpIfaceMethodValue, int64(t), int64(x), s.str(methodName(n.Sel)))
 			return t
@@ -1134,7 +1142,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 	case ir.ORUNES2STR, ir.OBYTES2STR, ir.ORUNESTR:
 		s.discard(n.(*ir.ConvExpr).X)
 		if tracked {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		return -1
 	case ir.OSTR2BYTES, ir.OSTR2RUNES:
@@ -1146,7 +1154,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			s.discard(x)
 		}
 		if tracked {
-			return s.unknown()
+			return s.unknown(n.Type())
 		}
 		return -1
 	case ir.OMOVE2HEAP:
@@ -1283,7 +1291,7 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 	if tracked {
 		t = s.temp()
 		if sl < 0 {
-			sl = s.unknown()
+			sl = s.unknown(args[0].Type())
 		}
 	}
 	if n.IsDDD {
@@ -1291,12 +1299,12 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 		if t >= 0 {
 			if x < 0 {
 				if args[1].Type().IsString() {
-					s.op(flowsum.OpAppend, int64(t), int64(sl), 0)
+					s.op(flowsum.OpAppend, int64(t), s.sym(typeSym(n.Type())), int64(sl), 0)
 					return t
 				}
-				x = s.unknown()
+				x = s.unknown(args[1].Type())
 			}
-			s.op(flowsum.OpAppendSlice, int64(t), int64(sl), int64(x))
+			s.op(flowsum.OpAppendSlice, int64(t), s.sym(typeSym(n.Type())), int64(sl), int64(x))
 		}
 		return t
 	}
@@ -1310,7 +1318,7 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 		}
 	}
 	if t >= 0 {
-		s.op(flowsum.OpAppend, append([]int64{int64(t), int64(sl), int64(len(vals))}, vals...)...)
+		s.op(flowsum.OpAppend, append([]int64{int64(t), s.sym(typeSym(n.Type())), int64(sl), int64(len(vals))}, vals...)...)
 	}
 	return t
 }
@@ -1350,7 +1358,7 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 		sel := call.Fun.(*ir.SelectorExpr)
 		recv = s.expr(sel.X)
 		if recv < 0 {
-			recv = s.unknown()
+			recv = s.unknown(sel.X.Type())
 		}
 		method = methodName(sel.Sel)
 	} else {
@@ -1365,7 +1373,7 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 		default:
 			fnode = s.expr(call.Fun)
 			if fnode < 0 {
-				fnode = s.unknown()
+				fnode = s.unknown(call.Fun.Type())
 			}
 		}
 	}
