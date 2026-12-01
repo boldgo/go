@@ -7,70 +7,98 @@ package ld
 import "text/template/parse"
 
 // templateNames adds to names the field and method names the template
-// text, with delimiters l and r, can look up.
-func templateNames(text, l, r string, names map[string]bool) {
+// text, with delimiters l and r, can look up, and to withArgs those it can
+// call with arguments. The evaluator passes arguments, and a piped value,
+// only to the last name of a command's first word; any other call of a
+// method that has parameters fails before it is made.
+func templateNames(text, l, r string, names, withArgs map[string]bool) {
 	t := parse.New("x")
 	t.Mode = parse.SkipFuncCheck | parse.ParseComments
 	set := map[string]*parse.Tree{}
 	if _, err := t.Parse(text, l, r, set); err != nil {
 		return
 	}
+	w := tmplWalk{names, withArgs}
 	for _, tr := range set {
-		walkTemplate(tr.Root, names)
+		w.walk(tr.Root)
 	}
 }
 
-func walkTemplate(n parse.Node, names map[string]bool) {
+type tmplWalk struct {
+	names, withArgs map[string]bool
+}
+
+func (w tmplWalk) walk(n parse.Node) {
 	switch n := n.(type) {
 	case *parse.ListNode:
 		if n == nil {
 			return
 		}
 		for _, x := range n.Nodes {
-			walkTemplate(x, names)
+			w.walk(x)
 		}
 	case *parse.ActionNode:
-		walkTemplate(n.Pipe, names)
+		w.walk(n.Pipe)
 	case *parse.PipeNode:
 		if n == nil {
 			return
 		}
 		for _, v := range n.Decl {
-			walkTemplate(v, names)
+			w.walk(v)
 		}
-		for _, c := range n.Cmds {
-			walkTemplate(c, names)
+		for i, c := range n.Cmds {
+			if i > 0 || len(c.Args) > 1 {
+				w.called(c.Args[0])
+			}
+			w.walk(c)
 		}
 	case *parse.CommandNode:
 		for _, a := range n.Args {
-			walkTemplate(a, names)
+			w.walk(a)
 		}
 	case *parse.FieldNode:
-		for _, s := range n.Ident {
-			names[s] = true
-		}
+		w.add(n.Ident)
 	case *parse.ChainNode:
-		walkTemplate(n.Node, names)
-		for _, s := range n.Field {
-			names[s] = true
-		}
+		w.walk(n.Node)
+		w.add(n.Field)
 	case *parse.VariableNode:
-		for _, s := range n.Ident[1:] {
-			names[s] = true
-		}
+		w.add(n.Ident[1:])
 	case *parse.IfNode:
-		walkBranch(&n.BranchNode, names)
+		w.branch(&n.BranchNode)
 	case *parse.RangeNode:
-		walkBranch(&n.BranchNode, names)
+		w.branch(&n.BranchNode)
 	case *parse.WithNode:
-		walkBranch(&n.BranchNode, names)
+		w.branch(&n.BranchNode)
 	case *parse.TemplateNode:
-		walkTemplate(n.Pipe, names)
+		w.walk(n.Pipe)
 	}
 }
 
-func walkBranch(b *parse.BranchNode, names map[string]bool) {
-	walkTemplate(b.Pipe, names)
-	walkTemplate(b.List, names)
-	walkTemplate(b.ElseList, names)
+func (w tmplWalk) add(ids []string) {
+	for _, s := range ids {
+		w.names[s] = true
+	}
+}
+
+// called notes the name that the first word of a command with arguments
+// calls.
+func (w tmplWalk) called(n parse.Node) {
+	var ids []string
+	switch n := n.(type) {
+	case *parse.FieldNode:
+		ids = n.Ident
+	case *parse.ChainNode:
+		ids = n.Field
+	case *parse.VariableNode:
+		ids = n.Ident[1:]
+	}
+	if len(ids) > 0 {
+		w.withArgs[ids[len(ids)-1]] = true
+	}
+}
+
+func (w tmplWalk) branch(b *parse.BranchNode) {
+	w.walk(b.Pipe)
+	w.walk(b.List)
+	w.walk(b.ElseList)
 }

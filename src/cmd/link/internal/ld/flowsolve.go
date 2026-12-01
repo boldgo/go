@@ -2495,7 +2495,7 @@ func (f *strFlow) strs(n int32) (out []string, unknown bool) {
 // Templates are labeled by the set they belong to, and only the texts of
 // the sets that something executes count. Templates of an unknown set
 // count as run, and running one runs every set.
-func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic string) {
+func (s *flowSolver) templates() (texts []string, names, withArgs map[string]bool, dynamic string) {
 	ldr := s.ldr
 	var q []int32
 	for _, tc := range s.tmplCalls {
@@ -2625,7 +2625,7 @@ func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic
 	}
 	slices.Sort(texts)
 	texts = slices.Compact(texts)
-	names = map[string]bool{}
+	names, withArgs = map[string]bool{}, map[string]bool{}
 	pairs := [][2]string{{"", ""}}
 	for _, d := range delims {
 		for _, l := range d[0] {
@@ -2636,40 +2636,54 @@ func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic
 	}
 	for _, t := range texts {
 		for _, d := range pairs {
-			templateNames(t, d[0], d[1], names)
+			templateNames(t, d[0], d[1], names, withArgs)
 		}
 	}
-	return texts, names, dynamic
+	return texts, names, withArgs, dynamic
 }
 
-// callsReflectMethods reports whether reflection, calling the methods
-// named in names, can call Method, MethodByName or Methods of reflect.Type
-// or reflect.Value, or of a type that has them by embedding: the methods
-// those give back can be any method.
-func (s *flowSolver) callsReflectMethods(names map[string]bool) bool {
-	if !names["Method"] && !names["MethodByName"] && !names["Methods"] {
-		return false
+// callsReflectMethods returns the name of Method, MethodByName or Methods
+// of reflect.Type or reflect.Value, or of a type that has them by
+// embedding, that reflection, calling the methods named in names, can
+// call: the methods those give back can be any method. Method and
+// MethodByName take an argument, so only the names in withArgs can call
+// them.
+func (s *flowSolver) callsReflectMethods(names, withArgs map[string]bool) string {
+	can := func(n string) bool {
+		if n == "Methods" {
+			return names[n]
+		}
+		return withArgs[n]
+	}
+	var cands []string
+	for _, n := range []string{"Method", "MethodByName", "Methods"} {
+		if can(n) {
+			cands = append(cands, n)
+		}
+	}
+	if len(cands) == 0 {
+		return ""
 	}
 	for _, l := range s.labelsOf(s.find(s.R)) {
 		lab := s.labels[l]
 		switch lab.kind {
 		case lTop:
-			return true
+			return cands[0]
 		case lType:
 			for _, m := range s.methodsOf(lab.sym) {
 				switch n := s.nameStr[m.name]; n {
 				case "Method", "MethodByName", "Methods":
-					if !names[n] {
+					if !can(n) {
 						continue
 					}
 					if t := s.ldr.SymName(m.mtyp); m.mtyp == 0 || strings.Contains(t, "reflect.Method") || strings.Contains(t, "reflect.Value") {
-						return true
+						return n
 					}
 				}
 			}
 		}
 	}
-	return false
+	return ""
 }
 
 // reflectNames lets reflection call the methods named names of the types
@@ -2715,7 +2729,7 @@ func (s *flowSolver) reflMethods(t loader.Sym, names []int32) {
 }
 
 func (s *flowSolver) reportTemplates() {
-	texts, names, dynamic := s.templates()
+	texts, names, _, dynamic := s.templates()
 	fmt.Printf("flowsolve: %d template calls, %d texts, %d names\n", len(s.tmplCalls), len(texts), len(names))
 	if dynamic != "" {
 		fmt.Printf("flowsolve: DYNAMIC: %s\n", dynamic)

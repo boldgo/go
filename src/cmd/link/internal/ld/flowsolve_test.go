@@ -6,6 +6,7 @@ package ld
 
 import (
 	"internal/testenv"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +60,63 @@ func TestFlowTemplates(t *testing.T) {
 			}
 			if !dynamic && !slices.Equal(names, test.names) {
 				t.Errorf("names %q, want %q", names, test.names)
+			}
+		})
+	}
+}
+
+func TestTemplateNames(t *testing.T) {
+	tests := []struct {
+		text           string
+		names, withArg []string
+	}{
+		{"{{.A.B}}", []string{"A", "B"}, nil},
+		{"{{.A.B 1}}", []string{"A", "B"}, []string{"B"}},
+		{"{{1 | .A}}", []string{"A"}, []string{"A"}},
+		{"{{.A | .B}}", []string{"A", "B"}, []string{"B"}},
+		{"{{(.A).B 1}}", []string{"A", "B"}, []string{"B"}},
+		{"{{$x := .A}}{{$x.B 1}}", []string{"A", "B"}, []string{"B"}},
+		{"{{call .A .B}}", []string{"A", "B"}, nil},
+		{"{{range .A}}{{print (.B 1)}}{{end}}", []string{"A", "B"}, []string{"B"}},
+		{"{{if .A}}{{template `x` .B}}{{end}}", []string{"A", "B"}, nil},
+	}
+	for _, test := range tests {
+		names, withArgs := map[string]bool{}, map[string]bool{}
+		templateNames(test.text, "", "", names, withArgs)
+		if got := slices.Sorted(maps.Keys(names)); !slices.Equal(got, test.names) {
+			t.Errorf("%s: names %q, want %q", test.text, got, test.names)
+		}
+		if got := slices.Sorted(maps.Keys(withArgs)); !slices.Equal(got, test.withArg) {
+			t.Errorf("%s: with arguments %q, want %q", test.text, got, test.withArg)
+		}
+	}
+}
+
+func TestFlowReflectNames(t *testing.T) {
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+
+	tests := []struct {
+		src, want string
+	}{
+		{"methodnoarg", "reflectnames: 3 names"},
+		{"methodarg", "reflectnames: off: a template text can call Method of reflect"},
+		{"methodpiped", "reflectnames: off: a template text can call Method of reflect"},
+	}
+	for _, test := range tests {
+		t.Run(test.src, func(t *testing.T) {
+			t.Parallel()
+			src := filepath.Join("testdata", "flowtmpl", test.src+".go")
+			exe := filepath.Join(tmpdir, test.src+".exe")
+			cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames", "-o", exe, src)
+			b, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+			}
+			if !strings.Contains(string(b), test.want+"\n") {
+				t.Errorf("output does not have %q:\n%s", test.want, b)
 			}
 		})
 	}

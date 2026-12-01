@@ -555,12 +555,12 @@ func (d *deadcodePass) flowStep() bool {
 	if d.flow.stop {
 		return off("the flow solve stopped at -flowsolvelimit")
 	}
-	_, names, dynamic := d.flow.templates()
+	_, names, withArgs, dynamic := d.flow.templates()
 	if dynamic != "" {
 		return off(dynamic)
 	}
-	if d.flow.callsReflectMethods(names) {
-		return off("a template text can call Method, MethodByName or Methods of reflect")
+	if n := d.flow.callsReflectMethods(names, withArgs); n != "" {
+		return off("a template text can call " + n + " of reflect")
 	}
 	var add []string
 	for n := range names {
