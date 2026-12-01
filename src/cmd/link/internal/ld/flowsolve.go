@@ -1156,7 +1156,8 @@ func (s *flowSolver) ops(f *flowFunc) {
 		return out
 	}
 	pkg := symPkg(ldr.SymName(f.sym))
-	unsafeR := s.all || pkg == "reflect" || pkg == "internal/reflectlite"
+	inReflect := pkg == "reflect" || pkg == "internal/reflectlite"
+	unsafeR := s.all || inReflect
 	tmplObj := isTmplPkg(pkg) || pkg == "text/template/parse"
 	// The funcs each node gets in this function, to learn a func's type
 	// where it is converted to an interface.
@@ -1293,6 +1294,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 		case flowsum.OpRecover:
 			s.edge(s.panics, node(a[0]))
 		case flowsum.OpUnknown:
+			// What reflect makes by means the compiler cannot follow is a
+			// value reflection holds, as with its unsafe pointers.
+			if inReflect {
+				s.joinR(node(a[0]))
+				continue
+			}
 			s.unknownOps[pkg]++
 			s.addLabel(node(a[0]), s.topAt(f.sym, int32(k)))
 		case flowsum.OpStrUnknown:
