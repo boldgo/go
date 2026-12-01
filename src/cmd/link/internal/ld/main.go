@@ -89,6 +89,8 @@ var (
 	flagExtar      = flag.String("extar", "", "archive program for buildmode=c-archive")
 
 	flagCaptureHostObjs = flag.String("capturehostobjs", "", "capture host object files loaded during internal linking to specified dir")
+	flagFlowSolve       = flag.Int("flowsolve", 0, "solve the flow summaries and report what reaches templates (1: unsafe joins reflection in reflect only, 2: everywhere)")
+	flagFlowNames       = flag.String("flownames", "", "with -flowsolve, write the names template texts can look up to `file`")
 	flagFlowDump        = flag.String("flowdump", "", "print the flow summaries of reachable functions whose name contains `pattern` (\"*\": totals only)")
 
 	flagA             = flag.Bool("a", false, "no-op (deprecated)")
@@ -404,6 +406,9 @@ func Main(arch *sys.Arch, theArch Arch) {
 
 	bench.Start("deadcode")
 	deadcode(ctxt)
+	if *flagFlowSolve > 0 {
+		ctxt.flowSolve(*flagFlowSolve)
+	}
 	if *flagFlowDump != "" {
 		ctxt.flowDump(*flagFlowDump)
 	}

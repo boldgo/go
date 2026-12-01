@@ -1,0 +1,1279 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package ld
+
+// The flow solver reads the flow summaries the compiler wrote for the
+// reachable functions (cmd/internal/flowsum) and computes the labels each
+// node can hold: dynamic types, funcs, container objects, dictionaries,
+// constant strings, method values, and two unknowns, any value and any
+// string.
+//
+// Each function has one copy of its nodes. Functions meet at calls,
+// struct fields (one node per field of a struct type), globals, and the
+// parts of container objects. Values that stand for what they point to
+// are unified. Reflection is one node, R: what flows into it is visible to
+// reflection, and what reflection can give back is the label lR, which
+// stands for everything in R. Unsafe pointer conversions join R.
+
+import (
+	"encoding/binary"
+	"fmt"
+	"internal/abi"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"cmd/internal/flowsum"
+	"cmd/link/internal/loader"
+)
+
+// Label kinds.
+const (
+	lType    uint8 = iota // sym: type descriptor
+	lFunc                 // sym: text symbol
+	lObj                  // a slice, map or chan: sym its type, node its site
+	lDict                 // sym: dictionary
+	lStr                  // sym: string data
+	lMethod               // a method value: sym the method, node the receiver
+	lIMethod              // an interface method value: name the method, node the receiver
+	lBox                  // an interface holding a pointer: node is what it points to
+	lTop                  // any value
+	lTopStr               // any string
+	lR                    // everything in R
+)
+
+type flabel struct {
+	kind uint8
+	sym  loader.Sym
+	node int32
+	name int32
+}
+
+// Constraint kinds. A constraint is attached to a node and applied to
+// each label the node gets.
+const (
+	cLoad       = iota // a := part b of the container
+	cStore             // part b of the container := a
+	cAlias             // a is part b of the container
+	cCopyFrom          // copy(container, a)
+	cCopyTo            // copy(a, container)
+	cCallIface         // call site a with the node as receiver
+	cCallFunc          // call site a with the node as the func
+	cDictSlot          // a := slot b of the dictionary
+	cRCallIface        // reflection calls the method named a on the node's types
+)
+
+type fcons struct {
+	kind uint8
+	a, b int32
+}
+
+type fcall struct {
+	args, results []int32
+	name          int32 // method name for interface calls
+}
+
+type flowFunc struct {
+	sym   loader.Sym
+	sum   *flowsum.Summary
+	base  int32
+	syms  []loader.Sym
+	byref []bool
+}
+
+type flowSolver struct {
+	ctxt *Link
+	ldr  *loader.Loader
+	all  bool // unsafe conversions everywhere join R, not just in reflect
+
+	parent []int32
+	pts    [][]int32
+	adj    [][]int32 // copy edges as nodes, constraints as ^index
+	done   []int32
+	queued []bool
+	big    map[int32]map[int32]struct{}
+	work   []int32
+
+	labels  []flabel
+	labelOf map[flabel]int32
+	parts   []int32 // per label: its first part node, or -1
+
+	cons  []fcons
+	onR   []bool
+	calls []fcall
+	bound map[[3]int32]struct{}
+
+	funcs   map[loader.Sym]*flowFunc
+	pending []*flowFunc
+	names   map[string]int32
+	nameStr []string
+
+	keyParent  []int32
+	fields     map[[2]int32]int32
+	keyFields  map[int32][]int32
+	unsafeKeys map[int32]bool
+	globals    map[loader.Sym]int32
+
+	methods  map[loader.Sym][]fmethod
+	implByNm map[int32][]loader.Sym
+	dictRel  map[loader.Sym]map[int32]loader.Sym
+	reflT    map[loader.Sym]bool
+	reflF    map[loader.Sym]bool
+	unsafeT  map[loader.Sym]bool
+	topCalls map[int32]bool
+	derived  map[[2]int32]int32
+
+	R, panics       int32
+	top, topStr, rl int32
+
+	tmplCalls []tmplCall
+	stats     struct{ mismatch, nosum, unions int }
+}
+
+type fmethod struct {
+	name     int32
+	mtyp     loader.Sym
+	ifn, tfn loader.Sym
+}
+
+// A tmplCall is a static call into text/template or html/template from
+// outside them.
+type tmplCall struct {
+	callee, caller loader.Sym
+	args           []int32
+}
+
+func newFlowSolver(ctxt *Link, all bool) *flowSolver {
+	s := &flowSolver{
+		ctxt: ctxt, ldr: ctxt.loader, all: all,
+		big: map[int32]map[int32]struct{}{}, labelOf: map[flabel]int32{},
+		bound: map[[3]int32]struct{}{}, funcs: map[loader.Sym]*flowFunc{},
+		names: map[string]int32{}, fields: map[[2]int32]int32{},
+		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
+		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
+		dictRel: map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
+		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
+		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
+	}
+	s.R = s.newNode()
+	s.panics = s.newNode()
+	s.top = s.label(flabel{kind: lTop})
+	s.topStr = s.label(flabel{kind: lTopStr})
+	s.rl = s.label(flabel{kind: lR})
+	return s
+}
+
+// Nodes and labels.
+
+func (s *flowSolver) newNode() int32 {
+	n := int32(len(s.parent))
+	s.parent = append(s.parent, n)
+	s.pts = append(s.pts, nil)
+	s.adj = append(s.adj, nil)
+	s.done = append(s.done, 0)
+	s.queued = append(s.queued, false)
+	return n
+}
+
+func (s *flowSolver) find(n int32) int32 {
+	r := n
+	for s.parent[r] != r {
+		r = s.parent[r]
+	}
+	for s.parent[n] != r {
+		s.parent[n], n = r, s.parent[n]
+	}
+	return r
+}
+
+func (s *flowSolver) has(r, l int32) bool {
+	if m := s.big[r]; m != nil {
+		_, ok := m[l]
+		return ok
+	}
+	for _, x := range s.pts[r] {
+		if x == l {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *flowSolver) push(r int32) {
+	if !s.queued[r] {
+		s.queued[r] = true
+		s.work = append(s.work, r)
+	}
+}
+
+func (s *flowSolver) addLabel(n, l int32) {
+	r := s.find(n)
+	if l == s.rl && r == s.R || s.has(r, l) {
+		return
+	}
+	s.pts[r] = append(s.pts[r], l)
+	if m := s.big[r]; m != nil {
+		m[l] = struct{}{}
+	} else if len(s.pts[r]) > 32 {
+		m := make(map[int32]struct{}, 64)
+		for _, x := range s.pts[r] {
+			m[x] = struct{}{}
+		}
+		s.big[r] = m
+	}
+	s.push(r)
+}
+
+func (s *flowSolver) label(l flabel) int32 {
+	if i, ok := s.labelOf[l]; ok {
+		return i
+	}
+	i := int32(len(s.labels))
+	s.labels = append(s.labels, l)
+	s.parts = append(s.parts, -1)
+	s.labelOf[l] = i
+	return i
+}
+
+func (s *flowSolver) part(o int32, p int) int32 {
+	if s.parts[o] < 0 {
+		s.parts[o] = s.newNode()
+		s.newNode()
+		s.newNode()
+	}
+	return s.parts[o] + int32(p)
+}
+
+// edge makes everything in a flow into b.
+func (s *flowSolver) edge(a, b int32) {
+	ra, rb := s.find(a), s.find(b)
+	if ra == rb {
+		return
+	}
+	s.adj[ra] = append(s.adj[ra], rb)
+	for i := 0; i < len(s.pts[ra]); i++ {
+		s.addLabel(rb, s.pts[ra][i])
+	}
+}
+
+// union makes a and b one node.
+func (s *flowSolver) union(a, b int32) {
+	ra, rb := s.find(a), s.find(b)
+	if ra == rb {
+		return
+	}
+	if ra == s.R {
+		s.joinR(rb)
+		return
+	}
+	if rb == s.R {
+		s.joinR(ra)
+		return
+	}
+	if len(s.pts[ra])+len(s.adj[ra]) < len(s.pts[rb])+len(s.adj[rb]) {
+		ra, rb = rb, ra
+	}
+	s.stats.unions++
+	s.parent[rb] = ra
+	small := s.pts[rb]
+	s.pts[rb] = nil
+	delete(s.big, rb)
+	s.adj[ra] = append(s.adj[ra], s.adj[rb]...)
+	s.adj[rb] = nil
+	for _, l := range small {
+		s.addLabel(ra, l)
+	}
+	s.done[ra] = 0
+	s.push(ra)
+}
+
+func (s *flowSolver) addCons(n int32, c fcons) {
+	ci := int32(len(s.cons))
+	s.cons = append(s.cons, c)
+	s.onR = append(s.onR, false)
+	r := s.find(n)
+	s.adj[r] = append(s.adj[r], ^ci)
+	for i := int32(0); i < s.done[r] && i < int32(len(s.pts[r])); i++ {
+		s.apply(r, ci, s.pts[r][i])
+	}
+}
+
+// labelsOf returns the labels of n, with R's if n has lR.
+func (s *flowSolver) labelsOf(n int32) []int32 {
+	r := s.find(n)
+	if r == s.R || !s.has(r, s.rl) {
+		return s.pts[r]
+	}
+	return append(append([]int32(nil), s.pts[r]...), s.pts[s.find(s.R)]...)
+}
+
+func (s *flowSolver) intern(v string) int32 {
+	if i, ok := s.names[v]; ok {
+		return i
+	}
+	i := int32(len(s.nameStr))
+	s.nameStr = append(s.nameStr, v)
+	s.names[v] = i
+	return i
+}
+
+// Fields and globals.
+
+func (s *flowSolver) keyRoot(k int32) int32 {
+	for int(k) >= len(s.keyParent) {
+		s.keyParent = append(s.keyParent, int32(len(s.keyParent)))
+	}
+	for s.keyParent[k] != k {
+		k = s.keyParent[k]
+	}
+	return k
+}
+
+func (s *flowSolver) field(key, i int32) int32 {
+	k := s.keyRoot(key)
+	if n, ok := s.fields[[2]int32{k, i}]; ok {
+		return n
+	}
+	n := s.newNode()
+	s.fields[[2]int32{k, i}] = n
+	s.keyFields[k] = append(s.keyFields[k], i)
+	if s.unsafeKeys[k] {
+		s.joinR(n)
+	}
+	return n
+}
+
+// structConv makes the fields of keys a and b one.
+func (s *flowSolver) structConv(a, b int32) {
+	ra, rb := s.keyRoot(a), s.keyRoot(b)
+	if ra == rb {
+		return
+	}
+	s.keyParent[rb] = ra
+	for _, i := range s.keyFields[rb] {
+		n := s.fields[[2]int32{rb, i}]
+		delete(s.fields, [2]int32{rb, i})
+		if m, ok := s.fields[[2]int32{ra, i}]; ok {
+			s.union(m, n)
+		} else {
+			s.fields[[2]int32{ra, i}] = n
+			s.keyFields[ra] = append(s.keyFields[ra], i)
+		}
+	}
+	delete(s.keyFields, rb)
+	if s.unsafeKeys[rb] && !s.unsafeKeys[ra] {
+		s.unsafeKey(ra)
+	} else if s.unsafeKeys[ra] {
+		for _, i := range s.keyFields[ra] {
+			s.joinR(s.fields[[2]int32{ra, i}])
+		}
+	}
+}
+
+func (s *flowSolver) global(g loader.Sym) int32 {
+	if n, ok := s.globals[g]; ok {
+		return n
+	}
+	n := s.newNode()
+	s.globals[g] = n
+	s.staticString(g, n)
+	return n
+}
+
+// staticString labels the global string g with the string its data
+// holds, for strings the compiler writes as data (go:embed).
+func (s *flowSolver) staticString(g loader.Sym, n int32) {
+	ldr := s.ldr
+	t := ldr.SymGoType(g)
+	if t == 0 {
+		return
+	}
+	p := ldr.Data(t)
+	if len(p) == 0 || decodetypeKind(s.ctxt.Arch, p) != abi.String {
+		return
+	}
+	relocs := ldr.Relocs(g)
+	for i := 0; i < relocs.Count(); i++ {
+		if r := relocs.At(i); r.Off() == 0 && r.Sym() != 0 {
+			s.addLabel(n, s.label(flabel{kind: lStr, sym: r.Sym()}))
+		}
+	}
+}
+
+// R.
+
+// joinR makes n part of R both ways.
+func (s *flowSolver) joinR(n int32) {
+	s.edge(n, s.R)
+	s.addLabel(n, s.rl)
+}
+
+func (s *flowSolver) unsafeKey(k int32) {
+	k = s.keyRoot(k)
+	if s.unsafeKeys[k] {
+		return
+	}
+	s.unsafeKeys[k] = true
+	for _, i := range s.keyFields[k] {
+		s.joinR(s.fields[[2]int32{k, i}])
+	}
+	if t := s.ldr.Lookup("type:"+s.nameStr[k], 0); t != 0 {
+		s.unsafeType(t)
+	}
+}
+
+// unsafeType joins R with the fields of the structs that memory of type
+// t holds.
+func (s *flowSolver) unsafeType(t loader.Sym) {
+	if s.unsafeT[t] {
+		return
+	}
+	s.unsafeT[t] = true
+	ldr, arch := s.ldr, s.ctxt.Arch
+	p := ldr.Data(t)
+	if len(p) == 0 {
+		return
+	}
+	switch decodetypeKind(arch, p) {
+	case abi.Array:
+		s.unsafeType(decodetypePtrElem(ldr, arch, t))
+	case abi.Struct:
+		s.unsafeKey(s.typeKey(t))
+		for i, n := 0, decodetypeStructFieldCount(ldr, arch, t); i < n; i++ {
+			s.unsafeType(decodetypeStructFieldType(s.ctxt, arch, t, i))
+		}
+	}
+}
+
+// typeKey is the field key of the struct type t, as the compiler names it.
+func (s *flowSolver) typeKey(t loader.Sym) int32 {
+	name := strings.TrimPrefix(s.ldr.SymName(t), "type:")
+	p := s.ldr.Data(t)
+	if len(p) > 0 && abi.TFlag(p[abi.TFlagOff(s.ctxt.Arch.PtrSize)])&abi.TFlagNamed != 0 {
+		if i := strings.IndexByte(name, '['); i >= 0 {
+			name = "generic:" + name[:i]
+		}
+	}
+	return s.intern(name)
+}
+
+// reflLabel models what reflection can do with label l in R.
+func (s *flowSolver) reflLabel(l int32) {
+	lab := s.labels[l]
+	switch lab.kind {
+	case lFunc:
+		s.bindR(lab.sym, -1)
+	case lMethod:
+		s.bindR(lab.sym, lab.node)
+	case lIMethod:
+		s.addCons(lab.node, fcons{kind: cRCallIface, a: lab.name})
+	case lObj:
+		for p := 0; p < 3; p++ {
+			s.joinR(s.part(l, p))
+		}
+	case lBox:
+		s.joinR(lab.node)
+	case lType:
+		s.reflType(lab.sym)
+	}
+}
+
+// bindR lets reflection call fn: its params get R and its results flow
+// into it. recv, if not -1, is the receiver of a method value.
+func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
+	f := s.fn(fn)
+	if f == nil {
+		return
+	}
+	if recv >= 0 && f.sum.NParam > 0 {
+		s.edge(recv, f.base)
+	}
+	if s.reflF[fn] {
+		return
+	}
+	s.reflF[fn] = true
+	nin := int32(f.sum.NParam - f.sum.NResult)
+	for i := int32(0); i < nin; i++ {
+		s.addLabel(f.base+i, s.rl)
+	}
+	for i := nin; i < int32(f.sum.NParam); i++ {
+		s.edge(f.base+i, s.R)
+	}
+}
+
+// reflType models the values of type t, and of the types reflection
+// reaches from it, that reflection can make, read and write.
+func (s *flowSolver) reflType(t loader.Sym) {
+	if t == 0 || s.reflT[t] {
+		return
+	}
+	s.reflT[t] = true
+	ldr, arch := s.ldr, s.ctxt.Arch
+	p := ldr.Data(t)
+	if len(p) == 0 {
+		return
+	}
+	switch decodetypeKind(arch, p) {
+	case abi.Pointer, abi.Array:
+		s.reflType(decodetypePtrElem(ldr, arch, t))
+	case abi.Slice, abi.Chan:
+		s.reflType(decodetypePtrElem(ldr, arch, t))
+		s.addLabel(s.R, s.label(flabel{kind: lObj, sym: t, node: -1}))
+	case abi.Map:
+		s.reflType(decodetypeMapKey(ldr, arch, t))
+		s.reflType(decodetypeMapValue(ldr, arch, t))
+		s.addLabel(s.R, s.label(flabel{kind: lObj, sym: t, node: -1}))
+	case abi.Func:
+		relocs := ldr.Relocs(t)
+		for i := 0; i < decodetypeFuncInCount(arch, p); i++ {
+			s.reflType(decodetypeFuncInType(ldr, arch, t, &relocs, i))
+		}
+		for i := 0; i < decodetypeFuncOutCount(arch, p); i++ {
+			s.reflType(decodetypeFuncOutType(ldr, arch, t, &relocs, i))
+		}
+	case abi.Struct:
+		k := s.keyRoot(s.typeKey(t))
+		for i, n := 0, decodetypeStructFieldCount(ldr, arch, t); i < n; i++ {
+			s.reflType(decodetypeStructFieldType(s.ctxt, arch, t, i))
+			if !exported(decodetypeStructFieldName(ldr, arch, t, i)) {
+				continue
+			}
+			if f, ok := s.fields[[2]int32{k, int32(i)}]; ok {
+				s.joinR(f)
+			}
+		}
+	}
+	s.addLabel(s.R, s.label(flabel{kind: lType, sym: t}))
+	for _, m := range s.methodsOf(t) {
+		if exported(s.nameStr[m.name]) {
+			s.reflType(m.mtyp)
+		}
+	}
+	if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
+		relocs := ldr.Relocs(t)
+		s.reflType(decodeRelocSym(ldr, t, &relocs, int32(4*arch.PtrSize+12)))
+	}
+}
+
+// nameData decodes the data of an abi.Name.
+func nameData(data []byte) string {
+	if len(data) < 2 {
+		return ""
+	}
+	n, k := binary.Uvarint(data[1:])
+	if k <= 0 || 1+k+int(n) > len(data) {
+		return ""
+	}
+	return string(data[1+k : 1+k+int(n)])
+}
+
+func exported(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
+}
+
+// Types and dictionaries.
+
+// methodsOf returns the methods of the type t.
+func (s *flowSolver) methodsOf(t loader.Sym) []fmethod {
+	if m, ok := s.methods[t]; ok {
+		return m
+	}
+	ldr, arch := s.ldr, s.ctxt.Arch
+	var ms []fmethod
+	p := ldr.Data(t)
+	if len(p) > 0 && ldr.IsGoType(t) && decodetypeHasUncommon(arch, p) {
+		relocs := ldr.Relocs(t)
+		at := make(map[int32]loader.Sym, relocs.Count())
+		for i := 0; i < relocs.Count(); i++ {
+			r := relocs.At(i)
+			at[r.Off()] = r.Sym()
+		}
+		off := abi.RTypeSize(decodetypeKind(arch, p), arch.PtrSize)
+		mcount := int(decodeInuxi(arch, p[off+4:], 2))
+		moff := int(decodeInuxi(arch, p[off+4+2+2:], 4))
+		off += moff
+		for i := 0; i < mcount; i++ {
+			o := int32(off + 16*i)
+			name := ""
+			if r := at[o]; r != 0 {
+				name = nameData(ldr.Data(r))
+			}
+			ms = append(ms, fmethod{name: s.intern(name), mtyp: at[o+4], ifn: at[o+8], tfn: at[o+12]})
+		}
+	}
+	s.methods[t] = ms
+	return ms
+}
+
+// implementers returns the interface entry points of the methods named
+// name of every reachable type that is converted to an interface.
+func (s *flowSolver) implementers(name int32) []loader.Sym {
+	if s.implByNm == nil {
+		s.implByNm = map[int32][]loader.Sym{}
+		ldr := s.ldr
+		for t := loader.Sym(1); t < loader.Sym(ldr.NSym()); t++ {
+			if !ldr.AttrReachable(t) || !ldr.AttrUsedInIface(t) || !ldr.IsGoType(t) {
+				continue
+			}
+			for _, m := range s.methodsOf(t) {
+				if m.ifn != 0 && ldr.AttrReachable(m.ifn) {
+					s.implByNm[m.name] = append(s.implByNm[m.name], m.ifn)
+				}
+			}
+		}
+	}
+	return s.implByNm[name]
+}
+
+// dictSlot returns the label of what slot i of dictionary d holds.
+func (s *flowSolver) dictSlot(d loader.Sym, i int32) int32 {
+	ldr := s.ldr
+	m := s.dictRel[d]
+	if m == nil {
+		m = map[int32]loader.Sym{}
+		relocs := ldr.Relocs(d)
+		for j := 0; j < relocs.Count(); j++ {
+			r := relocs.At(j)
+			m[r.Off()] = r.Sym()
+		}
+		s.dictRel[d] = m
+	}
+	t := m[i*int32(s.ctxt.Arch.PtrSize)]
+	switch {
+	case t == 0:
+		return -1
+	case ldr.IsItab(t):
+		return s.label(flabel{kind: lType, sym: decodeItabType(ldr, s.ctxt.Arch, t)})
+	case ldr.IsDict(t):
+		return s.label(flabel{kind: lDict, sym: t})
+	case ldr.IsGoType(t):
+		return s.label(flabel{kind: lType, sym: t})
+	case ldr.SymType(t).IsText():
+		return s.label(flabel{kind: lFunc, sym: t})
+	}
+	return -1
+}
+
+// Functions.
+
+// fn returns the function fn, loading its summary on first use, or nil
+// if fn is not reachable or has no summary.
+func (s *flowSolver) fn(fn loader.Sym) *flowFunc {
+	if f, ok := s.funcs[fn]; ok {
+		return f
+	}
+	f := s.load(fn)
+	s.funcs[fn] = f
+	return f
+}
+
+func (s *flowSolver) load(fn loader.Sym) *flowFunc {
+	ldr := s.ldr
+	if fn == 0 || !ldr.SymType(fn).IsText() || !ldr.AttrReachable(fn) && !isInitFunc(ldr.SymName(fn)) {
+		return nil
+	}
+	fs := ldr.FlowSym(fn)
+	if fs == 0 {
+		return nil
+	}
+	data := ldr.Data(fs)
+	sum, err := flowsum.Decode(data)
+	if err != nil {
+		Errorf("flow %s: %v", ldr.SymName(fn), err)
+		return nil
+	}
+	f := &flowFunc{sym: fn, sum: sum, syms: make([]loader.Sym, sum.NSyms), byref: make([]bool, sum.NParam)}
+	off := int32(len(data) - sum.NSyms)
+	relocs := ldr.Relocs(fs)
+	for i := 0; i < relocs.Count(); i++ {
+		r := relocs.At(i)
+		if j := r.Off() - off; j >= 0 && int(j) < len(f.syms) {
+			f.syms[j] = r.Sym()
+		}
+	}
+	for _, b := range sum.Byref {
+		f.byref[b] = true
+	}
+	f.base = int32(len(s.parent))
+	for range sum.NNodes {
+		s.newNode()
+	}
+	s.pending = append(s.pending, f)
+	return f
+}
+
+func symPkg(name string) string {
+	end := len(name)
+	if i := strings.IndexAny(name, "[("); i >= 0 {
+		end = i
+	}
+	slash := strings.LastIndexByte(name[:end], '/')
+	dot := strings.IndexByte(name[slash+1:end], '.')
+	if dot < 0 {
+		return ""
+	}
+	return name[:slash+1+dot]
+}
+
+func isTmplPkg(p string) bool { return p == "text/template" || p == "html/template" }
+
+// ops adds the constraints of f's ops.
+func (s *flowSolver) ops(f *flowFunc) {
+	ldr := s.ldr
+	sum := f.sum
+	node := func(a int64) int32 { return f.base + int32(a) }
+	sym := func(a int64) loader.Sym {
+		if a < 0 || int(a) >= len(f.syms) {
+			return 0
+		}
+		return f.syms[a]
+	}
+	list := func(l []int32) []int32 {
+		out := make([]int32, len(l))
+		for i, n := range l {
+			out[i] = -1
+			if n >= 0 {
+				out[i] = f.base + n
+			}
+		}
+		return out
+	}
+	pkg := symPkg(ldr.SymName(f.sym))
+	unsafeR := s.all || pkg == "reflect" || pkg == "internal/reflectlite"
+	for _, op := range sum.Ops {
+		a := op.Args
+		switch op.Code {
+		case flowsum.OpCopy:
+			s.edge(node(a[1]), node(a[0]))
+		case flowsum.OpAlias:
+			s.union(node(a[0]), node(a[1]))
+		case flowsum.OpType:
+			if t := sym(a[1]); t != 0 {
+				s.addLabel(node(a[0]), s.label(flabel{kind: lType, sym: t}))
+			}
+		case flowsum.OpFunc:
+			if t := sym(a[1]); t != 0 {
+				s.addLabel(node(a[0]), s.label(flabel{kind: lFunc, sym: t}))
+			}
+		case flowsum.OpObj:
+			s.addLabel(node(a[0]), s.label(flabel{kind: lObj, sym: sym(a[1]), node: node(a[0])}))
+		case flowsum.OpLoadField:
+			s.edge(s.field(s.intern(sum.Strs[a[1]]), int32(a[2])), node(a[0]))
+		case flowsum.OpStoreField:
+			s.edge(node(a[2]), s.field(s.intern(sum.Strs[a[0]]), int32(a[1])))
+		case flowsum.OpAliasField:
+			s.union(node(a[0]), s.field(s.intern(sum.Strs[a[1]]), int32(a[2])))
+		case flowsum.OpLoadGlobal:
+			if g := sym(a[1]); g != 0 {
+				s.edge(s.global(g), node(a[0]))
+			}
+		case flowsum.OpStoreGlobal:
+			if g := sym(a[0]); g != 0 {
+				s.edge(node(a[1]), s.global(g))
+			}
+		case flowsum.OpLoadElem:
+			s.addCons(node(a[1]), fcons{kind: cLoad, a: node(a[0]), b: int32(a[2])})
+		case flowsum.OpStoreElem:
+			s.addCons(node(a[0]), fcons{kind: cStore, a: node(a[2]), b: int32(a[1])})
+		case flowsum.OpAliasElem:
+			s.addCons(node(a[1]), fcons{kind: cAlias, a: node(a[0]), b: int32(a[2])})
+		case flowsum.OpArraySlice:
+			o := s.label(flabel{kind: lObj, node: node(a[0])})
+			s.union(s.part(o, flowsum.PartElem), node(a[1]))
+			s.addLabel(node(a[0]), o)
+		case flowsum.OpCall:
+			args, results := op.Lists()
+			callee := sym(a[0])
+			c := s.site(list(args), list(results), -1)
+			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
+				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, args: s.calls[c].args})
+			}
+			if callee == 0 || !ldr.AttrReachable(callee) {
+				continue
+			}
+			s.bind(c, callee, -1, 0)
+		case flowsum.OpCallIface:
+			args, results := op.Lists()
+			c := s.site(list(args), list(results), s.methodName(sum.Strs[a[1]]))
+			s.addCons(node(a[0]), fcons{kind: cCallIface, a: c})
+		case flowsum.OpCallFunc:
+			args, results := op.Lists()
+			c := s.site(list(args), list(results), -1)
+			s.addCons(node(a[0]), fcons{kind: cCallFunc, a: c})
+		case flowsum.OpCapture:
+			g := s.fn(sym(a[0]))
+			if g == nil || int(a[1]) >= g.sum.NClosure {
+				continue
+			}
+			p := g.base + int32(g.sum.NParam) + int32(a[1])
+			if a[3] != 0 {
+				s.union(node(a[2]), p)
+			} else {
+				s.edge(node(a[2]), p)
+			}
+		case flowsum.OpMethodValue:
+			if m := sym(a[2]); m != 0 {
+				s.addLabel(node(a[0]), s.label(flabel{kind: lMethod, sym: m, node: node(a[1])}))
+			}
+		case flowsum.OpIfaceMethodValue:
+			s.addLabel(node(a[0]), s.label(flabel{kind: lIMethod, name: s.methodName(sum.Strs[a[2]]), node: node(a[1])}))
+		case flowsum.OpDict:
+			if d := sym(a[1]); d != 0 {
+				s.addLabel(node(a[0]), s.label(flabel{kind: lDict, sym: d}))
+			}
+		case flowsum.OpDictSlot:
+			s.addCons(node(a[1]), fcons{kind: cDictSlot, a: node(a[0]), b: int32(a[2])})
+		case flowsum.OpAppend, flowsum.OpAppendSlice:
+			dst := node(a[0])
+			s.addLabel(dst, s.label(flabel{kind: lObj, sym: sym(a[1]), node: dst}))
+			s.edge(node(a[2]), dst)
+			if op.Code == flowsum.OpAppendSlice {
+				s.copyElems(dst, node(a[3]))
+				continue
+			}
+			for _, v := range a[4:] {
+				s.addCons(dst, fcons{kind: cStore, a: node(v), b: flowsum.PartElem})
+			}
+		case flowsum.OpCopyElems:
+			s.copyElems(node(a[0]), node(a[1]))
+		case flowsum.OpPanic:
+			s.edge(node(a[0]), s.panics)
+		case flowsum.OpRecover:
+			s.edge(s.panics, node(a[0]))
+		case flowsum.OpUnknown:
+			s.addLabel(node(a[0]), s.top)
+		case flowsum.OpStrUnknown:
+			s.addLabel(node(a[0]), s.topStr)
+		case flowsum.OpEscape:
+			s.edge(node(a[0]), s.R)
+		case flowsum.OpString:
+			if t := sym(a[1]); t != 0 {
+				s.addLabel(node(a[0]), s.label(flabel{kind: lStr, sym: t}))
+			}
+		case flowsum.OpUnsafe:
+			if !unsafeR {
+				continue
+			}
+			if a[0] != 0 {
+				s.joinR(node(a[0] - 1))
+			}
+			if a[1] != 0 {
+				s.unsafeKey(s.intern(sum.Strs[a[1]-1]))
+			}
+		case flowsum.OpStructConv:
+			s.structConv(s.intern(sum.Strs[a[0]]), s.intern(sum.Strs[a[1]]))
+		case flowsum.OpBox:
+			s.addLabel(node(a[0]), s.label(flabel{kind: lBox, node: node(a[1])}))
+		}
+	}
+}
+
+// methodName interns the bare name of a method as the summaries write
+// it: unexported names carry their package.
+func (s *flowSolver) methodName(name string) int32 {
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	return s.intern(name)
+}
+
+func (s *flowSolver) site(args, results []int32, name int32) int32 {
+	c := int32(len(s.calls))
+	s.calls = append(s.calls, fcall{args: args, results: results, name: name})
+	return c
+}
+
+func (s *flowSolver) copyElems(dst, src int32) {
+	s.addCons(dst, fcons{kind: cCopyFrom, a: src})
+	s.addCons(src, fcons{kind: cCopyTo, a: dst})
+}
+
+// bind binds call site c to the function fn. recv, if not -1, is passed
+// as the receiver and the args follow it; off is the param the args start
+// at otherwise.
+func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
+	key := [3]int32{c, int32(fn), recv}
+	if _, ok := s.bound[key]; ok {
+		return
+	}
+	s.bound[key] = struct{}{}
+	call := &s.calls[c]
+	f := s.fn(fn)
+	if f == nil {
+		s.stats.nosum++
+		s.unknownCall(c)
+		return
+	}
+	if recv >= 0 {
+		off = 1
+	}
+	nin := f.sum.NParam - f.sum.NResult
+	if off+len(call.args) != nin || len(call.results) != f.sum.NResult {
+		s.stats.mismatch++
+		s.unknownCall(c)
+		return
+	}
+	if recv >= 0 {
+		s.edge(recv, f.base)
+	}
+	for i, a := range call.args {
+		if a < 0 {
+			continue
+		}
+		p := f.base + int32(off+i)
+		if f.byref[off+i] {
+			s.union(a, p)
+		} else {
+			s.edge(a, p)
+		}
+	}
+	for j, r := range call.results {
+		if r < 0 {
+			continue
+		}
+		p := f.base + int32(nin+j)
+		if f.byref[nin+j] {
+			s.union(r, p)
+		} else {
+			s.edge(p, r)
+		}
+	}
+}
+
+// unknownCall models a call of an unknown function at c: its args reach
+// R, its results are anything.
+func (s *flowSolver) unknownCall(c int32) {
+	if s.topCalls[c] {
+		return
+	}
+	s.topCalls[c] = true
+	call := s.calls[c]
+	for _, a := range call.args {
+		if a >= 0 {
+			s.edge(a, s.R)
+		}
+	}
+	for _, r := range call.results {
+		if r >= 0 {
+			s.addLabel(r, s.top)
+		}
+	}
+	if call.name >= 0 {
+		for _, fn := range s.implementers(call.name) {
+			s.bindR(fn, -1)
+		}
+	}
+}
+
+// apply applies constraint ci of node n to its label l.
+func (s *flowSolver) apply(n, ci, l int32) {
+	c := s.cons[ci]
+	if l == s.rl {
+		if !s.onR[ci] {
+			s.onR[ci] = true
+			r := s.find(s.R)
+			s.adj[r] = append(s.adj[r], ^ci)
+			for i := int32(0); i < s.done[r] && i < int32(len(s.pts[r])); i++ {
+				s.apply(r, ci, s.pts[r][i])
+			}
+		}
+		return
+	}
+	lab := s.labels[l]
+	switch c.kind {
+	case cLoad:
+		switch lab.kind {
+		case lObj:
+			s.edge(s.part(l, int(c.b)), c.a)
+		case lTop:
+			s.addLabel(c.a, s.top)
+		}
+	case cStore:
+		switch lab.kind {
+		case lObj:
+			s.edge(c.a, s.part(l, int(c.b)))
+		case lTop:
+			s.edge(c.a, s.R)
+		}
+	case cAlias:
+		switch lab.kind {
+		case lObj:
+			s.union(c.a, s.part(l, int(c.b)))
+		case lTop:
+			s.addLabel(c.a, s.top)
+			s.edge(c.a, s.R)
+		}
+	case cCopyFrom, cCopyTo:
+		switch lab.kind {
+		case lObj:
+			other := s.labelsOf(c.a)
+			for i := 0; i < len(other); i++ {
+				o := other[i]
+				switch s.labels[o].kind {
+				case lObj:
+					if c.kind == cCopyFrom {
+						s.edge(s.part(o, flowsum.PartElem), s.part(l, flowsum.PartElem))
+					} else {
+						s.edge(s.part(l, flowsum.PartElem), s.part(o, flowsum.PartElem))
+					}
+				case lTop:
+					if c.kind == cCopyFrom {
+						s.addLabel(s.part(l, flowsum.PartElem), s.top)
+					} else {
+						s.edge(s.part(l, flowsum.PartElem), s.R)
+					}
+				}
+			}
+		case lTop:
+			for _, o := range s.labelsOf(c.a) {
+				if s.labels[o].kind != lObj {
+					continue
+				}
+				if c.kind == cCopyFrom {
+					s.edge(s.part(o, flowsum.PartElem), s.R)
+				} else {
+					s.addLabel(s.part(o, flowsum.PartElem), s.top)
+				}
+			}
+		}
+	case cCallIface:
+		call := s.calls[c.a]
+		switch lab.kind {
+		case lType:
+			for _, m := range s.methodsOf(lab.sym) {
+				if m.name == call.name && m.ifn != 0 && s.ldr.AttrReachable(m.ifn) {
+					s.bind(c.a, m.ifn, n, 0)
+				}
+			}
+		case lTop:
+			s.unknownCall(c.a)
+		}
+	case cCallFunc:
+		switch lab.kind {
+		case lFunc:
+			if s.ldr.AttrReachable(lab.sym) {
+				s.bind(c.a, lab.sym, -1, 0)
+			}
+		case lMethod:
+			if s.ldr.AttrReachable(lab.sym) {
+				s.bind(c.a, lab.sym, lab.node, 0)
+			}
+		case lIMethod:
+			key := [2]int32{c.a, l}
+			if _, ok := s.derived[key]; !ok {
+				call := s.calls[c.a]
+				d := s.site(call.args, call.results, lab.name)
+				s.derived[key] = d
+				s.addCons(lab.node, fcons{kind: cCallIface, a: d})
+			}
+		case lTop:
+			s.unknownCall(c.a)
+		}
+	case cDictSlot:
+		switch lab.kind {
+		case lDict:
+			if d := s.dictSlot(lab.sym, c.b); d >= 0 {
+				s.addLabel(c.a, d)
+			}
+		case lTop:
+			s.addLabel(c.a, s.top)
+		}
+	case cRCallIface:
+		switch lab.kind {
+		case lType:
+			for _, m := range s.methodsOf(lab.sym) {
+				if m.name == c.a && m.ifn != 0 && s.ldr.AttrReachable(m.ifn) {
+					s.bindR(m.ifn, n)
+				}
+			}
+		case lTop:
+			for _, fn := range s.implementers(c.a) {
+				s.bindR(fn, -1)
+			}
+		}
+	}
+}
+
+func (s *flowSolver) solve() {
+	for len(s.work) > 0 || len(s.pending) > 0 {
+		if len(s.pending) > 0 {
+			f := s.pending[len(s.pending)-1]
+			s.pending = s.pending[:len(s.pending)-1]
+			s.ops(f)
+			continue
+		}
+		n := s.work[len(s.work)-1]
+		s.work = s.work[:len(s.work)-1]
+		s.queued[n] = false
+		if s.find(n) != n {
+			continue
+		}
+		for s.done[n] < int32(len(s.pts[n])) && s.find(n) == n {
+			l := s.pts[n][s.done[n]]
+			s.done[n]++
+			if n == s.R {
+				s.reflLabel(l)
+			}
+			for j := 0; j < len(s.adj[n]); j++ {
+				if a := s.adj[n][j]; a >= 0 {
+					s.addLabel(a, l)
+				} else {
+					s.apply(n, ^a, l)
+				}
+			}
+		}
+	}
+}
+
+// flowSolve solves the summaries of the reachable functions and reports
+// what reaches the template API.
+func (ctxt *Link) flowSolve(mode int) {
+	start := time.Now()
+	ldr := ctxt.loader
+	s := newFlowSolver(ctxt, mode >= 2)
+	nfn := 0
+	for fn := loader.Sym(1); fn < loader.Sym(ldr.NSym()); fn++ {
+		if !ldr.SymType(fn).IsText() {
+			continue
+		}
+		if !ldr.AttrReachable(fn) && !isInitFunc(ldr.SymName(fn)) {
+			continue
+		}
+		if s.fn(fn) != nil {
+			nfn++
+		}
+	}
+	s.solve()
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	edges, cons := 0, len(s.cons)
+	for _, a := range s.adj {
+		edges += len(a)
+	}
+	edges -= cons
+	sumPts := 0
+	for _, p := range s.pts {
+		sumPts += len(p)
+	}
+	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
+		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.nosum, s.stats.mismatch, len(s.topCalls), len(s.pts[s.find(s.R)]), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
+	rTop := s.has(s.find(s.R), s.top)
+	rTopStr := s.has(s.find(s.R), s.topStr)
+	fmt.Printf("flowsolve: R has any value %v, any string %v\n", rTop, rTopStr)
+	s.reportTemplates()
+}
+
+func isInitFunc(name string) bool {
+	i := strings.LastIndex(name, ".init")
+	if i < 0 {
+		return false
+	}
+	rest := name[i+len(".init"):]
+	if rest == "" {
+		return true
+	}
+	if rest[0] != '.' || len(rest) == 1 {
+		return false
+	}
+	for _, c := range rest[1:] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// strs returns the strings n can hold, and whether it can hold any
+// string or value.
+func (s *flowSolver) strs(n int32) (out []string, unknown bool) {
+	for _, l := range s.labelsOf(n) {
+		switch lab := s.labels[l]; lab.kind {
+		case lStr:
+			out = append(out, s.ldr.DataString(lab.sym))
+		case lTop, lTopStr:
+			unknown = true
+		}
+	}
+	return out, unknown
+}
+
+func (s *flowSolver) reportTemplates() {
+	ldr := s.ldr
+	dynamic := ""
+	var texts []string
+	var delims [][2][]string
+	for _, tc := range s.tmplCalls {
+		name := ldr.SymName(tc.callee)
+		where := name + " in " + ldr.SymName(tc.caller)
+		i := strings.LastIndexByte(name, '.')
+		switch method := name[i+1:]; method {
+		case "Parse":
+			if len(tc.args) < 2 || tc.args[1] < 0 {
+				dynamic = "untracked text of " + where
+				continue
+			}
+			ss, unk := s.strs(tc.args[1])
+			if unk {
+				dynamic = "text of " + where
+			}
+			texts = append(texts, ss...)
+		case "Delims":
+			if len(tc.args) < 3 || tc.args[1] < 0 || tc.args[2] < 0 {
+				continue
+			}
+			l, u1 := s.strs(tc.args[1])
+			r, u2 := s.strs(tc.args[2])
+			if u1 || u2 {
+				dynamic = "delims of " + where
+			}
+			delims = append(delims, [2][]string{l, r})
+		case "ParseFiles", "ParseGlob", "ParseFS", "AddParseTree":
+			dynamic = where
+		}
+	}
+	sort.Strings(texts)
+	fmt.Printf("flowsolve: %d template calls, %d texts, %d delims\n", len(s.tmplCalls), len(texts), len(delims))
+	if dynamic != "" {
+		fmt.Printf("flowsolve: DYNAMIC: %s\n", dynamic)
+	}
+	for _, t := range texts {
+		if len(t) > 100 {
+			t = t[:100] + "..."
+		}
+		fmt.Printf("flowsolve: text %q\n", t)
+	}
+	if out := *flagFlowNames; out != "" {
+		names := map[string]bool{}
+		pairs := [][2]string{{"", ""}}
+		for _, d := range delims {
+			for _, l := range d[0] {
+				for _, r := range d[1] {
+					pairs = append(pairs, [2]string{l, r})
+				}
+			}
+		}
+		for _, t := range texts {
+			for _, d := range pairs {
+				templateNames(t, d[0], d[1], names)
+			}
+		}
+		var list []string
+		for n := range names {
+			list = append(list, n)
+		}
+		sort.Strings(list)
+		if dynamic != "" {
+			list = append([]string{"# dynamic: " + dynamic}, list...)
+		}
+		if err := os.WriteFile(out, []byte(strings.Join(list, "\n")+"\n"), 0666); err != nil {
+			Errorf("flownames: %v", err)
+		}
+	}
+}

@@ -44,6 +44,19 @@ func Funcs(fns []*ir.Func) {
 	}
 }
 
+// initBodies holds the bodies of package init functions as they were
+// before static initialization moved assignments into data.
+var initBodies = map[*ir.Func][]ir.Node{}
+
+// StaticInit records the body of the package init function fn before
+// static initialization, so that its summary covers the assignments that
+// become data.
+func StaticInit(fn *ir.Func, body []ir.Node) {
+	if Mode() != 0 {
+		initBodies[fn] = body
+	}
+}
+
 // Func makes fn's summary, which the object writer emits as an aux symbol
 // of fn's text symbol.
 func Func(fn *ir.Func) {
@@ -52,7 +65,11 @@ func Func(fn *ir.Func) {
 	}
 	s := &fsum{fn: fn, nodes: map[*ir.Name]int32{}, symIdx: map[*obj.LSym]int{}, strIdx: map[string]int{}, track: map[*types.Type]bool{}}
 	s.init()
-	s.stmts(fn.Body)
+	if body, ok := initBodies[fn]; ok {
+		s.stmts(body)
+	} else {
+		s.stmts(fn.Body)
+	}
 	lsym := fn.Linksym()
 	sum := s.finish()
 	if base.Ctxt.FlowSyms == nil {
@@ -226,12 +243,10 @@ func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
 	if t.IsPtr() {
 		t = t.Elem()
 	}
-	if t.Sym() != nil && len(t.RParams()) > 0 {
-		name := t.Sym().Name
-		if i := strings.IndexByte(name, '['); i >= 0 {
-			name = name[:i]
+	if t.Sym() != nil {
+		if name := t.Sym().Name; strings.IndexByte(name, '[') >= 0 {
+			return s.str("generic:" + t.Sym().Pkg.Prefix + "." + name[:strings.IndexByte(name, '[')]), true
 		}
-		return s.str("generic:" + t.Sym().Pkg.Prefix + "." + name), true
 	}
 	if t.HasShape() {
 		return 0, false

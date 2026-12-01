@@ -6,6 +6,7 @@ package pkginit
 
 import (
 	"cmd/compile/internal/base"
+	"cmd/compile/internal/flow"
 	"cmd/compile/internal/ir"
 	"cmd/compile/internal/noder"
 	"cmd/compile/internal/objw"
@@ -94,6 +95,7 @@ func MakeTask() {
 			for _, n := range fn.Body {
 				s.StaticInit(fn, n)
 			}
+			flow.StaticInit(fn, fn.Body)
 			fn.Body = s.Out
 			ir.WithPos(fn, func() {
 				typecheck.Stmts(fn, fn.Body)
