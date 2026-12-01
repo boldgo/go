@@ -24,6 +24,7 @@ import (
 	"math/bits"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"runtime/pprof"
 	"slices"
 	"sort"
@@ -188,6 +189,18 @@ type tmplCall struct {
 	callee, caller loader.Sym
 	site           int32
 	args           []int32
+}
+
+// solverGC lowers the GC target, unless it is lower already, while the
+// solver lives. Its heap is mostly bitsets, which have no pointers and
+// cost little to mark, and at the default target its garbage doubles the
+// link's peak memory. The result restores the target.
+func solverGC() (restore func()) {
+	old := debug.SetGCPercent(25)
+	if old < 25 {
+		debug.SetGCPercent(old)
+	}
+	return func() { debug.SetGCPercent(old) }
 }
 
 func newFlowSolver(ctxt *Link, all bool) *flowSolver {
@@ -1922,6 +1935,7 @@ func (s *flowSolver) solve() {
 // flowSolve solves the summaries of the reachable functions and reports
 // what reaches the template API.
 func (ctxt *Link) flowSolve(mode int) {
+	defer solverGC()()
 	start := time.Now()
 	ldr := ctxt.loader
 	s := newFlowSolver(ctxt, mode >= 2)
