@@ -67,7 +67,6 @@ const (
 	cCallFunc          // call site a with the node as the func
 	cDictSlot          // a := slot b of the dictionary
 	cRCallIface        // reflection calls the method named a on the node's types
-	cConcat            // the node is a part of concatenation a
 )
 
 type fcons struct {
@@ -142,9 +141,12 @@ type flowSolver struct {
 	nosums     []string
 	unknownOps map[string]int // OpUnknown ops by package
 	concats    []fconcat
+	strSeeds   [][2]int32     // node and string label of each string source
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool
-	stats      struct{ mismatch, nosum, unions int }
+	stats      struct{ mismatch, nosum, unions, cycles int }
+	nedges     int // edges added
+	collapseAt int // nedges at which to collapse cycles next
 }
 
 // A flowLater is a call, or with c -1 a reflection call, of a function
@@ -276,6 +278,7 @@ func (s *flowSolver) edge(a, b int32) {
 		return
 	}
 	s.adj[ra] = append(s.adj[ra], rb)
+	s.nedges++
 	for i := 0; i < len(s.pts[ra]); i++ {
 		s.addLabel(rb, s.pts[ra][i])
 	}
@@ -331,15 +334,6 @@ func (s *flowSolver) addCons(n int32, c fcons) {
 	for i := int32(0); i < s.done[r] && i < int32(len(s.pts[r])); i++ {
 		s.apply(r, ci, s.pts[r][i])
 	}
-}
-
-// labelsOf returns the labels of n, with R's if n has lR.
-func (s *flowSolver) labelsOf(n int32) []int32 {
-	r := s.find(n)
-	if r == s.R || !s.has(r, s.rl) {
-		return s.pts[r]
-	}
-	return append(append([]int32(nil), s.pts[r]...), s.pts[s.find(s.R)]...)
 }
 
 func (s *flowSolver) intern(v string) int32 {
@@ -430,7 +424,7 @@ func (s *flowSolver) staticString(g loader.Sym, n int32) {
 	relocs := ldr.Relocs(g)
 	for i := 0; i < relocs.Count(); i++ {
 		if r := relocs.At(i); r.Off() == 0 && r.Sym() != 0 {
-			s.addLabel(n, s.str(ldr.DataString(r.Sym())))
+			s.strSeeds = append(s.strSeeds, [2]int32{n, s.str(ldr.DataString(r.Sym()))})
 		}
 	}
 }
@@ -950,12 +944,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.unknownOps[pkg]++
 			s.addLabel(node(a[0]), s.topAt(f.sym, int32(k)))
 		case flowsum.OpStrUnknown:
-			s.addLabel(node(a[0]), s.topStr)
+			s.strSeeds = append(s.strSeeds, [2]int32{node(a[0]), s.topStr})
 		case flowsum.OpEscape:
 			s.edge(node(a[0]), s.R)
 		case flowsum.OpString:
 			if t := sym(a[1]); t != 0 {
-				s.addLabel(node(a[0]), s.str(ldr.DataString(t)))
+				s.strSeeds = append(s.strSeeds, [2]int32{node(a[0]), s.str(ldr.DataString(t))})
 			}
 		case flowsum.OpUnsafe:
 			if !unsafeR {
@@ -973,7 +967,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.addLabel(node(a[0]), s.label(flabel{kind: lBox, node: node(a[1])}))
 		case flowsum.OpConcat:
 			parts, _ := op.Lists()
-			s.concat(node(a[0]), list(parts))
+			s.concats = append(s.concats, fconcat{dst: node(a[0]), parts: list(parts)})
 		}
 	}
 }
@@ -994,64 +988,6 @@ func (s *flowSolver) str(v string) int32 {
 type fconcat struct {
 	dst   int32
 	parts []int32
-}
-
-// concat makes dst the concatenations of the strings parts can hold.
-func (s *flowSolver) concat(dst int32, parts []int32) {
-	c := int32(len(s.concats))
-	s.concats = append(s.concats, fconcat{dst: dst, parts: parts})
-	for _, p := range parts {
-		if p < 0 {
-			s.addLabel(dst, s.topStr)
-			return
-		}
-	}
-	for _, p := range parts {
-		s.addCons(p, fcons{kind: cConcat, a: c})
-	}
-}
-
-// concatAll recomputes the strings of concatenation c.
-func (s *flowSolver) concatAll(c int32) {
-	const maxStrings, maxBytes = 256, 1 << 20
-	cc := s.concats[c]
-	for _, p := range cc.parts {
-		if s.has(s.find(p), s.rl) {
-			s.addLabel(cc.dst, s.topStr)
-			return
-		}
-	}
-	out := []string{""}
-	for _, p := range cc.parts {
-		var next []string
-		for _, l := range s.labelsOf(p) {
-			switch lab := s.labels[l]; lab.kind {
-			case lStr:
-				for _, o := range out {
-					next = append(next, o+s.nameStr[lab.name])
-				}
-			case lTop, lTopStr:
-				s.addLabel(cc.dst, s.topStr)
-				return
-			}
-			if len(next) > maxStrings {
-				s.addLabel(cc.dst, s.topStr)
-				return
-			}
-		}
-		out = next
-	}
-	n := 0
-	for _, o := range out {
-		n += len(o)
-	}
-	if n > maxBytes {
-		s.addLabel(cc.dst, s.topStr)
-		return
-	}
-	for _, o := range out {
-		s.addLabel(cc.dst, s.str(o))
-	}
 }
 
 func (s *flowSolver) site(args, results []int32, name int32) int32 {
@@ -1203,10 +1139,6 @@ func (s *flowSolver) unknownCall(c, top int32) {
 func (s *flowSolver) apply(n, ci, l int32) {
 	c := s.cons[ci]
 	if l == s.rl {
-		if c.kind == cConcat {
-			s.addLabel(s.concats[c.a].dst, s.topStr)
-			return
-		}
 		if !s.onR[ci] {
 			s.onR[ci] = true
 			r := s.find(s.R)
@@ -1314,11 +1246,6 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lTop:
 			s.addLabel(c.a, l)
 		}
-	case cConcat:
-		switch lab.kind {
-		case lStr, lTop, lTopStr:
-			s.concatAll(c.a)
-		}
 	case cRCallIface:
 		switch lab.kind {
 		case lType:
@@ -1332,6 +1259,110 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				s.bindR(fn, -1)
 			}
 		}
+	}
+}
+
+// collapse makes each cycle of edges one node, as its nodes hold the same
+// labels, and drops duplicate edges.
+func (s *flowSolver) collapse() {
+	n := int32(len(s.parent))
+	index := make([]int32, n)
+	low := make([]int32, n)
+	on := make([]bool, n)
+	var stack, sccs []int32
+	type frame struct {
+		v int32
+		i int
+	}
+	var frames []frame
+	next := int32(1)
+	visit := func(v int32) {
+		index[v], low[v] = next, next
+		next++
+		stack = append(stack, v)
+		on[v] = true
+		frames = append(frames, frame{v: v})
+	}
+	for root := int32(0); root < n; root++ {
+		if s.parent[root] != root || index[root] != 0 {
+			continue
+		}
+		visit(root)
+		for len(frames) > 0 {
+			fr := &frames[len(frames)-1]
+			v := fr.v
+			if fr.i < len(s.adj[v]) {
+				a := s.adj[v][fr.i]
+				fr.i++
+				if a < 0 {
+					continue
+				}
+				w := s.find(a)
+				switch {
+				case index[w] == 0:
+					visit(w)
+				case on[w] && index[w] < low[v]:
+					low[v] = index[w]
+				}
+				continue
+			}
+			frames = frames[:len(frames)-1]
+			if len(frames) > 0 {
+				if p := frames[len(frames)-1].v; low[v] < low[p] {
+					low[p] = low[v]
+				}
+			}
+			if low[v] != index[v] {
+				continue
+			}
+			i := len(stack) - 1
+			for stack[i] != v {
+				i--
+			}
+			if len(stack)-i > 1 {
+				sccs = append(sccs, stack[i:]...)
+				sccs = append(sccs, -1)
+			}
+			for _, w := range stack[i:] {
+				on[w] = false
+			}
+			stack = stack[:i]
+		}
+	}
+	first := int32(-1)
+	for _, w := range sccs {
+		switch {
+		case w < 0:
+			first = -1
+		case first < 0:
+			first = w
+		default:
+			s.stats.cycles++
+			s.union(first, w)
+		}
+	}
+	stamp := index
+	for i := range stamp {
+		stamp[i] = -1
+	}
+	for v := int32(0); v < n; v++ {
+		if s.parent[v] != v {
+			continue
+		}
+		out := s.adj[v][:0]
+		for _, a := range s.adj[v] {
+			if a >= 0 {
+				// Merging can add nodes past n.
+				if a = s.find(a); a == v || a < n && stamp[a] == v {
+					continue
+				}
+				if a < n {
+					stamp[a] = v
+				}
+			}
+			out = append(out, a)
+		}
+		s.adj[v] = out
 	}
 }
 
@@ -1352,6 +1383,10 @@ func (s *flowSolver) solve() {
 			s.work = nil
 			s.pending = nil
 			return
+		}
+		if s.nedges >= s.collapseAt {
+			s.collapse()
+			s.collapseAt = 2*s.nedges + 1<<14
 		}
 		if len(s.pending) > 0 {
 			f := s.pending[len(s.pending)-1]
@@ -1420,8 +1455,8 @@ func (ctxt *Link) flowSolve(mode int) {
 	for _, p := range s.pts {
 		sumPts += len(p)
 	}
-	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
-		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.nosum, s.stats.mismatch, len(s.topCalls), len(s.pts[s.find(s.R)]), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
+	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d in cycles, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
+		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), len(s.pts[s.find(s.R)]), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
 	rTop := false
 	var why []string
 	for _, l := range s.pts[s.find(s.R)] {
@@ -1441,8 +1476,7 @@ func (ctxt *Link) flowSolve(mode int) {
 		}
 		why = append(why, w)
 	}
-	rTopStr := s.has(s.find(s.R), s.topStr)
-	fmt.Printf("flowsolve: R has any value %v, any string %v\n", rTop, rTopStr)
+	fmt.Printf("flowsolve: R has any value %v\n", rTop)
 	for _, w := range why {
 		fmt.Printf("flowsolve: R unknown from %s\n", w)
 	}
@@ -1487,18 +1521,200 @@ func isInitFunc(name string) bool {
 	return true
 }
 
+// anyValue reports whether the root r can hold any value.
+func (s *flowSolver) anyValue(r int32) bool {
+	if s.has(r, s.rl) || s.has(r, s.top) {
+		return true
+	}
+	if *flagFlowWhy {
+		for _, l := range s.pts[r] {
+			if s.labels[l].kind == lTop {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A strFlow holds the strings of the nodes that reach a set of nodes.
+// Strings matter only as template texts, so they flow apart from the
+// other labels, once those are solved, over the edges that reach the
+// texts.
+type strFlow struct {
+	s    *flowSolver
+	in   []bool
+	pts  map[int32][]int32
+	seen map[[2]int32]bool
+	work []int32
+}
+
+func (s *flowSolver) solveStrings(q []int32) *strFlow {
+	n := int32(len(s.parent))
+	start := make([]int32, n+1)
+	for v := int32(0); v < n; v++ {
+		if s.parent[v] == v {
+			for _, a := range s.adj[v] {
+				if a >= 0 {
+					start[s.find(a)+1]++
+				}
+			}
+		}
+	}
+	for _, c := range s.concats {
+		start[s.find(c.dst)+1] += int32(len(c.parts))
+	}
+	for v := int32(0); v < n; v++ {
+		start[v+1] += start[v]
+	}
+	rev := make([]int32, start[n])
+	fill := append([]int32(nil), start[:n]...)
+	for v := int32(0); v < n; v++ {
+		if s.parent[v] == v {
+			for _, a := range s.adj[v] {
+				if a >= 0 {
+					t := s.find(a)
+					rev[fill[t]] = v
+					fill[t]++
+				}
+			}
+		}
+	}
+	for _, c := range s.concats {
+		d := s.find(c.dst)
+		for _, p := range c.parts {
+			if p >= 0 {
+				p = s.find(p)
+			} else {
+				p = d
+			}
+			rev[fill[d]] = p
+			fill[d]++
+		}
+	}
+	f := &strFlow{s: s, in: make([]bool, n), pts: map[int32][]int32{}, seen: map[[2]int32]bool{}}
+	var stack []int32
+	for _, x := range q {
+		if r := s.find(x); !f.in[r] {
+			f.in[r] = true
+			stack = append(stack, r)
+		}
+	}
+	for len(stack) > 0 {
+		v := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, u := range rev[start[v]:start[v+1]] {
+			if !f.in[u] {
+				f.in[u] = true
+				stack = append(stack, u)
+			}
+		}
+	}
+	for _, sd := range s.strSeeds {
+		f.add(s.find(sd[0]), sd[1])
+	}
+	partOf := map[int32][]int32{}
+	for i, c := range s.concats {
+		if !f.in[s.find(c.dst)] {
+			continue
+		}
+		for _, p := range c.parts {
+			if p >= 0 {
+				partOf[s.find(p)] = append(partOf[s.find(p)], int32(i))
+			}
+		}
+		f.concat(int32(i))
+	}
+	done := map[int32]int{}
+	for len(f.work) > 0 {
+		v := f.work[len(f.work)-1]
+		f.work = f.work[:len(f.work)-1]
+		grew := false
+		for done[v] < len(f.pts[v]) {
+			l := f.pts[v][done[v]]
+			done[v]++
+			grew = true
+			for _, a := range s.adj[v] {
+				if a >= 0 {
+					f.add(s.find(a), l)
+				}
+			}
+		}
+		if grew {
+			for _, c := range partOf[v] {
+				f.concat(c)
+			}
+		}
+	}
+	return f
+}
+
+func (f *strFlow) add(r, l int32) {
+	if !f.in[r] || f.seen[[2]int32{r, l}] {
+		return
+	}
+	f.seen[[2]int32{r, l}] = true
+	f.pts[r] = append(f.pts[r], l)
+	f.work = append(f.work, r)
+}
+
+// concat recomputes the strings of concatenation c.
+func (f *strFlow) concat(c int32) {
+	const maxStrings, maxBytes = 256, 1 << 20
+	s := f.s
+	cc := s.concats[c]
+	d := s.find(cc.dst)
+	if f.seen[[2]int32{d, s.topStr}] {
+		return
+	}
+	out := []string{""}
+	for _, p := range cc.parts {
+		if p < 0 || s.anyValue(s.find(p)) {
+			f.add(d, s.topStr)
+			return
+		}
+		var next []string
+		for _, l := range f.pts[s.find(p)] {
+			lab := s.labels[l]
+			if lab.kind != lStr {
+				f.add(d, s.topStr)
+				return
+			}
+			for _, o := range out {
+				next = append(next, o+s.nameStr[lab.name])
+			}
+			if len(next) > maxStrings {
+				f.add(d, s.topStr)
+				return
+			}
+		}
+		out = next
+	}
+	n := 0
+	for _, o := range out {
+		n += len(o)
+	}
+	if n > maxBytes {
+		f.add(d, s.topStr)
+		return
+	}
+	for _, o := range out {
+		f.add(d, s.str(o))
+	}
+}
+
 // strs returns the strings n can hold, and whether it can hold any
 // string or value.
-func (s *flowSolver) strs(n int32) (out []string, unknown bool) {
-	for _, l := range s.labelsOf(n) {
-		switch lab := s.labels[l]; lab.kind {
-		case lStr:
+func (f *strFlow) strs(n int32) (out []string, unknown bool) {
+	s := f.s
+	r := s.find(n)
+	for _, l := range f.pts[r] {
+		if lab := s.labels[l]; lab.kind == lStr {
 			out = append(out, s.nameStr[lab.name])
-		case lTop, lTopStr:
+		} else {
 			unknown = true
 		}
 	}
-	return out, unknown
+	return out, unknown || s.anyValue(r)
 }
 
 // templates returns the texts the program adds to templates from outside
@@ -1506,6 +1722,15 @@ func (s *flowSolver) strs(n int32) (out []string, unknown bool) {
 // texts are not all known ("" if they are).
 func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic string) {
 	ldr := s.ldr
+	var q []int32
+	for _, tc := range s.tmplCalls {
+		for _, a := range tc.args {
+			if a >= 0 {
+				q = append(q, a)
+			}
+		}
+	}
+	f := s.solveStrings(q)
 	var delims [][2][]string
 	for _, tc := range s.tmplCalls {
 		name := ldr.SymName(tc.callee)
@@ -1520,7 +1745,7 @@ func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic
 				dynamic = "untracked text of " + where
 				continue
 			}
-			ss, unk := s.strs(tc.args[1])
+			ss, unk := f.strs(tc.args[1])
 			if unk {
 				dynamic = "text of " + where
 			}
@@ -1529,8 +1754,8 @@ func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic
 			if len(tc.args) < 3 || tc.args[1] < 0 || tc.args[2] < 0 {
 				continue
 			}
-			l, u1 := s.strs(tc.args[1])
-			r, u2 := s.strs(tc.args[2])
+			l, u1 := f.strs(tc.args[1])
+			r, u2 := f.strs(tc.args[2])
 			if u1 || u2 {
 				dynamic = "delims of " + where
 			}
