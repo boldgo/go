@@ -876,8 +876,10 @@ func (s *flowSolver) dictSlot(d loader.Sym, i int32) int32 {
 		m = map[int32]loader.Sym{}
 		relocs := ldr.Relocs(d)
 		for j := 0; j < relocs.Count(); j++ {
-			r := relocs.At(j)
-			m[r.Off()] = r.Sym()
+			// The R_USEIFACE marks are at offset 0 too.
+			if r := relocs.At(j); int(r.Siz()) == s.ctxt.Arch.PtrSize {
+				m[r.Off()] = r.Sym()
+			}
 		}
 		s.dictRel[d] = m
 	}
@@ -1750,6 +1752,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lDict:
 			if d := s.dictSlot(lab.sym, c.b); d >= 0 {
 				s.addLabel(c.a, d)
+			} else {
+				s.addLabel(c.a, s.topAt(lab.sym, -1))
 			}
 		case lTop:
 			s.addLabel(c.a, l)

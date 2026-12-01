@@ -126,8 +126,23 @@ func (s *fsum) init() {
 	s.nparam = int(s.next)
 	for _, cv := range s.fn.ClosureVars {
 		s.nodes[cv] = s.next
+		if cv.Sym() != nil && cv.Sym().Name == ".dict" {
+			s.dict = cv
+		}
 		s.next++
 	}
+}
+
+// isDict reports whether x is the dictionary, which is a pointer to an
+// array, so that typecheck makes x[i] of it (*x)[i].
+func (s *fsum) isDict(x ir.Node) bool {
+	if s.dict == nil {
+		return false
+	}
+	if x.Op() == ir.ODEREF {
+		x = x.(*ir.StarExpr).X
+	}
+	return x == s.dict
 }
 
 func (s *fsum) temp() int32 {
@@ -868,13 +883,13 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		return x
 	case ir.OINDEX:
 		n := n.(*ir.IndexExpr)
-		if x, ok := n.X.(*ir.Name); ok && x == s.dict {
+		if s.isDict(n.X) {
 			s.discard(n.Index)
 			if !ir.IsConst(n.Index, 0) && n.Index.Op() != ir.OLITERAL {
 				return s.unknown(n.Type())
 			}
 			t := s.temp()
-			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(x)), ir.Int64Val(n.Index))
+			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(s.dict)), ir.Int64Val(n.Index))
 			return t
 		}
 		xt := n.X.Type()
@@ -1264,8 +1279,8 @@ func (s *fsum) typeWord(t int32, n *ir.ConvExpr) {
 	}
 	if w != nil && w.Op() == ir.OINDEX {
 		w := w.(*ir.IndexExpr)
-		if x, ok := w.X.(*ir.Name); ok && x == s.dict && w.Index.Op() == ir.OLITERAL {
-			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(x)), ir.Int64Val(w.Index))
+		if s.isDict(w.X) && w.Index.Op() == ir.OLITERAL {
+			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(s.dict)), ir.Int64Val(w.Index))
 			return
 		}
 	}
@@ -1279,6 +1294,11 @@ func (s *fsum) addr(x ir.Node) int32 {
 	case ir.ONAME:
 		x := x.(*ir.Name)
 		if x.Class == ir.PEXTERN {
+			if strings.HasPrefix(x.Sym().Name, objabi.GlobalDictPrefix+".") {
+				t := s.temp()
+				s.op(flowsum.OpDict, int64(t), s.sym(x.Linksym()))
+				return t
+			}
 			if !tracked {
 				return -1
 			}
@@ -1340,13 +1360,17 @@ func (s *fsum) closure(n *ir.ClosureExpr) int32 {
 	t := s.temp()
 	s.op(flowsum.OpFunc, int64(t), s.sym(fn.Linksym()))
 	for i, cv := range fn.ClosureVars {
-		if !s.tracked(cv.Type()) {
+		dict := cv.Sym() != nil && cv.Sym().Name == ".dict"
+		if !s.tracked(cv.Type()) && !dict {
 			continue
 		}
 		outer := cv.Outer
 		var src int32 = -1
 		if outer != nil {
 			src = s.expr(outer)
+		}
+		if src < 0 && dict {
+			src = s.unknown(nil)
 		}
 		if src < 0 {
 			continue
@@ -1464,7 +1488,11 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 	}
 	for i, a := range call.Args {
 		x := s.expr(a)
-		if x >= 0 && i < len(params) && !s.tracked(params[i].Type) && !(params[i].Sym != nil && params[i].Sym.Name == ".dict") {
+		dict := i < len(params) && params[i].Sym != nil && params[i].Sym.Name == ".dict"
+		switch {
+		case dict && x < 0:
+			x = s.unknown(nil)
+		case x >= 0 && i < len(params) && !s.tracked(params[i].Type) && !dict:
 			if a.Op() != ir.OLINKSYMOFFSET && a.Op() != ir.OINDEX {
 				x = -1
 			}
