@@ -847,7 +847,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lFunc, sym: t}))
 			}
 		case flowsum.OpObj:
-			s.addLabel(node(a[0]), s.label(flabel{kind: lObj, sym: sym(a[1]), node: node(a[0])}))
+			s.addLabel(node(a[0]), s.obj(sym(a[1]), node(a[0])))
 		case flowsum.OpLoadField:
 			s.edge(s.field(s.intern(sum.Strs[a[1]]), int32(a[2])), node(a[0]))
 		case flowsum.OpStoreField:
@@ -923,7 +923,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.addCons(node(a[1]), fcons{kind: cDictSlot, a: node(a[0]), b: int32(a[2])})
 		case flowsum.OpAppend, flowsum.OpAppendSlice:
 			dst := node(a[0])
-			s.addLabel(dst, s.label(flabel{kind: lObj, sym: sym(a[1]), node: dst}))
+			s.addLabel(dst, s.obj(sym(a[1]), dst))
 			s.edge(node(a[2]), dst)
 			if op.Code == flowsum.OpAppendSlice {
 				s.copyElems(dst, node(a[3]))
@@ -988,6 +988,17 @@ func (s *flowSolver) str(v string) int32 {
 type fconcat struct {
 	dst   int32
 	parts []int32
+}
+
+// obj returns the label of the containers of type t made at site. The
+// containers of a type are one label, apart from the one reflection makes:
+// a label per site makes the sets too big to solve, and a callee merges
+// the containers of its callers anyway.
+func (s *flowSolver) obj(t loader.Sym, site int32) int32 {
+	if t == 0 {
+		return s.label(flabel{kind: lObj, node: site})
+	}
+	return s.label(flabel{kind: lObj, sym: t, node: -2})
 }
 
 func (s *flowSolver) site(args, results []int32, name int32) int32 {
@@ -1521,7 +1532,9 @@ func (s *flowSolver) reportBig() {
 	}
 	var owners []owner
 	for _, f := range s.funcs {
-		owners = append(owners, owner{f.base, f.sym})
+		if f != nil {
+			owners = append(owners, owner{f.base, f.sym})
+		}
 	}
 	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
 	var roots []int32
