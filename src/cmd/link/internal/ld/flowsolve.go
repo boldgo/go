@@ -78,6 +78,7 @@ type fcons struct {
 type fcall struct {
 	args, results []int32
 	name          int32 // method name for interface calls
+	static        bool
 }
 
 type flowFunc struct {
@@ -135,6 +136,7 @@ type flowSolver struct {
 
 	tmplCalls  []tmplCall
 	later      []flowLater
+	indirect   string // a template text entry used as a func value
 	mismatches []string
 	concats    []fconcat
 	reflNames  map[int32]bool // names reflection calls methods by
@@ -744,6 +746,23 @@ func symPkg(name string) string {
 	return name[:slash+1+dot]
 }
 
+// noteIndirect records fn, a func or method value made in caller, if it
+// adds text to a template: its calls are not static calls the solver
+// sees.
+func (s *flowSolver) noteIndirect(fn, caller loader.Sym) {
+	if fn == 0 || s.indirect != "" {
+		return
+	}
+	name := s.ldr.SymName(fn)
+	if !isTmplPkg(symPkg(name)) || isTmplPkg(symPkg(s.ldr.SymName(caller))) {
+		return
+	}
+	switch name[strings.LastIndexByte(name, '.')+1:] {
+	case "Parse", "Delims", "ParseFiles", "ParseGlob", "ParseFS", "AddParseTree":
+		s.indirect = name + " as a value in " + s.ldr.SymName(caller)
+	}
+}
+
 // textPreserving functions return their argument with the same template
 // actions in it.
 var textPreserving = map[string]bool{
@@ -788,6 +807,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lType, sym: t}))
 			}
 		case flowsum.OpFunc:
+			s.noteIndirect(sym(a[1]), f.sym)
 			if t := sym(a[1]); t != 0 {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lFunc, sym: t}))
 			}
@@ -821,6 +841,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			args, results := op.Lists()
 			callee := sym(a[0])
 			c := s.site(list(args), list(results), -1)
+			s.calls[c].static = true
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
 				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, args: s.calls[c].args})
 			}
@@ -853,6 +874,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.edge(node(a[2]), p)
 			}
 		case flowsum.OpMethodValue:
+			s.noteIndirect(sym(a[2]), f.sym)
 			if m := sym(a[2]); m != 0 {
 				s.addLabel(node(a[0]), s.label(flabel{kind: lMethod, sym: m, node: node(a[1])}))
 			}
@@ -1061,9 +1083,10 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 	}
 	nin := f.sum.NParam - f.sum.NResult
 	if off+len(call.args) != nin || len(call.results) != f.sum.NResult {
-		// An interface call reaches the methods of its receiver's types by
-		// name; one with another signature is not a target.
-		if call.name >= 0 {
+		// A dynamic call reaches the funcs its func value can hold, or the
+		// methods of its receiver's types by name; one with another
+		// signature is not a target.
+		if !call.static {
 			return
 		}
 		s.stats.mismatch++
@@ -1410,6 +1433,9 @@ func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic
 		case "ParseFiles", "ParseGlob", "ParseFS", "AddParseTree":
 			dynamic = where
 		}
+	}
+	if s.indirect != "" {
+		dynamic = s.indirect
 	}
 	sort.Strings(texts)
 	names = map[string]bool{}
