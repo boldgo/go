@@ -192,6 +192,14 @@ func isTemplate(t *types.Type) bool {
 	return p == "text/template" || p == "html/template"
 }
 
+// inTemplatePkg reports whether the package being compiled is
+// text/template or html/template. Outside them, a template not made by
+// their funcs is of an unknown set.
+func inTemplatePkg() bool {
+	p := base.Ctxt.Pkgpath
+	return p == "text/template" || p == "html/template"
+}
+
 func (s *fsum) container(t *types.Type) bool {
 	switch t.Kind() {
 	case types.TSLICE, types.TMAP, types.TCHAN:
@@ -1071,6 +1079,9 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		if !tracked {
 			return -1
 		}
+		if isTemplate(n.Type()) && !inTemplatePkg() {
+			return s.unknown(n.Type())
+		}
 		return s.temp()
 	case ir.OMAKESLICE, ir.OMAKEMAP, ir.OMAKECHAN:
 		n := n.(*ir.MakeExpr)
@@ -1104,6 +1115,9 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		x := s.expr(n.X)
 		if !tracked {
 			return -1
+		}
+		if isTemplate(n.Type()) && !inTemplatePkg() {
+			return s.unknown(n.Type())
 		}
 		if x < 0 {
 			return s.temp()

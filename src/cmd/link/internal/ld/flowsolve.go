@@ -24,6 +24,7 @@ import (
 	"math/bits"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,6 +49,7 @@ const (
 	lTop                  // any value
 	lTopStr               // any string
 	lR                    // everything in R
+	lTmpl                 // a template of the set made at call site node
 )
 
 type flabel struct {
@@ -147,6 +149,8 @@ type flowSolver struct {
 	tmplCalls  []tmplCall
 	later      []flowLater
 	indirect   string // a template text entry used as a func value
+	tmplRefl   string // a template text entry or Execute reflection can call
+	tmplAPIs   map[loader.Sym]string
 	mismatches []string
 	nosums     []string
 	unknownOps map[string]int // OpUnknown ops by package
@@ -176,10 +180,12 @@ type fmethod struct {
 	ifn, tfn loader.Sym
 }
 
-// A tmplCall is a static call into text/template or html/template from
-// outside them.
+// A tmplCall is a call into text/template or html/template from outside
+// them: a static call at site, or a dynamic one with site -1 and caller 0.
+// A method's receiver is its first arg.
 type tmplCall struct {
 	callee, caller loader.Sym
+	site           int32
 	args           []int32
 }
 
@@ -197,6 +203,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, derived: map[[2]int32]int32{},
 		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
+		tmplAPIs: map[loader.Sym]string{},
 	}
 	s.R = s.newNode()
 	s.panics = s.newNode()
@@ -596,6 +603,9 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 		return
 	}
 	s.reflF[fn] = true
+	if s.tmplRefl == "" && tmplRuns(s.tmplAPIOf(fn)) {
+		s.tmplRefl = s.ldr.SymName(fn)
+	}
 	nin := int32(f.sum.NParam - f.sum.NResult)
 	for i := int32(0); i < nin; i++ {
 		if f.used[i] {
@@ -1039,6 +1049,63 @@ var textPreserving = map[string]bool{
 
 func isTmplPkg(p string) bool { return p == "text/template" || p == "html/template" }
 
+func (s *flowSolver) tmplAPIOf(fn loader.Sym) string {
+	api, ok := s.tmplAPIs[fn]
+	if !ok {
+		api = tmplAPI(s.ldr.SymName(fn))
+		s.tmplAPIs[fn] = api
+	}
+	return api
+}
+
+// tmplAPI returns the name of a function in its template package, as
+// "New" or "(*Template).Parse", or "" for one in another package.
+func tmplAPI(name string) string {
+	p := symPkg(name)
+	if !isTmplPkg(p) {
+		return ""
+	}
+	return name[len(p)+1:]
+}
+
+// tmplRuns reports whether the template API function api adds text to
+// its receiver's set or runs it.
+func tmplRuns(api string) bool {
+	switch api {
+	case "(*Template).Parse", "(*Template).Delims", "(*Template).ParseFiles", "(*Template).ParseGlob",
+		"(*Template).ParseFS", "(*Template).AddParseTree", "(*Template).Execute", "(*Template).ExecuteTemplate":
+		return true
+	}
+	return false
+}
+
+// tmplResult models the template that the call c of callee returns. The
+// funcs that make a set give a new set label, and the funcs and methods
+// that return a template of the set of their first arg pass its labels
+// on, instead of what the template packages return, which mixes the sets.
+func (s *flowSolver) tmplResult(c int32, callee loader.Sym) {
+	call := &s.calls[c]
+	if len(call.results) == 0 || call.results[0] < 0 {
+		return
+	}
+	r := call.results[0]
+	switch tmplAPI(s.ldr.SymName(callee)) {
+	case "New", "ParseFiles", "ParseGlob", "ParseFS":
+		s.addLabel(r, s.label(flabel{kind: lTmpl, node: c}))
+	case "Must", "(*Template).New", "(*Template).Lookup", "(*Template).Option", "(*Template).Funcs",
+		"(*Template).Delims", "(*Template).Parse", "(*Template).Clone", "(*Template).AddParseTree",
+		"(*Template).ParseFiles", "(*Template).ParseGlob", "(*Template).ParseFS":
+		if len(call.args) == 0 || call.args[0] < 0 {
+			s.addLabel(r, s.top)
+		} else {
+			s.edge(call.args[0], r)
+		}
+	default:
+		return
+	}
+	call.results = append([]int32{-1}, call.results[1:]...)
+}
+
 // ops adds the constraints of f's ops.
 func (s *flowSolver) ops(f *flowFunc) {
 	ldr := s.ldr
@@ -1118,7 +1185,8 @@ func (s *flowSolver) ops(f *flowFunc) {
 			c := s.site(list(args), list(results), -1)
 			s.calls[c].static = true
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
-				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, args: s.calls[c].args})
+				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, site: c, args: s.calls[c].args})
+				s.tmplResult(c, callee)
 			}
 			if textPreserving[ldr.SymName(callee)] && len(args) == 1 && len(results) == 1 {
 				if args[0] >= 0 && results[0] >= 0 {
@@ -1403,6 +1471,13 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 	}
 	s.bound[key] = struct{}{}
 	call := &s.calls[c]
+	if !call.static && tmplRuns(s.tmplAPIOf(fn)) {
+		args := call.args
+		if recv >= 0 {
+			args = append([]int32{recv}, args...)
+		}
+		s.tmplCalls = append(s.tmplCalls, tmplCall{callee: fn, site: -1, args: args})
+	}
 	f := s.fn(fn)
 	if f == nil {
 		s.stats.nosum++
@@ -1870,8 +1945,8 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	edges -= cons
 	sumPts := 0
-	var byKind [lR + 1]int
-	var labelsByKind [lR + 1]int
+	var byKind [lTmpl + 1]int
+	var labelsByKind [lTmpl + 1]int
 	for v := range s.pts {
 		if s.parent[v] != int32(v) {
 			continue
@@ -2012,7 +2087,7 @@ func (s *flowSolver) reportBig() {
 	}
 	fmt.Printf("flowsolve: roots by labels: %s\n", strings.Join(hs, " "))
 	for _, r := range roots[:min(len(roots), 15)] {
-		var k [lR + 1]int
+		var k [lTmpl + 1]int
 		for _, l := range s.labelsOf(r) {
 			k[s.labels[l].kind]++
 		}
@@ -2045,6 +2120,8 @@ func (s *flowSolver) describe(l int32) string {
 		return "top"
 	case lTopStr:
 		return "topstr"
+	case lTmpl:
+		return fmt.Sprintf("template set %d", lab.node)
 	}
 	return "R"
 }
@@ -2395,57 +2472,143 @@ func (f *strFlow) strs(n int32) (out []string, unknown bool) {
 	return out, unknown || f.unk[r]
 }
 
-// templates returns the texts the program adds to templates from outside
-// the template packages, the names those texts can look up, and why the
-// texts are not all known ("" if they are).
+// templates returns the texts the program adds to the templates it runs
+// from outside the template packages, the names those texts can look up,
+// and why the texts are not all known ("" if they are).
+//
+// Templates are labeled by the set they belong to, and only the texts of
+// the sets that something executes count. Templates of an unknown set
+// count as run, and running one runs every set.
 func (s *flowSolver) templates() (texts []string, names map[string]bool, dynamic string) {
 	ldr := s.ldr
 	var q []int32
 	for _, tc := range s.tmplCalls {
-		for _, a := range tc.args {
-			if a >= 0 {
-				q = append(q, a)
+		switch tmplAPI(ldr.SymName(tc.callee)) {
+		case "(*Template).Parse", "(*Template).Delims":
+			for i, a := range tc.args {
+				if i > 0 && a >= 0 {
+					q = append(q, a)
+				}
 			}
 		}
 	}
 	f := s.solveStrings(q)
+	type tmplSet struct {
+		texts   []string
+		dynamic string
+	}
+	sets := map[int32]*tmplSet{}
+	set := func(l int32) *tmplSet {
+		if sets[l] == nil {
+			sets[l] = new(tmplSet)
+		}
+		return sets[l]
+	}
+	run := map[int32]bool{-1: true}
+	runAll := false
+	// setsOf returns the set labels of the templates at node a, with -1
+	// if some are of an unknown set.
+	setsOf := func(a int32) []int32 {
+		if a < 0 {
+			return []int32{-1}
+		}
+		var ls []int32
+		unknown := false
+		for _, l := range s.labelsOf(s.find(a)) {
+			switch s.labels[l].kind {
+			case lTmpl:
+				ls = append(ls, l)
+			case lTop, lR:
+				unknown = true
+			}
+		}
+		if unknown || len(ls) == 0 {
+			ls = append(ls, -1)
+		}
+		return ls
+	}
 	var delims [][2][]string
 	for _, tc := range s.tmplCalls {
 		name := ldr.SymName(tc.callee)
-		where := name + " in " + ldr.SymName(tc.caller)
-		if !ldr.AttrReachable(tc.caller) && !isInitFunc(ldr.SymName(tc.caller)) {
-			continue
+		where := "a dynamic call of " + name
+		if tc.caller != 0 {
+			if !ldr.AttrReachable(tc.caller) && !isInitFunc(ldr.SymName(tc.caller)) {
+				continue
+			}
+			where = name + " in " + ldr.SymName(tc.caller)
 		}
-		i := strings.LastIndexByte(name, '.')
-		switch name[i+1:] {
-		case "Parse":
+		api := tmplAPI(name)
+		var recv []int32
+		if strings.HasPrefix(api, "(*Template).") {
+			if len(tc.args) == 0 {
+				continue
+			}
+			recv = setsOf(tc.args[0])
+		}
+		switch api {
+		case "(*Template).Parse":
 			if len(tc.args) < 2 || tc.args[1] < 0 {
-				dynamic = "untracked text of " + where
+				for _, l := range recv {
+					set(l).dynamic = "untracked text of " + where
+				}
 				continue
 			}
 			ss, unk := f.strs(tc.args[1])
-			if unk {
-				dynamic = "text of " + where
+			for _, l := range recv {
+				st := set(l)
+				st.texts = append(st.texts, ss...)
+				if unk {
+					st.dynamic = "text of " + where
+				}
 			}
-			texts = append(texts, ss...)
-		case "Delims":
+		case "(*Template).Delims":
 			if len(tc.args) < 3 || tc.args[1] < 0 || tc.args[2] < 0 {
 				continue
 			}
 			l, u1 := f.strs(tc.args[1])
 			r, u2 := f.strs(tc.args[2])
 			if u1 || u2 {
-				dynamic = "delims of " + where
+				for _, x := range recv {
+					set(x).dynamic = "delims of " + where
+				}
 			}
 			delims = append(delims, [2][]string{l, r})
-		case "ParseFiles", "ParseGlob", "ParseFS", "AddParseTree":
-			dynamic = where
+		case "(*Template).ParseFiles", "(*Template).ParseGlob", "(*Template).ParseFS", "(*Template).AddParseTree":
+			for _, l := range recv {
+				set(l).dynamic = where
+			}
+		case "ParseFiles", "ParseGlob", "ParseFS":
+			if l, ok := s.labelOf[flabel{kind: lTmpl, node: tc.site}]; ok && tc.site >= 0 {
+				set(l).dynamic = where
+			}
+		case "(*Template).Execute", "(*Template).ExecuteTemplate":
+			for _, l := range recv {
+				run[l] = true
+				runAll = runAll || l == -1
+			}
 		}
+	}
+	ls := make([]int32, 0, len(sets))
+	for l := range sets {
+		ls = append(ls, l)
+	}
+	slices.Sort(ls)
+	for _, l := range ls {
+		if st := sets[l]; runAll || run[l] {
+			texts = append(texts, st.texts...)
+			if dynamic == "" {
+				dynamic = st.dynamic
+			}
+		}
+	}
+	if s.tmplRefl != "" {
+		dynamic = "reflection can call " + s.tmplRefl
 	}
 	if s.indirect != "" {
 		dynamic = s.indirect
 	}
-	sort.Strings(texts)
+	slices.Sort(texts)
+	texts = slices.Compact(texts)
 	names = map[string]bool{}
 	pairs := [][2]string{{"", ""}}
 	for _, d := range delims {

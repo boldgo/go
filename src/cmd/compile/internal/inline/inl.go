@@ -1071,6 +1071,22 @@ func parsePos(pos src.XPos, posTmp []src.Pos) ([]src.Pos, src.Pos) {
 // indicates that the 'cannot inline' reason should be logged.
 //
 // Preconditions: CanInline(callee) has already been called.
+func isTemplatePkg(p string) bool { return p == "text/template" || p == "html/template" }
+
+// templateAPI reports whether fn is an exported func or method of
+// text/template or html/template.
+func templateAPI(fn *ir.Func) bool {
+	s := fn.Sym()
+	if s == nil || s.Pkg == nil || !isTemplatePkg(s.Pkg.Path) {
+		return false
+	}
+	name := s.Name
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	return types.IsExported(name)
+}
+
 func canInlineCallExpr(callerfn *ir.Func, n *ir.CallExpr, callee *ir.Func, bigCaller, closureCalledOnce bool, log bool) (bool, int32, bool) {
 	if callee.Inl == nil {
 		// callee is never inlinable.
@@ -1129,6 +1145,16 @@ func canInlineCallExpr(callerfn *ir.Func, n *ir.CallExpr, callee *ir.Func, bigCa
 		if log && logopt.Enabled() {
 			logopt.LogOpt(n.Pos(), "cannotInlineCall", "inline", ir.FuncName(callerfn),
 				fmt.Sprintf(`call to into runtime package function %s in -d=checkptr build`, ir.PkgFuncName(callee)))
+		}
+		return false, 0, false
+	}
+
+	if base.Debug.FlowSum != 0 && templateAPI(callee) && !isTemplatePkg(base.Ctxt.Pkgpath) {
+		// The flow summaries see the template API as calls, to tell the
+		// template sets apart.
+		if log && logopt.Enabled() {
+			logopt.LogOpt(n.Pos(), "cannotInlineCall", "inline", ir.FuncName(callerfn),
+				fmt.Sprintf(`call to template function %s in -d=flowsum build`, ir.PkgFuncName(callee)))
 		}
 		return false, 0, false
 	}
