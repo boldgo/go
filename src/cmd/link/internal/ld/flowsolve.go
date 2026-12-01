@@ -600,7 +600,9 @@ func (s *flowSolver) reflType(t loader.Sym) {
 	}
 	if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
 		relocs := ldr.Relocs(t)
-		s.reflType(decodeRelocSym(ldr, t, &relocs, int32(4*arch.PtrSize+12)))
+		if r := decodeReloc(ldr, t, &relocs, int32(4*arch.PtrSize+12)); r.Reloc != nil {
+			s.reflType(r.Sym())
+		}
 	}
 }
 
