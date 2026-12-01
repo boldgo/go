@@ -24,6 +24,7 @@ import (
 	"os"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -1561,6 +1562,9 @@ func (ctxt *Link) flowSolve(mode int) {
 		byKind[lType], labelsByKind[lType], byKind[lFunc], labelsByKind[lFunc], byKind[lObj], labelsByKind[lObj], byKind[lDict], labelsByKind[lDict], byKind[lStr], labelsByKind[lStr],
 		byKind[lMethod], labelsByKind[lMethod], byKind[lIMethod], labelsByKind[lIMethod], byKind[lBox], labelsByKind[lBox], byKind[lTop], labelsByKind[lTop], byKind[lR])
 	s.reportBig()
+	if *flagFlowTrace != "" {
+		s.trace(*flagFlowTrace)
+	}
 	rTop := false
 	var why []string
 	for _, l := range s.pts[s.find(s.R)] {
@@ -1605,19 +1609,49 @@ func (ctxt *Link) flowSolve(mode int) {
 	s.reportTemplates()
 }
 
-// reportBig prints the nodes with the most labels and whose they are.
-func (s *flowSolver) reportBig() {
+// namer returns a function naming nodes by what they stand for.
+func (s *flowSolver) namer() func(int32) string {
 	type owner struct {
 		base int32
-		fn   loader.Sym
+		f    *flowFunc
 	}
 	var owners []owner
 	for _, f := range s.funcs {
 		if f != nil {
-			owners = append(owners, owner{f.base, f.sym})
+			owners = append(owners, owner{f.base, f})
 		}
 	}
 	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
+	special := map[int32]string{s.R: "R", s.panics: "panics"}
+	for k, n := range s.fields {
+		special[n] = fmt.Sprintf("field %s.%d", s.nameStr[k[0]], k[1])
+	}
+	for g, n := range s.globals {
+		special[n] = "global " + s.ldr.SymName(g)
+	}
+	for l, p := range s.parts {
+		if p >= 0 {
+			lab := s.labels[l]
+			for k := int32(0); k < 3; k++ {
+				special[p+k] = fmt.Sprintf("part %d of obj %s@%d", k, s.ldr.SymName(lab.sym), lab.node)
+			}
+		}
+	}
+	return func(v int32) string {
+		if w, ok := special[v]; ok {
+			return w
+		}
+		i := sort.Search(len(owners), func(i int) bool { return owners[i].base > v }) - 1
+		if i >= 0 && v-owners[i].base < int32(owners[i].f.sum.NNodes) {
+			return fmt.Sprintf("%s n%d", s.ldr.SymName(owners[i].f.sym), v-owners[i].base)
+		}
+		return fmt.Sprintf("node %d", v)
+	}
+}
+
+// reportBig prints the nodes with the most labels and whose they are.
+func (s *flowSolver) reportBig() {
+	name := s.namer()
 	var roots []int32
 	for v := range s.pts {
 		if s.parent[v] == int32(v) && len(s.pts[v]) > 0 {
@@ -1645,14 +1679,64 @@ func (s *flowSolver) reportBig() {
 		for _, l := range s.pts[r] {
 			k[s.labels[l].kind]++
 		}
-		who := "-"
-		i := sort.Search(len(owners), func(i int) bool { return owners[i].base > r }) - 1
-		if r == s.R {
-			who = "R"
-		} else if i >= 0 && r-owners[i].base < int32(s.funcs[owners[i].fn].sum.NNodes) {
-			who = fmt.Sprintf("%s n%d", s.ldr.SymName(owners[i].fn), r-owners[i].base)
+		fmt.Printf("flowsolve: big %d labels (type %d func %d obj %d method %d box %d) adj %d: %s\n", len(s.pts[r]), k[lType], k[lFunc], k[lObj], k[lMethod], k[lBox], len(s.adj[r]), name(r))
+	}
+}
+
+// trace prints how the first type label of the node spec, "func:node",
+// got there: the chains of edges from where it entered, through nodes
+// that all hold it.
+func (s *flowSolver) trace(spec string) {
+	i := strings.LastIndexByte(spec, ':')
+	k, err := strconv.Atoi(spec[i+1:])
+	var f *flowFunc
+	if i > 0 && err == nil {
+		f = s.funcs[s.ldr.Lookup(spec[:i], abiInternalVer)]
+	}
+	if f == nil || k < 0 || k >= f.sum.NNodes {
+		fmt.Printf("flowtrace: no node %s\n", spec)
+		return
+	}
+	r := s.find(f.base + int32(k))
+	l := int32(-1)
+	for _, x := range s.pts[r] {
+		if s.labels[x].kind == lType {
+			l = x
+			break
 		}
-		fmt.Printf("flowsolve: big %d labels (type %d func %d obj %d method %d box %d) adj %d: %s\n", len(s.pts[r]), k[lType], k[lFunc], k[lObj], k[lMethod], k[lBox], len(s.adj[r]), who)
+	}
+	if l < 0 {
+		fmt.Printf("flowtrace: %s holds no type\n", spec)
+		return
+	}
+	name := s.namer()
+	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.ldr.SymName(s.labels[l].sym), len(s.pts[r]))
+	start, rev := s.reverse(false)
+	next := map[int32]int32{r: -1}
+	queue := []int32{r}
+	nsrc := 0
+	for len(queue) > 0 && nsrc < 5 {
+		v := queue[0]
+		queue = queue[1:]
+		pred := false
+		for _, u := range rev[start[v]:start[v+1]] {
+			if !s.has(u, l) {
+				continue
+			}
+			pred = true
+			if _, ok := next[u]; !ok {
+				next[u] = v
+				queue = append(queue, u)
+			}
+		}
+		if pred {
+			continue
+		}
+		nsrc++
+		fmt.Printf("flowtrace: from %s\n", name(v))
+		for v = next[v]; v >= 0; v = next[v] {
+			fmt.Printf("flowtrace:   -> %s (%d labels)\n", name(v), len(s.pts[v]))
+		}
 	}
 }
 
@@ -1691,6 +1775,59 @@ func (s *flowSolver) anyValue(r int32) bool {
 	return false
 }
 
+// reverse returns the edges of the roots reversed: the sources of root v
+// are rev[start[v]:start[v+1]]. With concats, the parts of a
+// concatenation are sources of its result.
+func (s *flowSolver) reverse(concats bool) (start, rev []int32) {
+	n := int32(len(s.parent))
+	start = make([]int32, n+1)
+	for v := int32(0); v < n; v++ {
+		if s.parent[v] == v {
+			for _, a := range s.adj[v] {
+				if a >= 0 {
+					start[s.find(a)+1]++
+				}
+			}
+		}
+	}
+	if concats {
+		for _, c := range s.concats {
+			start[s.find(c.dst)+1] += int32(len(c.parts))
+		}
+	}
+	for v := int32(0); v < n; v++ {
+		start[v+1] += start[v]
+	}
+	rev = make([]int32, start[n])
+	fill := append([]int32(nil), start[:n]...)
+	for v := int32(0); v < n; v++ {
+		if s.parent[v] == v {
+			for _, a := range s.adj[v] {
+				if a >= 0 {
+					t := s.find(a)
+					rev[fill[t]] = v
+					fill[t]++
+				}
+			}
+		}
+	}
+	if concats {
+		for _, c := range s.concats {
+			d := s.find(c.dst)
+			for _, p := range c.parts {
+				if p >= 0 {
+					p = s.find(p)
+				} else {
+					p = d
+				}
+				rev[fill[d]] = p
+				fill[d]++
+			}
+		}
+	}
+	return start, rev
+}
+
 // A strFlow holds the strings of the nodes that reach a set of nodes.
 // Strings matter only as template texts, so they flow apart from the
 // other labels, once those are solved, over the edges that reach the
@@ -1705,47 +1842,7 @@ type strFlow struct {
 
 func (s *flowSolver) solveStrings(q []int32) *strFlow {
 	n := int32(len(s.parent))
-	start := make([]int32, n+1)
-	for v := int32(0); v < n; v++ {
-		if s.parent[v] == v {
-			for _, a := range s.adj[v] {
-				if a >= 0 {
-					start[s.find(a)+1]++
-				}
-			}
-		}
-	}
-	for _, c := range s.concats {
-		start[s.find(c.dst)+1] += int32(len(c.parts))
-	}
-	for v := int32(0); v < n; v++ {
-		start[v+1] += start[v]
-	}
-	rev := make([]int32, start[n])
-	fill := append([]int32(nil), start[:n]...)
-	for v := int32(0); v < n; v++ {
-		if s.parent[v] == v {
-			for _, a := range s.adj[v] {
-				if a >= 0 {
-					t := s.find(a)
-					rev[fill[t]] = v
-					fill[t]++
-				}
-			}
-		}
-	}
-	for _, c := range s.concats {
-		d := s.find(c.dst)
-		for _, p := range c.parts {
-			if p >= 0 {
-				p = s.find(p)
-			} else {
-				p = d
-			}
-			rev[fill[d]] = p
-			fill[d]++
-		}
-	}
+	start, rev := s.reverse(true)
 	f := &strFlow{s: s, in: make([]bool, n), pts: map[int32][]int32{}, seen: map[[2]int32]bool{}}
 	var stack []int32
 	for _, x := range q {
