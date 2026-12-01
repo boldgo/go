@@ -24,6 +24,7 @@ import (
 	"math/bits"
 	"os"
 	"runtime"
+	"runtime/pprof"
 	"slices"
 	"sort"
 	"strconv"
@@ -1876,6 +1877,9 @@ func (s *flowSolver) solve() {
 			f := s.pending[len(s.pending)-1]
 			s.pending = s.pending[:len(s.pending)-1]
 			s.ops(f)
+			if !*flagFlowWhy && *flagFlowTrace == "" {
+				f.sum.Ops, f.sum.Strs, f.syms, f.subst = nil, nil, nil, nil
+			}
 			continue
 		}
 		n := s.work[len(s.work)-1]
@@ -1942,6 +1946,13 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	fmt.Printf("flowsolve: %d reachable Go functions without a summary: %s\n", nmissing, strings.Join(missing, " "))
 	s.solve()
+	if *memprofile != "" {
+		// The solver's memory is gone by the time the link's profile is written.
+		if f, err := os.Create(*memprofile + ".flow"); err == nil {
+			pprof.WriteHeapProfile(f)
+			f.Close()
+		}
+	}
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
 	edges, cons := 0, len(s.cons)
