@@ -1612,6 +1612,10 @@ func (s *flowSolver) unknownCall(c, top int32) {
 	if call.name >= 0 {
 		refl := s.tmplRefl
 		for _, fn := range s.implementers(call.name) {
+			// A method of another signature is not a target.
+			if f := s.fn(fn); f != nil && (int(f.sum.NParam-f.sum.NResult) != 1+len(call.args) || int(f.sum.NResult) != len(call.results)) {
+				continue
+			}
 			s.bindR(fn, -1)
 		}
 		if refl == "" && s.tmplRefl != "" {
