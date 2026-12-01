@@ -77,6 +77,7 @@ func (s *fsum) dump(fn, sum *obj.LSym) {
 
 type fsum struct {
 	fn     *ir.Func
+	byrefs []int
 	nodes  map[*ir.Name]int32
 	next   int32
 	nparam int
@@ -93,6 +94,9 @@ type fsum struct {
 
 func (s *fsum) init() {
 	for _, f := range s.fn.Type().RecvParamsResults() {
+		if s.byref(f.Type) {
+			s.byrefs = append(s.byrefs, int(s.next))
+		}
 		if n, ok := f.Nname.(*ir.Name); ok && n != nil && !ir.IsBlank(n) {
 			s.nodes[n] = s.next
 			if n.Sym() != nil && n.Sym().Name == ".dict" {
@@ -243,6 +247,10 @@ func (s *fsum) finish() *obj.LSym {
 	b = binary.AppendUvarint(b, uint64(s.nparam))
 	b = binary.AppendUvarint(b, uint64(len(s.fn.ClosureVars)))
 	b = binary.AppendUvarint(b, uint64(s.next))
+	b = binary.AppendUvarint(b, uint64(len(s.byrefs)))
+	for _, i := range s.byrefs {
+		b = binary.AppendUvarint(b, uint64(i))
+	}
 	b = binary.AppendUvarint(b, uint64(len(s.strs)))
 	for _, v := range s.strs {
 		b = binary.AppendUvarint(b, uint64(len(v)))
@@ -452,7 +460,11 @@ func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
 		return
 	}
 	if src >= 0 {
-		s.op(flowsum.OpCopy, int64(dst), int64(src))
+		if s.byref(dt) {
+			s.op(flowsum.OpAlias, int64(dst), int64(src))
+		} else {
+			s.op(flowsum.OpCopy, int64(dst), int64(src))
+		}
 	}
 	if st != nil && dt.IsInterface() && !st.IsInterface() && st.Kind() != types.TNIL && !st.IsUntyped() {
 		if st.HasShape() {
@@ -461,6 +473,55 @@ func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
 			s.op(flowsum.OpType, int64(dst), s.sym(typeSym(st)))
 		}
 	}
+}
+
+// byref reports whether a value of type t stands for what it points to,
+// so that its copies alias.
+func (s *fsum) byref(t *types.Type) bool {
+	switch {
+	case t.IsShape():
+		return t.HasPointers()
+	case t.IsPtr():
+		return !isTemplate(t) && s.tracked(t)
+	case t.IsArray():
+		return s.byref(t.Elem())
+	}
+	return false
+}
+
+// fieldNode returns a node for the field key.i of type ft: a load of it,
+// or a node aliasing it if ft is byref.
+func (s *fsum) fieldNode(key, i int64, ft *types.Type) int32 {
+	t := s.temp()
+	if s.byref(ft) {
+		s.op(flowsum.OpAliasField, int64(t), key, i)
+	} else {
+		s.op(flowsum.OpLoadField, int64(t), key, i)
+	}
+	return t
+}
+
+func (s *fsum) storeField(key, i int64, src int32, st, ft *types.Type) {
+	t := s.temp()
+	if s.byref(ft) {
+		s.op(flowsum.OpAliasField, int64(t), key, i)
+		s.conv(t, src, st, ft)
+		return
+	}
+	s.conv(t, src, st, ft)
+	s.op(flowsum.OpStoreField, key, i, int64(t))
+}
+
+// globalNode returns a node for the global n: a load of it, or a node
+// aliasing it if its type is byref.
+func (s *fsum) globalNode(n *ir.Name) int32 {
+	t := s.temp()
+	g := s.sym(n.Linksym())
+	s.op(flowsum.OpLoadGlobal, int64(t), g)
+	if s.byref(n.Type()) {
+		s.op(flowsum.OpStoreGlobal, g, int64(t))
+	}
+	return t
 }
 
 // store flows src, a value of type st, into the location lhs.
@@ -482,9 +543,7 @@ func (s *fsum) store(lhs ir.Node, src int32, st *types.Type) {
 			s.escape(src)
 			return
 		}
-		t := s.temp()
-		s.conv(t, src, st, lhs.Type())
-		s.op(flowsum.OpStoreField, key, i, int64(t))
+		s.storeField(key, i, src, st, lhs.Type())
 	case ir.OINDEX:
 		lhs := lhs.(*ir.IndexExpr)
 		s.discard(lhs.Index)
@@ -526,6 +585,10 @@ func (s *fsum) storeGlobal(n *ir.Name, src int32, st *types.Type) {
 	if !s.tracked(n.Type()) {
 		return
 	}
+	if s.byref(n.Type()) {
+		s.conv(s.globalNode(n), src, st, n.Type())
+		return
+	}
 	t := s.temp()
 	s.conv(t, src, st, n.Type())
 	s.op(flowsum.OpStoreGlobal, s.sym(n.Linksym()), int64(t))
@@ -540,6 +603,11 @@ func (s *fsum) storeElem(c int32, part int, src int32, st, et *types.Type) {
 		return
 	}
 	t := s.temp()
+	if s.byref(et) {
+		s.op(flowsum.OpAliasElem, int64(t), int64(c), int64(part))
+		s.conv(t, src, st, et)
+		return
+	}
 	s.conv(t, src, st, et)
 	s.op(flowsum.OpStoreElem, int64(c), int64(part), int64(t))
 }
@@ -553,7 +621,11 @@ func (s *fsum) loadElem(c int32, part int, et *types.Type) int32 {
 		s.op(flowsum.OpUnknown, int64(t))
 		return t
 	}
-	s.op(flowsum.OpLoadElem, int64(t), int64(c), int64(part))
+	if s.byref(et) {
+		s.op(flowsum.OpAliasElem, int64(t), int64(c), int64(part))
+	} else {
+		s.op(flowsum.OpLoadElem, int64(t), int64(c), int64(part))
+	}
 	return t
 }
 
@@ -648,9 +720,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			if !tracked {
 				return -1
 			}
-			t := s.temp()
-			s.op(flowsum.OpLoadGlobal, int64(t), s.sym(n.Linksym()))
-			return t
+			return s.globalNode(n)
 		}
 		if !tracked && n != s.dict {
 			return -1
@@ -706,9 +776,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		if !ok {
 			return s.unknown()
 		}
-		t := s.temp()
-		s.op(flowsum.OpLoadField, int64(t), key, i)
-		return t
+		return s.fieldNode(key, i, n.Type())
 	case ir.ODOTTYPE, ir.ODOTTYPE2:
 		n := n.(*ir.TypeAssertExpr)
 		x := s.expr(n.X)
@@ -1038,9 +1106,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			}
 			for i, g := range n.Type().Fields() {
 				if g == f {
-					t := s.temp()
-					s.conv(t, x, sk.Value.Type(), f.Type)
-					s.op(flowsum.OpStoreField, key, int64(i), int64(t))
+					s.storeField(key, int64(i), x, sk.Value.Type(), f.Type)
 					break
 				}
 			}
@@ -1132,8 +1198,9 @@ func (s *fsum) addr(x ir.Node) int32 {
 				return -1
 			}
 			t := s.temp()
-			s.op(flowsum.OpLoadGlobal, int64(t), s.sym(x.Linksym()))
-			s.op(flowsum.OpStoreGlobal, s.sym(x.Linksym()), int64(t))
+			g := s.sym(x.Linksym())
+			s.op(flowsum.OpLoadGlobal, int64(t), g)
+			s.op(flowsum.OpStoreGlobal, g, int64(t))
 			return t
 		}
 		if !tracked {
@@ -1200,7 +1267,7 @@ func (s *fsum) closure(n *ir.ClosureExpr) int32 {
 			continue
 		}
 		byref := int64(1)
-		if cv.Byval() {
+		if cv.Byval() && !s.byref(cv.Type()) {
 			byref = 0
 		}
 		s.op(flowsum.OpCapture, s.sym(fn.Linksym()), int64(i), int64(src), byref)

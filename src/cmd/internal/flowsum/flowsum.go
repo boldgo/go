@@ -8,13 +8,16 @@
 // A summary is the data of the function's AuxFlow symbol:
 //
 //	version nparam nclosure nnodes
+//	nbyref slot...
 //	nstrs (len bytes)...
 //	nops op...
 //	nsyms, then one zero byte per symbol
 //
 // The symbols are the relocations of the AuxFlow symbol, one at each of
 // the trailing bytes. An op is its code followed by its operands, all
-// unsigned varints, laid out by the op's format.
+// unsigned varints, laid out by the op's format. The byref slots are the
+// params and results whose values stand for what they point to: a call
+// aliases them with its arguments and results instead of copying.
 package flowsum
 
 import (
@@ -132,6 +135,7 @@ type Summary struct {
 	NParam   int // receiver, params and results
 	NClosure int // closure variables, the nodes after the params
 	NNodes   int
+	Byref    []int // param and result slots that alias
 	Strs     []string
 	Ops      []Op
 	NSyms    int
@@ -164,6 +168,13 @@ func Decode(data []byte) (*Summary, error) {
 		return nil, fmt.Errorf("flowsum: version %d, want %d", v, Version)
 	}
 	s := &Summary{NParam: int(d.uint()), NClosure: int(d.uint()), NNodes: int(d.uint())}
+	nb := d.uint()
+	if nb > uint64(s.NParam) {
+		return nil, errBad
+	}
+	for range nb {
+		s.Byref = append(s.Byref, int(d.uint()))
+	}
 	ns := d.uint()
 	if ns > uint64(len(data)) {
 		return nil, errBad
