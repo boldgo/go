@@ -180,9 +180,11 @@ func (s *fsum) tracked(t *types.Type) bool {
 		r = true
 	case types.TSTRING:
 		r = Mode() >= 2
+	case types.TSTRUCT:
+		r = reflHandle(t)
 	case types.TPTR:
 		e := t.Elem()
-		r = isTemplate(t) || e.Kind() != types.TSTRUCT && s.tracked(e) || e.IsShape() && e.HasPointers()
+		r = isTemplate(t) || (e.Kind() != types.TSTRUCT || reflHandle(e)) && s.tracked(e) || e.IsShape() && e.HasPointers()
 	case types.TSLICE, types.TARRAY, types.TCHAN:
 		r = s.tracked(t.Elem())
 	case types.TMAP:
@@ -193,6 +195,30 @@ func (s *fsum) tracked(t *types.Type) bool {
 	}
 	s.track[t] = r
 	return r
+}
+
+// isReflPkg reports whether path is reflect or internal/reflectlite.
+func isReflPkg(path string) bool {
+	return path == "reflect" || path == "internal/reflectlite"
+}
+
+// reflHandle reports whether t is a reflect.Value, a reflect.MapIter or
+// an internal/reflectlite.Value, or a type defined as one of the Values,
+// or their shape. Outside the reflect packages, a value of such a type is
+// tracked as a handle: its labels are what it refers to.
+func reflHandle(t *types.Type) bool {
+	if t.Kind() != types.TSTRUCT || isReflPkg(base.Ctxt.Pkgpath) {
+		return false
+	}
+	if sym := t.Sym(); sym != nil && sym.Pkg != nil && isReflPkg(sym.Pkg.Path) && (sym.Name == "Value" || sym.Name == "MapIter" && sym.Pkg.Path == "reflect") {
+		return true
+	}
+	fs := t.Fields()
+	if len(fs) != 3 || fs[2].Embedded == 0 {
+		return false
+	}
+	f := fs[2].Type.Sym()
+	return f != nil && f.Name == "flag" && f.Pkg != nil && isReflPkg(f.Pkg.Path)
 }
 
 // isTemplate reports whether t is *text/template.Template or
@@ -1455,6 +1481,65 @@ func inlinedReflect(n *ir.InlinedCallExpr) bool {
 	return false
 }
 
+// inlinedReflCall summarizes n, the inlined body of a function of reflect
+// or reflectlite, as the call it replaced: the linker models the reflect
+// API, and the body is reflection's own code.
+func (s *fsum) inlinedReflCall(n *ir.InlinedCallExpr) ([]int32, bool) {
+	var params []ir.Node
+	var fn *obj.LSym
+	for _, st := range n.Init() {
+		switch st := st.(type) {
+		case *ir.AssignListStmt:
+			if st.Op() == ir.OAS2 && st.Def {
+				params = st.Lhs
+			}
+		case *ir.InlineMarkStmt:
+			fn = base.Ctxt.InlTree.InlinedFunction(int(st.Index))
+		}
+	}
+	if fn == nil {
+		return nil, false
+	}
+	ops := []int64{s.sym(fn), int64(len(params))}
+	for _, p := range params {
+		x := int32(-1)
+		if p, ok := p.(*ir.Name); ok && !ir.IsBlank(p) && s.tracked(p.Type()) {
+			x = s.node(p)
+		}
+		ops = append(ops, opt(x))
+	}
+	res := make([]int32, len(n.ReturnVars))
+	ops = append(ops, int64(len(res)))
+	for i, r := range n.ReturnVars {
+		res[i] = -1
+		if r, ok := r.(*ir.Name); ok && s.tracked(r.Type()) {
+			res[i] = s.node(r)
+		}
+		ops = append(ops, opt(res[i]))
+	}
+	s.op(flowsum.OpCall, ops...)
+	for i, r := range n.ReturnVars {
+		if res[i] >= 0 && r.Type().Kind() == types.TFUNC {
+			s.op(flowsum.OpUnknown, int64(res[i]))
+		}
+	}
+	return res, true
+}
+
+// reflFuncResults gives the func results of a call of reflect any func:
+// the iterators reflect makes call what they are given with values the
+// summaries do not see.
+func (s *fsum) reflFuncResults(res []int32, sig *types.Type) {
+	if isReflPkg(base.Ctxt.Pkgpath) {
+		return
+	}
+	for i, r := range sig.Results() {
+		if res[i] >= 0 && r.Type.Kind() == types.TFUNC {
+			s.op(flowsum.OpUnknown, int64(res[i]))
+		}
+	}
+}
+
 // callSkipInit evaluates the call n and returns the nodes of its results
 // (-1 for results that carry no label).
 func (s *fsum) callSkipInit(n ir.Node) []int32 {
@@ -1462,6 +1547,11 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 	case ir.OINLCALL:
 		n := n.(*ir.InlinedCallExpr)
 		refl := inlinedReflect(n)
+		if refl && s.inRefl == 0 && !isReflPkg(base.Ctxt.Pkgpath) {
+			if res, ok := s.inlinedReflCall(n); ok {
+				return res
+			}
+		}
 		if refl {
 			s.inRefl++
 		}
@@ -1560,6 +1650,9 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 		ops = append(ops, int64(len(resArgs)))
 		ops = append(ops, resArgs...)
 		s.op(flowsum.OpCall, ops...)
+		if callee.Sym().Pkg != nil && isReflPkg(callee.Sym().Pkg.Path) {
+			s.reflFuncResults(res, sig)
+		}
 	default:
 		ops = []int64{int64(fnode), int64(len(args))}
 		ops = append(ops, args...)

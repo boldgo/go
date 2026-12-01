@@ -86,6 +86,7 @@ type fcall struct {
 	args, results []int32
 	name          int32 // method name for interface calls
 	static        bool
+	refl          bool // in reflection's own code
 }
 
 type flowFunc struct {
@@ -227,6 +228,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.top = s.label(flabel{kind: lTop})
 	s.topStr = s.label(flabel{kind: lTopStr})
 	s.rl = s.label(flabel{kind: lR})
+	s.reflInit()
 	return s
 }
 
@@ -458,7 +460,7 @@ func (s *flowSolver) field(key, i int32) int32 {
 	n := s.newNode()
 	s.fields[[2]int32{k, i}] = n
 	s.keyFields[k] = append(s.keyFields[k], i)
-	if s.unsafeKeys[k] {
+	if s.unsafeKeys[k] || s.reflKey(k) {
 		s.joinR(n)
 	}
 	return n
@@ -1222,7 +1224,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 		case flowsum.OpCall:
 			args, results := op.Lists()
 			callee := sym(a[0])
-			c := s.site(list(args), list(results), -1)
+			c := s.site(list(args), list(results), -1, inReflect)
 			s.calls[c].static = true
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
 				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, site: c, args: s.calls[c].args})
@@ -1239,11 +1241,11 @@ func (s *flowSolver) ops(f *flowFunc) {
 			}
 		case flowsum.OpCallIface:
 			args, results := op.Lists()
-			c := s.site(list(args), list(results), s.methodName(sum.Strs[a[1]]))
+			c := s.site(list(args), list(results), s.methodName(sum.Strs[a[1]]), inReflect)
 			s.addCons(node(a[0]), fcons{kind: cCallIface, a: c})
 		case flowsum.OpCallFunc:
 			args, results := op.Lists()
-			c := s.site(list(args), list(results), -1)
+			c := s.site(list(args), list(results), -1, inReflect)
 			s.addCons(node(a[0]), fcons{kind: cCallFunc, a: c})
 		case flowsum.OpCapture:
 			g := s.fn(sym(a[0]))
@@ -1464,9 +1466,9 @@ func (s *flowSolver) partName(t loader.Sym, p int32) int32 {
 	return n
 }
 
-func (s *flowSolver) site(args, results []int32, name int32) int32 {
+func (s *flowSolver) site(args, results []int32, name int32, refl bool) int32 {
 	c := int32(len(s.calls))
-	s.calls = append(s.calls, fcall{args: args, results: results, name: name})
+	s.calls = append(s.calls, fcall{args: args, results: results, name: name, refl: refl})
 	return c
 }
 
@@ -1478,6 +1480,10 @@ func (s *flowSolver) copyElems(dst, src int32) {
 // call binds call site c to fn now if fn is reachable, else when it
 // becomes reachable.
 func (s *flowSolver) call(c int32, fn loader.Sym, recv int32) {
+	if !s.calls[c].refl && s.reflFn(fn) {
+		s.reflCall(c, fn, recv)
+		return
+	}
 	if !s.ldr.AttrReachable(fn) {
 		s.wait(flowLater{c: c, fn: fn, recv: recv})
 		return
@@ -1751,7 +1757,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			key := [2]int32{c.a, l}
 			if _, ok := s.derived[key]; !ok {
 				call := s.calls[c.a]
-				d := s.site(call.args, call.results, lab.name)
+				d := s.site(call.args, call.results, lab.name, call.refl)
 				s.derived[key] = d
 				s.addCons(lab.node, fcons{kind: cCallIface, a: d})
 			}
