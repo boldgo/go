@@ -21,6 +21,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"internal/abi"
+	"math/bits"
 	"os"
 	"runtime"
 	"sort"
@@ -104,6 +105,7 @@ type flowSolver struct {
 	done   []int32
 	queued []bool
 	bits   [][]uint64 // per node with many labels: the labels as a bitset
+	cnt    []int32    // per node: its number of labels
 	work   []int32
 
 	labels  []flabel
@@ -214,6 +216,7 @@ func (s *flowSolver) newNode() int32 {
 	s.done = append(s.done, 0)
 	s.queued = append(s.queued, false)
 	s.bits = append(s.bits, nil)
+	s.cnt = append(s.cnt, 0)
 	return n
 }
 
@@ -254,17 +257,47 @@ func (s *flowSolver) addLabel(n, l int32) {
 		return
 	}
 	s.pts[r] = append(s.pts[r], l)
+	s.cnt[r]++
 	if s.npts++; s.npts&0xffff == 0 {
 		s.tick()
 	}
 	if s.bits[r] != nil {
 		s.setBit(r, l)
 	} else if len(s.pts[r]) > 32 {
+		// A node with many labels keeps them as a bitset, and in pts
+		// only the ones not processed yet.
 		for _, x := range s.pts[r] {
 			s.setBit(r, x)
 		}
+		s.pts[r] = append([]int32(nil), s.pts[r][s.done[r]:]...)
+		s.done[r] = 0
 	}
 	s.push(r)
+}
+
+// labelsOf returns the labels of the root r.
+func (s *flowSolver) labelsOf(r int32) []int32 {
+	b := s.bits[r]
+	if b == nil {
+		return s.pts[r]
+	}
+	out := make([]int32, 0, s.cnt[r])
+	for w, x := range b {
+		for x != 0 {
+			out = append(out, int32(w*64+bits.TrailingZeros64(x)))
+			x &= x - 1
+		}
+	}
+	return out
+}
+
+// processed returns the labels of the root r its edges and constraints
+// have met: for a node with a bitset, all its labels.
+func (s *flowSolver) processed(r int32) []int32 {
+	if s.bits[r] != nil {
+		return s.labelsOf(r)
+	}
+	return s.pts[r][:s.done[r]]
 }
 
 func (s *flowSolver) setBit(r, l int32) {
@@ -305,6 +338,15 @@ func (s *flowSolver) edge(a, b int32) {
 	}
 	s.adj[ra] = append(s.adj[ra], rb)
 	s.nedges++
+	if b := s.bits[ra]; b != nil {
+		for w, x := range b {
+			for x != 0 {
+				s.addLabel(rb, int32(w*64+bits.TrailingZeros64(x)))
+				x &= x - 1
+			}
+		}
+		return
+	}
 	for i := 0; i < len(s.pts[ra]); i++ {
 		s.addLabel(rb, s.pts[ra][i])
 	}
@@ -324,20 +366,20 @@ func (s *flowSolver) union(a, b int32) {
 		s.joinR(ra)
 		return
 	}
-	if len(s.pts[ra])+len(s.adj[ra]) < len(s.pts[rb])+len(s.adj[rb]) {
+	if s.cnt[ra]+int32(len(s.adj[ra])) < s.cnt[rb]+int32(len(s.adj[rb])) {
 		ra, rb = rb, ra
 	}
 	s.stats.unions++
 	s.parent[rb] = ra
-	small := s.pts[rb]
+	small := s.labelsOf(rb)
 	s.pts[rb] = nil
+	s.cnt[rb] = 0
 	s.bits[rb] = nil
 	moved := s.adj[rb]
 	s.adj[rb] = nil
 	s.adj[ra] = append(s.adj[ra], moved...)
 	// The labels ra has processed have not met rb's edges and constraints.
-	for i := int32(0); i < s.done[ra] && i < int32(len(s.pts[ra])); i++ {
-		l := s.pts[ra][i]
+	for _, l := range s.processed(ra) {
 		for _, a := range moved {
 			if a >= 0 {
 				s.addLabel(a, l)
@@ -357,8 +399,8 @@ func (s *flowSolver) addCons(n int32, c fcons) {
 	s.onR = append(s.onR, false)
 	r := s.find(n)
 	s.adj[r] = append(s.adj[r], ^ci)
-	for i := int32(0); i < s.done[r] && i < int32(len(s.pts[r])); i++ {
-		s.apply(r, ci, s.pts[r][i])
+	for _, l := range s.processed(r) {
+		s.apply(r, ci, l)
 	}
 }
 
@@ -1467,8 +1509,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			s.onR[ci] = true
 			r := s.find(s.R)
 			s.adj[r] = append(s.adj[r], ^ci)
-			for i := int32(0); i < s.done[r] && i < int32(len(s.pts[r])); i++ {
-				s.apply(r, ci, s.pts[r][i])
+			for _, l := range s.processed(r) {
+				s.apply(r, ci, l)
 			}
 		}
 		return
@@ -1508,7 +1550,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lObj:
 			// The other side's R objects are paired by its own
 			// constraint, registered on R.
-			other := s.pts[s.find(c.a)]
+			other := s.labelsOf(s.find(c.a))
 			for i := 0; i < len(other); i++ {
 				o := other[i]
 				switch s.labels[o].kind {
@@ -1530,7 +1572,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				}
 			}
 		case lTop:
-			for _, o := range s.pts[s.find(c.a)] {
+			for _, o := range s.labelsOf(s.find(c.a)) {
 				if s.labels[o].kind != lObj {
 					continue
 				}
@@ -1762,9 +1804,23 @@ func (s *flowSolver) solve() {
 		if s.find(n) != n {
 			continue
 		}
-		for s.done[n] < int32(len(s.pts[n])) && s.find(n) == n && !s.stop {
-			l := s.pts[n][s.done[n]]
-			s.done[n]++
+		for s.find(n) == n && !s.stop {
+			var l int32
+			if s.bits[n] != nil {
+				p := s.pts[n]
+				if len(p) == 0 {
+					s.pts[n] = nil
+					break
+				}
+				l = p[len(p)-1]
+				s.pts[n] = p[:len(p)-1]
+			} else {
+				if s.done[n] >= int32(len(s.pts[n])) {
+					break
+				}
+				l = s.pts[n][s.done[n]]
+				s.done[n]++
+			}
 			if n == s.R {
 				s.reflLabel(l)
 			}
@@ -1816,9 +1872,12 @@ func (ctxt *Link) flowSolve(mode int) {
 	sumPts := 0
 	var byKind [lR + 1]int
 	var labelsByKind [lR + 1]int
-	for _, p := range s.pts {
-		sumPts += len(p)
-		for _, l := range p {
+	for v := range s.pts {
+		if s.parent[v] != int32(v) {
+			continue
+		}
+		sumPts += int(s.cnt[v])
+		for _, l := range s.labelsOf(int32(v)) {
 			byKind[s.labels[l].kind]++
 		}
 	}
@@ -1826,7 +1885,7 @@ func (ctxt *Link) flowSolve(mode int) {
 		labelsByKind[l.kind]++
 	}
 	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d in cycles, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
-		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), len(s.pts[s.find(s.R)]), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
+		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), s.cnt[s.find(s.R)], time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
 	fmt.Printf("flowsolve: pts by kind (labels): type %d (%d), func %d (%d), obj %d (%d), dict %d (%d), str %d (%d), method %d (%d), imethod %d (%d), box %d (%d), top %d (%d), R %d\n",
 		byKind[lType], labelsByKind[lType], byKind[lFunc], labelsByKind[lFunc], byKind[lObj], labelsByKind[lObj], byKind[lDict], labelsByKind[lDict], byKind[lStr], labelsByKind[lStr],
 		byKind[lMethod], labelsByKind[lMethod], byKind[lIMethod], labelsByKind[lIMethod], byKind[lBox], labelsByKind[lBox], byKind[lTop], labelsByKind[lTop], byKind[lR])
@@ -1836,7 +1895,7 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	rTop := false
 	var why []string
-	for _, l := range s.pts[s.find(s.R)] {
+	for _, l := range s.labelsOf(s.find(s.R)) {
 		lab := s.labels[l]
 		if lab.kind != lTop {
 			continue
@@ -1932,15 +1991,15 @@ func (s *flowSolver) reportBig() {
 	name := s.namer()
 	var roots []int32
 	for v := range s.pts {
-		if s.parent[v] == int32(v) && len(s.pts[v]) > 0 {
+		if s.parent[v] == int32(v) && s.cnt[v] > 0 {
 			roots = append(roots, int32(v))
 		}
 	}
-	sort.Slice(roots, func(i, j int) bool { return len(s.pts[roots[i]]) > len(s.pts[roots[j]]) })
+	sort.Slice(roots, func(i, j int) bool { return s.cnt[roots[i]] > s.cnt[roots[j]] })
 	hist := map[int]int{}
 	for _, r := range roots {
 		b := 1
-		for b < len(s.pts[r]) {
+		for b < int(s.cnt[r]) {
 			b *= 4
 		}
 		hist[b]++
@@ -1954,10 +2013,10 @@ func (s *flowSolver) reportBig() {
 	fmt.Printf("flowsolve: roots by labels: %s\n", strings.Join(hs, " "))
 	for _, r := range roots[:min(len(roots), 15)] {
 		var k [lR + 1]int
-		for _, l := range s.pts[r] {
+		for _, l := range s.labelsOf(r) {
 			k[s.labels[l].kind]++
 		}
-		fmt.Printf("flowsolve: big %d labels (type %d func %d obj %d method %d box %d) adj %d: %s\n", len(s.pts[r]), k[lType], k[lFunc], k[lObj], k[lMethod], k[lBox], len(s.adj[r]), name(r))
+		fmt.Printf("flowsolve: big %d labels (type %d func %d obj %d method %d box %d) adj %d: %s\n", s.cnt[r], k[lType], k[lFunc], k[lObj], k[lMethod], k[lBox], len(s.adj[r]), name(r))
 	}
 }
 
@@ -2011,7 +2070,7 @@ func (s *flowSolver) trace(spec string) {
 	}
 	r := s.find(f.base + f.subst[k])
 	l := int32(-1)
-	for _, x := range s.pts[r] {
+	for _, x := range s.labelsOf(r) {
 		if want == "" && s.labels[x].kind == lType || want != "" && strings.Contains(s.describe(x), want) {
 			l = x
 			break
@@ -2022,7 +2081,7 @@ func (s *flowSolver) trace(spec string) {
 		return
 	}
 	name := s.namer()
-	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.describe(l), len(s.pts[r]))
+	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.describe(l), s.cnt[r])
 	start, rev := s.reverse(true)
 	next := map[int32]int32{r: -1}
 	queue := []int32{r}
@@ -2047,7 +2106,7 @@ func (s *flowSolver) trace(spec string) {
 		nsrc++
 		fmt.Printf("flowtrace: from %s\n", name(v))
 		for v = next[v]; v >= 0; v = next[v] {
-			fmt.Printf("flowtrace:   -> %s (%d labels)\n", name(v), len(s.pts[v]))
+			fmt.Printf("flowtrace:   -> %s (%d labels)\n", name(v), s.cnt[v])
 		}
 	}
 }
@@ -2078,7 +2137,7 @@ func (s *flowSolver) anyValue(r int32) bool {
 		return true
 	}
 	if *flagFlowWhy {
-		for _, l := range s.pts[r] {
+		for _, l := range s.labelsOf(r) {
 			if s.labels[l].kind == lTop {
 				return true
 			}
@@ -2417,7 +2476,7 @@ func (s *flowSolver) reflectNames(names []string) {
 			add = append(add, id)
 		}
 	}
-	for _, l := range s.pts[s.find(s.R)] {
+	for _, l := range s.labelsOf(s.find(s.R)) {
 		if lab := s.labels[l]; lab.kind == lType {
 			s.reflMethods(lab.sym, add)
 		}
