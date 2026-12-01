@@ -263,10 +263,12 @@ func (s *fsum) finish() *obj.LSym {
 	off := len(b)
 	b = append(b, make([]byte, len(s.syms))...)
 	l := &obj.LSym{Type: objabi.SNOPTRDATA}
+	l.Set(obj.AttrContentAddressable, true)
 	l.WriteBytes(base.Ctxt, 0, b)
 	for i, t := range s.syms {
 		l.AddRel(base.Ctxt, obj.Reloc{Type: objabi.R_KEEP, Off: int32(off + i), Sym: t})
 	}
+	base.Ctxt.Data = append(base.Ctxt.Data, l)
 	return l
 }
 
