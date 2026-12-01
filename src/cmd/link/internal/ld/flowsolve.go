@@ -743,7 +743,11 @@ func (s *flowSolver) dataOf(n int32) int32 {
 	}
 	d := s.newNode()
 	s.data[r] = d
-	s.addCons(r, fcons{kind: cAssert, a: d})
+	if r == s.find(s.R) {
+		s.addLabel(d, s.rl)
+	} else {
+		s.addCons(r, fcons{kind: cAssert, a: d})
+	}
 	return d
 }
 
