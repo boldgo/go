@@ -89,7 +89,8 @@ type flowFunc struct {
 	base  int32
 	syms  []loader.Sym
 	byref []bool
-	used  []bool // params and results the ops use
+	used  []bool  // params and results the ops use
+	subst []int32 // the node standing for each node
 }
 
 type flowSolver struct {
@@ -889,12 +890,72 @@ func (s *flowSolver) load(fn loader.Sym) *flowFunc {
 			i++
 		}
 	}
+	f.subst = coalesce(sum)
 	f.base = int32(len(s.parent))
 	for range sum.NNodes {
 		s.newNode()
 	}
 	s.pending = append(s.pending, f)
 	return f
+}
+
+// coalesce returns the node standing for each node of sum: a temp whose
+// only definition is a copy holds just what it copies, so it is the
+// copied node.
+func coalesce(sum *flowsum.Summary) []int32 {
+	defs := make([]int32, sum.NNodes)
+	from := make([]int32, sum.NNodes)
+	for i := range from {
+		from[i] = -1
+	}
+	def := func(n int64) {
+		if n >= 0 && n < int64(sum.NNodes) {
+			defs[n]++
+		}
+	}
+	for _, op := range sum.Ops {
+		a := op.Args
+		switch op.Code {
+		case flowsum.OpCopy:
+			def(a[0])
+			if a[0] < int64(sum.NNodes) && a[1] < int64(sum.NNodes) {
+				from[a[0]] = int32(a[1])
+			}
+		case flowsum.OpAlias, flowsum.OpArraySlice:
+			def(a[0])
+			def(a[1])
+		case flowsum.OpCall, flowsum.OpCallIface, flowsum.OpCallFunc:
+			_, results := op.Lists()
+			for _, r := range results {
+				def(int64(r))
+			}
+		case flowsum.OpUnsafe:
+			def(a[0] - 1)
+		case flowsum.OpStoreField, flowsum.OpStoreGlobal, flowsum.OpStoreElem, flowsum.OpCopyElems,
+			flowsum.OpPanic, flowsum.OpEscape, flowsum.OpStructConv, flowsum.OpCapture:
+		default:
+			def(a[0])
+		}
+	}
+	subst := make([]int32, sum.NNodes)
+	for i := range subst {
+		subst[i] = int32(i)
+		if i >= sum.NParam+sum.NClosure && defs[i] == 1 && from[i] >= 0 {
+			subst[i] = from[i]
+		}
+	}
+	for i := range subst {
+		j := int32(i)
+		for k := 0; subst[j] != j; k++ {
+			if k > sum.NNodes {
+				j = int32(i) // a cycle of copies
+				break
+			}
+			j = subst[j]
+		}
+		subst[i] = j
+	}
+	return subst
 }
 
 func symPkg(name string) string {
@@ -940,7 +1001,7 @@ func isTmplPkg(p string) bool { return p == "text/template" || p == "html/templa
 func (s *flowSolver) ops(f *flowFunc) {
 	ldr := s.ldr
 	sum := f.sum
-	node := func(a int64) int32 { return f.base + int32(a) }
+	node := func(a int64) int32 { return f.base + f.subst[a] }
 	sym := func(a int64) loader.Sym {
 		if a < 0 || int(a) >= len(f.syms) {
 			return 0
@@ -958,7 +1019,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 		for i, n := range l {
 			out[i] = -1
 			if n >= 0 {
-				out[i] = f.base + n
+				out[i] = f.base + f.subst[n]
 			}
 		}
 		return out
@@ -969,7 +1030,9 @@ func (s *flowSolver) ops(f *flowFunc) {
 		a := op.Args
 		switch op.Code {
 		case flowsum.OpCopy:
-			s.edge(node(a[1]), node(a[0]))
+			if f.subst[a[0]] == int32(a[0]) {
+				s.edge(node(a[1]), node(a[0]))
+			}
 		case flowsum.OpAlias:
 			s.union(node(a[0]), node(a[1]))
 		case flowsum.OpType:
@@ -1946,7 +2009,7 @@ func (s *flowSolver) trace(spec string) {
 		fmt.Printf("flowtrace: no node %s\n", spec)
 		return
 	}
-	r := s.find(f.base + int32(k))
+	r := s.find(f.base + f.subst[k])
 	l := int32(-1)
 	for _, x := range s.pts[r] {
 		if want == "" && s.labels[x].kind == lType || want != "" && strings.Contains(s.describe(x), want) {
