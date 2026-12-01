@@ -93,6 +93,7 @@ var (
 	flagReflectNames2   = flag.Bool("reflectnamesunsafe", false, "with -reflectnames, unsafe conversions everywhere join reflection")
 	flagFlowSolve       = flag.Int("flowsolve", 0, "solve the flow summaries and report what reaches templates (1: unsafe joins reflection in reflect only, 2: everywhere)")
 	flagFlowSolveLimit  = flag.Duration("flowsolvelimit", 0, "with -flowsolve, stop solving after `d` (for profiling)")
+	flagFlowWhy         = flag.Bool("flowwhy", false, "with -flowsolve, report where the unknown values in R come from")
 	flagFlowNames       = flag.String("flownames", "", "with -flowsolve, write the names template texts can look up to `file`")
 	flagFlowDump        = flag.String("flowdump", "", "print the flow summaries of reachable functions whose name contains `pattern` (\"*\": totals only)")
 

@@ -836,7 +836,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 	}
 	pkg := symPkg(ldr.SymName(f.sym))
 	unsafeR := s.all || pkg == "reflect" || pkg == "internal/reflectlite"
-	for _, op := range sum.Ops {
+	for k, op := range sum.Ops {
 		a := op.Args
 		switch op.Code {
 		case flowsum.OpCopy:
@@ -948,7 +948,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.edge(s.panics, node(a[0]))
 		case flowsum.OpUnknown:
 			s.unknownOps[pkg]++
-			s.addLabel(node(a[0]), s.top)
+			s.addLabel(node(a[0]), s.topAt(f.sym, int32(k)))
 		case flowsum.OpStrUnknown:
 			s.addLabel(node(a[0]), s.topStr)
 		case flowsum.OpEscape:
@@ -1126,7 +1126,7 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		if len(s.nosums) < 15 {
 			s.nosums = append(s.nosums, s.ldr.SymName(fn))
 		}
-		s.unknownCall(c)
+		s.unknownCall(c, s.topAt(fn, -1))
 		return
 	}
 	if recv >= 0 {
@@ -1144,7 +1144,7 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		if len(s.mismatches) < 15 {
 			s.mismatches = append(s.mismatches, fmt.Sprintf("%s(%d+%d args, %d results; has %d params, %d results)", s.ldr.SymName(fn), off, len(call.args), len(call.results), nin, f.sum.NResult))
 		}
-		s.unknownCall(c)
+		s.unknownCall(c, s.topAt(fn, -1))
 		return
 	}
 	if recv >= 0 && f.used[0] {
@@ -1175,8 +1175,8 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 }
 
 // unknownCall models a call of an unknown function at c: its args reach
-// R, its results are anything.
-func (s *flowSolver) unknownCall(c int32) {
+// R, its results are anything, the label top.
+func (s *flowSolver) unknownCall(c, top int32) {
 	if s.topCalls[c] {
 		return
 	}
@@ -1189,7 +1189,7 @@ func (s *flowSolver) unknownCall(c int32) {
 	}
 	for _, r := range call.results {
 		if r >= 0 {
-			s.addLabel(r, s.top)
+			s.addLabel(r, top)
 		}
 	}
 	if call.name >= 0 {
@@ -1224,7 +1224,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lObj:
 			s.edge(s.part(l, int(c.b)), c.a)
 		case lTop:
-			s.addLabel(c.a, s.top)
+			s.addLabel(c.a, l)
 		}
 	case cStore:
 		switch lab.kind {
@@ -1238,7 +1238,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lObj:
 			s.union(c.a, s.part(l, int(c.b)))
 		case lTop:
-			s.addLabel(c.a, s.top)
+			s.addLabel(c.a, l)
 			s.edge(c.a, s.R)
 		}
 	case cCopyFrom, cCopyTo:
@@ -1258,7 +1258,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 					}
 				case lTop:
 					if c.kind == cCopyFrom {
-						s.addLabel(s.part(l, flowsum.PartElem), s.top)
+						s.addLabel(s.part(l, flowsum.PartElem), o)
 					} else {
 						s.edge(s.part(l, flowsum.PartElem), s.R)
 					}
@@ -1272,7 +1272,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				if c.kind == cCopyFrom {
 					s.edge(s.part(o, flowsum.PartElem), s.R)
 				} else {
-					s.addLabel(s.part(o, flowsum.PartElem), s.top)
+					s.addLabel(s.part(o, flowsum.PartElem), l)
 				}
 			}
 		}
@@ -1286,7 +1286,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				}
 			}
 		case lTop:
-			s.unknownCall(c.a)
+			s.unknownCall(c.a, l)
 		}
 	case cCallFunc:
 		switch lab.kind {
@@ -1303,7 +1303,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				s.addCons(lab.node, fcons{kind: cCallIface, a: d})
 			}
 		case lTop:
-			s.unknownCall(c.a)
+			s.unknownCall(c.a, l)
 		}
 	case cDictSlot:
 		switch lab.kind {
@@ -1312,7 +1312,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				s.addLabel(c.a, d)
 			}
 		case lTop:
-			s.addLabel(c.a, s.top)
+			s.addLabel(c.a, l)
 		}
 	case cConcat:
 		switch lab.kind {
@@ -1333,6 +1333,15 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			}
 		}
 	}
+}
+
+// topAt returns the label for an unknown value from op k of fn, or from
+// calling fn if k is -1. With -flowwhy each is its own label.
+func (s *flowSolver) topAt(fn loader.Sym, k int32) int32 {
+	if !*flagFlowWhy {
+		return s.top
+	}
+	return s.label(flabel{kind: lTop, sym: fn, node: k})
 }
 
 func (s *flowSolver) solve() {
@@ -1413,9 +1422,30 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
 		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.nosum, s.stats.mismatch, len(s.topCalls), len(s.pts[s.find(s.R)]), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
-	rTop := s.has(s.find(s.R), s.top)
+	rTop := false
+	var why []string
+	for _, l := range s.pts[s.find(s.R)] {
+		lab := s.labels[l]
+		if lab.kind != lTop {
+			continue
+		}
+		rTop = true
+		if lab.sym == 0 || len(why) >= 40 {
+			continue
+		}
+		w := s.ldr.SymName(lab.sym)
+		if f := s.funcs[lab.sym]; f != nil && lab.node >= 0 {
+			w += ": " + f.sum.Format(f.sum.Ops[lab.node], func(int64) string { return "sym" })
+		} else {
+			w = "call " + w
+		}
+		why = append(why, w)
+	}
 	rTopStr := s.has(s.find(s.R), s.topStr)
 	fmt.Printf("flowsolve: R has any value %v, any string %v\n", rTop, rTopStr)
+	for _, w := range why {
+		fmt.Printf("flowsolve: R unknown from %s\n", w)
+	}
 	for _, m := range s.mismatches {
 		fmt.Printf("flowsolve: mismatched call of %s\n", m)
 	}
