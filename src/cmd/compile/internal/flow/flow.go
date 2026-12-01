@@ -1,0 +1,1369 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package flow writes, for each function, a summary of how values that can
+// carry a dynamic type (interfaces, funcs, template sets, containers of
+// those) and strings move through it. The linker solves the summaries of
+// the reachable functions to find which methods reflection can call.
+//
+// A summary is a list of ops over the function's nodes. Nodes 0 to n-1 are
+// the receiver, params and results, in order; then the closure variables;
+// then locals and temporaries. Struct fields are field-based (one node per
+// field of a struct type, keyed by the type), slices, maps and channels are
+// objects per allocation site, arrays are their elements, and a pointer to
+// a tracked non-struct value stands for what it points to. Anything the
+// summary cannot follow becomes flowsum.OpUnknown (a source the linker treats as
+// any value) or flowsum.OpEscape (a sink it treats as reaching anywhere).
+package flow
+
+import (
+	"encoding/binary"
+	"fmt"
+	"strings"
+
+	"cmd/compile/internal/base"
+	"cmd/compile/internal/ir"
+	"cmd/compile/internal/staticdata"
+	"cmd/compile/internal/types"
+	"cmd/internal/flowsum"
+	"cmd/internal/obj"
+	"cmd/internal/objabi"
+)
+
+// Mode is base.Debug.FlowSum: 0 off, 1 dynamic types only, 2 also strings.
+func Mode() int { return base.Debug.FlowSum }
+
+// Funcs writes the summaries of fns.
+func Funcs(fns []*ir.Func) {
+	if Mode() == 0 {
+		return
+	}
+	for _, fn := range fns {
+		Func(fn)
+	}
+}
+
+// Func makes fn's summary, which the object writer emits as an aux symbol
+// of fn's text symbol.
+func Func(fn *ir.Func) {
+	if fn.Nname == nil || ir.IsBlank(fn.Nname) || len(fn.Body) == 0 {
+		return
+	}
+	s := &fsum{fn: fn, nodes: map[*ir.Name]int32{}, symIdx: map[*obj.LSym]int{}, strIdx: map[string]int{}, track: map[*types.Type]bool{}}
+	s.init()
+	s.stmts(fn.Body)
+	lsym := fn.Linksym()
+	sum := s.finish()
+	if base.Ctxt.FlowSyms == nil {
+		base.Ctxt.FlowSyms = map[*obj.LSym]*obj.LSym{}
+	}
+	base.Ctxt.FlowSyms[lsym] = sum
+	if Mode() >= 3 {
+		s.dump(lsym, sum)
+	}
+}
+
+func (s *fsum) dump(fn, sum *obj.LSym) {
+	d, err := flowsum.Decode(sum.P)
+	if err != nil {
+		base.Fatalf("flow: %v: %v", fn.Name, err)
+	}
+	fmt.Printf("flow %s: %d params, %d closure vars, %d nodes, %d ops, %d bytes\n", fn.Name, d.NParam, d.NClosure, d.NNodes, len(d.Ops), len(sum.P))
+	for _, op := range d.Ops {
+		fmt.Printf("\t%s\n", d.Format(op, func(i int64) string { return s.syms[i].Name }))
+	}
+}
+
+type fsum struct {
+	fn     *ir.Func
+	nodes  map[*ir.Name]int32
+	next   int32
+	nparam int
+	dict   *ir.Name
+
+	ops    []byte
+	nops   int
+	syms   []*obj.LSym
+	symIdx map[*obj.LSym]int
+	strs   []string
+	strIdx map[string]int
+	track  map[*types.Type]bool
+}
+
+func (s *fsum) init() {
+	for _, f := range s.fn.Type().RecvParamsResults() {
+		if n, ok := f.Nname.(*ir.Name); ok && n != nil && !ir.IsBlank(n) {
+			s.nodes[n] = s.next
+			if n.Sym() != nil && n.Sym().Name == ".dict" {
+				s.dict = n
+			}
+		}
+		s.next++
+	}
+	s.nparam = int(s.next)
+	for _, cv := range s.fn.ClosureVars {
+		s.nodes[cv] = s.next
+		s.next++
+	}
+}
+
+func (s *fsum) temp() int32 {
+	n := s.next
+	s.next++
+	return n
+}
+
+// node returns n's node, or -1 if n is a global or a func.
+func (s *fsum) node(n *ir.Name) int32 {
+	if n.Class == ir.PEXTERN || n.Class == ir.PFUNC {
+		return -1
+	}
+	if id, ok := s.nodes[n]; ok {
+		return id
+	}
+	id := s.temp()
+	s.nodes[n] = id
+	return id
+}
+
+// Tracked reports whether values of type t can carry labels.
+func (s *fsum) tracked(t *types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if r, ok := s.track[t]; ok {
+		return r
+	}
+	s.track[t] = false // recursive types
+	r := false
+	switch t.Kind() {
+	case types.TINTER, types.TFUNC:
+		r = true
+	case types.TSTRING:
+		r = Mode() >= 2
+	case types.TPTR:
+		e := t.Elem()
+		r = isTemplate(t) || e.Kind() != types.TSTRUCT && s.tracked(e) || e.IsShape() && e.HasPointers()
+	case types.TSLICE, types.TARRAY, types.TCHAN:
+		r = s.tracked(t.Elem())
+	case types.TMAP:
+		r = s.tracked(t.Key()) || s.tracked(t.Elem())
+	}
+	if !r && t.IsShape() && t.HasPointers() {
+		r = true
+	}
+	s.track[t] = r
+	return r
+}
+
+// isTemplate reports whether t is *text/template.Template or
+// *html/template.Template.
+func isTemplate(t *types.Type) bool {
+	if !t.IsPtr() {
+		return false
+	}
+	e := t.Elem()
+	if e.Sym() == nil || e.Sym().Name != "Template" || e.Sym().Pkg == nil {
+		return false
+	}
+	p := e.Sym().Pkg.Path
+	return p == "text/template" || p == "html/template"
+}
+
+func (s *fsum) container(t *types.Type) bool {
+	switch t.Kind() {
+	case types.TSLICE, types.TMAP, types.TCHAN:
+		return s.tracked(t)
+	}
+	return false
+}
+
+// Encoding.
+
+func (s *fsum) op(code int, args ...int64) {
+	if f := flowsum.Formats[code]; !strings.Contains(f, "L") && len(f) != len(args) {
+		base.Fatalf("flow: op %d has %d operands, want %d", code, len(args), len(f))
+	}
+	s.nops++
+	s.ops = binary.AppendUvarint(s.ops, uint64(code))
+	for _, a := range args {
+		s.ops = binary.AppendUvarint(s.ops, uint64(a))
+	}
+}
+
+func (s *fsum) sym(l *obj.LSym) int64 {
+	if i, ok := s.symIdx[l]; ok {
+		return int64(i)
+	}
+	i := len(s.syms)
+	s.syms = append(s.syms, l)
+	s.symIdx[l] = i
+	return int64(i)
+}
+
+func (s *fsum) str(v string) int64 {
+	if i, ok := s.strIdx[v]; ok {
+		return int64(i)
+	}
+	i := len(s.strs)
+	s.strs = append(s.strs, v)
+	s.strIdx[v] = i
+	return int64(i)
+}
+
+// typeSym is t's type symbol, without asking for its descriptor.
+func typeSym(t *types.Type) *obj.LSym { return types.TypeSym(t).Linksym() }
+
+// fieldKey names the struct type t for field nodes: its type symbol name,
+// or the generic type's name without type arguments for an instantiated
+// one, so that shaped and concrete code share the nodes.
+func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
+	if t.IsPtr() {
+		t = t.Elem()
+	}
+	if t.Sym() != nil && len(t.RParams()) > 0 {
+		name := t.Sym().Name
+		if i := strings.IndexByte(name, '['); i >= 0 {
+			name = name[:i]
+		}
+		return s.str("generic:" + t.Sym().Pkg.Prefix + "." + name), true
+	}
+	if t.HasShape() {
+		return 0, false
+	}
+	return s.str(types.TypeSymName(t)), true
+}
+
+func opt(n int32) int64 { return int64(n) + 1 }
+
+func (s *fsum) finish() *obj.LSym {
+	var b []byte
+	b = binary.AppendUvarint(b, flowsum.Version)
+	b = binary.AppendUvarint(b, uint64(s.nparam))
+	b = binary.AppendUvarint(b, uint64(len(s.fn.ClosureVars)))
+	b = binary.AppendUvarint(b, uint64(s.next))
+	b = binary.AppendUvarint(b, uint64(len(s.strs)))
+	for _, v := range s.strs {
+		b = binary.AppendUvarint(b, uint64(len(v)))
+		b = append(b, v...)
+	}
+	b = binary.AppendUvarint(b, uint64(s.nops))
+	b = append(b, s.ops...)
+	b = binary.AppendUvarint(b, uint64(len(s.syms)))
+	off := len(b)
+	b = append(b, make([]byte, len(s.syms))...)
+	l := &obj.LSym{Type: objabi.SNOPTRDATA}
+	l.WriteBytes(base.Ctxt, 0, b)
+	for i, t := range s.syms {
+		l.AddRel(base.Ctxt, obj.Reloc{Type: objabi.R_KEEP, Off: int32(off + i), Sym: t})
+	}
+	return l
+}
+
+// Statements.
+
+func (s *fsum) stmts(l ir.Nodes) {
+	for _, n := range l {
+		s.stmt(n)
+	}
+}
+
+func (s *fsum) stmt(n ir.Node) {
+	if n == nil {
+		return
+	}
+	s.stmts(n.Init())
+	switch n.Op() {
+	case ir.OFALL, ir.OINLMARK, ir.OBREAK, ir.OCONTINUE, ir.OGOTO, ir.OLABEL, ir.ODCL:
+	case ir.OBLOCK:
+		s.stmts(n.(*ir.BlockStmt).List)
+	case ir.OIF:
+		n := n.(*ir.IfStmt)
+		s.discard(n.Cond)
+		s.stmts(n.Body)
+		s.stmts(n.Else)
+	case ir.OCHECKNIL:
+		s.discard(n.(*ir.UnaryExpr).X)
+	case ir.OFOR:
+		n := n.(*ir.ForStmt)
+		s.discard(n.Cond)
+		s.stmt(n.Post)
+		s.stmts(n.Body)
+	case ir.ORANGE:
+		s.rangeStmt(n.(*ir.RangeStmt))
+	case ir.OSWITCH:
+		n := n.(*ir.SwitchStmt)
+		if guard, ok := n.Tag.(*ir.TypeSwitchGuard); ok {
+			x := s.expr(guard.X)
+			for _, cas := range n.Cases {
+				if cas.Var != nil {
+					s.assignNode(cas.Var, x, guard.X.Type())
+				}
+			}
+		} else {
+			s.discard(n.Tag)
+		}
+		for _, cas := range n.Cases {
+			s.stmts(cas.Init())
+			for _, e := range cas.List {
+				s.discard(e)
+			}
+			s.stmts(cas.Body)
+		}
+	case ir.OSELECT:
+		for _, cas := range n.(*ir.SelectStmt).Cases {
+			s.stmt(cas.Comm)
+			s.stmts(cas.Body)
+		}
+	case ir.ORECV:
+		s.discardSkipInit(n)
+	case ir.OSEND:
+		n := n.(*ir.SendStmt)
+		ch := s.expr(n.Chan)
+		v := s.expr(n.Value)
+		s.storeElem(ch, flowsum.PartElem, v, n.Value.Type(), n.Chan.Type().Elem())
+	case ir.OAS:
+		n := n.(*ir.AssignStmt)
+		s.assign(n.X, n.Y)
+	case ir.OASOP:
+		n := n.(*ir.AssignOpStmt)
+		s.discard(n.Y)
+		if s.tracked(n.X.Type()) {
+			t := s.temp()
+			s.op(flowsum.OpUnknown, int64(t))
+			s.store(n.X, t, n.X.Type())
+		} else {
+			s.discard(n.X)
+		}
+	case ir.OAS2:
+		n := n.(*ir.AssignListStmt)
+		srcs := make([]int32, len(n.Rhs))
+		for i, r := range n.Rhs {
+			srcs[i] = s.expr(r)
+		}
+		for i, l := range n.Lhs {
+			s.store(l, srcs[i], n.Rhs[i].Type())
+		}
+	case ir.OAS2DOTTYPE, ir.OAS2MAPR, ir.OAS2RECV, ir.OSELRECV2:
+		n := n.(*ir.AssignListStmt)
+		r := n.Rhs[0]
+		v := s.expr(r)
+		s.store(n.Lhs[0], v, r.Type())
+		s.store(n.Lhs[1], -1, nil)
+	case ir.OAS2FUNC:
+		n := n.(*ir.AssignListStmt)
+		s.stmts(n.Rhs[0].Init())
+		res := s.callSkipInit(n.Rhs[0])
+		results := n.Rhs[0].Type().Fields()
+		for i, l := range n.Lhs {
+			var r int32 = -1
+			if i < len(res) {
+				r = res[i]
+			}
+			s.store(l, r, results[i].Type)
+		}
+	case ir.ORETURN:
+		n := n.(*ir.ReturnStmt)
+		results := s.fn.Type().Results()
+		for i, r := range n.Results {
+			v := s.expr(r)
+			res, _ := results[i].Nname.(*ir.Name)
+			if res != nil && v >= 0 {
+				s.assignNode(res, v, r.Type())
+			}
+		}
+	case ir.OCALLFUNC, ir.OCALLMETH, ir.OCALLINTER, ir.OINLCALL:
+		s.callSkipInit(n)
+	case ir.OCLEAR, ir.OCLOSE, ir.ODELETE, ir.OPRINT, ir.OPRINTLN, ir.ORECOVER, ir.OCOPY, ir.OPANIC:
+		s.exprSkipInit(n)
+	case ir.OGO, ir.ODEFER:
+		s.callSkipInit(n.(*ir.GoDeferStmt).Call)
+	case ir.OTAILCALL:
+		s.callSkipInit(n.(*ir.TailCallStmt).Call)
+	default:
+		base.FatalfAt(n.Pos(), "flow: unexpected stmt %v", n.Op())
+	}
+}
+
+func (s *fsum) rangeStmt(n *ir.RangeStmt) {
+	xt := n.X.Type()
+	x := s.expr(n.X)
+	var kt, vt *types.Type
+	k, v := int32(-1), int32(-1)
+	switch {
+	case xt.IsArray() || xt.IsPtr() && xt.Elem().IsArray():
+		vt = xt
+		if xt.IsPtr() {
+			vt = xt.Elem()
+		}
+		vt = vt.Elem()
+		if s.tracked(vt) {
+			v = x
+		}
+	case xt.IsSlice():
+		vt = xt.Elem()
+		v = s.loadElem(x, flowsum.PartElem, vt)
+	case xt.IsMap():
+		kt, vt = xt.Key(), xt.Elem()
+		k = s.loadElem(x, flowsum.PartKey, kt)
+		v = s.loadElem(x, flowsum.PartVal, vt)
+	case xt.IsChan():
+		kt = xt.Elem()
+		k = s.loadElem(x, flowsum.PartElem, kt)
+	}
+	if n.Key != nil && !ir.IsBlank(n.Key) {
+		s.store(n.Key, k, kt)
+	}
+	if n.Value != nil && !ir.IsBlank(n.Value) {
+		s.store(n.Value, v, vt)
+	}
+	s.stmts(n.Body)
+}
+
+// Assignment.
+
+func (s *fsum) assign(lhs, rhs ir.Node) {
+	if rhs == nil {
+		// Zeroing.
+		s.store(lhs, -1, nil)
+		return
+	}
+	s.store(lhs, s.expr(rhs), rhs.Type())
+}
+
+// assignNode flows src, a value of type st, into the variable n.
+func (s *fsum) assignNode(n *ir.Name, src int32, st *types.Type) {
+	if n.Class == ir.PEXTERN {
+		s.storeGlobal(n, src, st)
+		return
+	}
+	if !s.tracked(n.Type()) {
+		return
+	}
+	dst := s.node(n)
+	s.conv(dst, src, st, n.Type())
+}
+
+// conv flows src, of type st, into dst, of type dt, with the implicit
+// conversion to an interface the assignment makes.
+func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
+	if dst < 0 {
+		return
+	}
+	if src >= 0 {
+		s.op(flowsum.OpCopy, int64(dst), int64(src))
+	}
+	if st != nil && dt.IsInterface() && !st.IsInterface() && st.Kind() != types.TNIL && !st.IsUntyped() {
+		if st.HasShape() {
+			s.op(flowsum.OpUnknown, int64(dst))
+		} else {
+			s.op(flowsum.OpType, int64(dst), s.sym(typeSym(st)))
+		}
+	}
+}
+
+// store flows src, a value of type st, into the location lhs.
+func (s *fsum) store(lhs ir.Node, src int32, st *types.Type) {
+	if lhs == nil || ir.IsBlank(lhs) {
+		return
+	}
+	switch lhs.Op() {
+	case ir.ONAME:
+		s.assignNode(lhs.(*ir.Name), src, st)
+	case ir.ODOT, ir.ODOTPTR:
+		lhs := lhs.(*ir.SelectorExpr)
+		s.discardSkipInit(lhs.X)
+		if !s.tracked(lhs.Type()) {
+			return
+		}
+		key, i, ok := s.field(lhs)
+		if !ok {
+			s.escape(src)
+			return
+		}
+		t := s.temp()
+		s.conv(t, src, st, lhs.Type())
+		s.op(flowsum.OpStoreField, key, i, int64(t))
+	case ir.OINDEX:
+		lhs := lhs.(*ir.IndexExpr)
+		s.discard(lhs.Index)
+		if lhs.X.Type().IsArray() {
+			s.store(lhs.X, src, st)
+			return
+		}
+		if lhs.X.Type().IsString() {
+			return
+		}
+		c := s.expr(lhs.X)
+		s.storeElem(c, flowsum.PartElem, src, st, lhs.Type())
+	case ir.OINDEXMAP:
+		lhs := lhs.(*ir.IndexExpr)
+		m := s.expr(lhs.X)
+		k := s.expr(lhs.Index)
+		mt := lhs.X.Type()
+		s.storeElem(m, flowsum.PartKey, k, lhs.Index.Type(), mt.Key())
+		s.storeElem(m, flowsum.PartVal, src, st, mt.Elem())
+	case ir.ODEREF:
+		lhs := lhs.(*ir.StarExpr)
+		p := s.expr(lhs.X)
+		if s.tracked(lhs.Type()) {
+			if p < 0 {
+				s.escape(src)
+				return
+			}
+			s.conv(p, src, st, lhs.Type())
+		}
+	case ir.OCONVNOP:
+		s.store(lhs.(*ir.ConvExpr).X, src, st)
+	default:
+		s.discard(lhs)
+		s.escape(src)
+	}
+}
+
+func (s *fsum) storeGlobal(n *ir.Name, src int32, st *types.Type) {
+	if !s.tracked(n.Type()) {
+		return
+	}
+	t := s.temp()
+	s.conv(t, src, st, n.Type())
+	s.op(flowsum.OpStoreGlobal, s.sym(n.Linksym()), int64(t))
+}
+
+func (s *fsum) storeElem(c int32, part int, src int32, st, et *types.Type) {
+	if !s.tracked(et) {
+		return
+	}
+	if c < 0 {
+		s.escape(src)
+		return
+	}
+	t := s.temp()
+	s.conv(t, src, st, et)
+	s.op(flowsum.OpStoreElem, int64(c), int64(part), int64(t))
+}
+
+func (s *fsum) loadElem(c int32, part int, et *types.Type) int32 {
+	if !s.tracked(et) {
+		return -1
+	}
+	t := s.temp()
+	if c < 0 {
+		s.op(flowsum.OpUnknown, int64(t))
+		return t
+	}
+	s.op(flowsum.OpLoadElem, int64(t), int64(c), int64(part))
+	return t
+}
+
+func (s *fsum) escape(src int32) {
+	if src >= 0 {
+		s.op(flowsum.OpEscape, int64(src))
+	}
+}
+
+// field returns the key and index of the field sel selects.
+func (s *fsum) field(sel *ir.SelectorExpr) (int64, int64, bool) {
+	st := sel.X.Type()
+	if st.IsPtr() {
+		st = st.Elem()
+	}
+	key, ok := s.fieldKey(st)
+	if !ok {
+		return 0, 0, false
+	}
+	for i, f := range st.Fields() {
+		if f == sel.Selection {
+			return key, int64(i), true
+		}
+	}
+	return 0, 0, false
+}
+
+// Expressions.
+
+func (s *fsum) discard(n ir.Node) {
+	if n == nil {
+		return
+	}
+	s.stmts(n.Init())
+	s.discardSkipInit(n)
+}
+
+func (s *fsum) discardSkipInit(n ir.Node) {
+	s.exprSkipInit(n)
+}
+
+// expr evaluates n and returns the node holding its value, or -1 if it
+// carries no label.
+func (s *fsum) expr(n ir.Node) int32 {
+	if n == nil {
+		return -1
+	}
+	s.stmts(n.Init())
+	return s.exprSkipInit(n)
+}
+
+func (s *fsum) unknown() int32 {
+	t := s.temp()
+	s.op(flowsum.OpUnknown, int64(t))
+	return t
+}
+
+func (s *fsum) exprSkipInit(n ir.Node) int32 {
+	if n == nil {
+		return -1
+	}
+	tracked := s.tracked(n.Type())
+	switch n.Op() {
+	case ir.OLITERAL:
+		if tracked && n.Type().IsString() {
+			t := s.temp()
+			s.op(flowsum.OpString, int64(t), s.sym(staticdata.StringSym(n.Pos(), ir.StringVal(n))))
+			return t
+		}
+		return -1
+	case ir.ONIL, ir.OGETG, ir.OGETCALLERSP, ir.OTYPE, ir.ODYNAMICTYPE:
+		return -1
+	case ir.OLINKSYMOFFSET:
+		n := n.(*ir.LinksymOffsetExpr)
+		if strings.Contains(n.Linksym.Name, "..dict.") {
+			t := s.temp()
+			s.op(flowsum.OpDict, int64(t), s.sym(n.Linksym))
+			return t
+		}
+		return -1
+	case ir.ONAME:
+		n := n.(*ir.Name)
+		switch n.Class {
+		case ir.PFUNC:
+			if !tracked {
+				return -1
+			}
+			t := s.temp()
+			s.op(flowsum.OpFunc, int64(t), s.sym(n.Linksym()))
+			return t
+		case ir.PEXTERN:
+			if !tracked {
+				return -1
+			}
+			t := s.temp()
+			s.op(flowsum.OpLoadGlobal, int64(t), s.sym(n.Linksym()))
+			return t
+		}
+		if !tracked && n != s.dict {
+			return -1
+		}
+		return s.node(n)
+	case ir.OMETHEXPR:
+		n := n.(*ir.SelectorExpr)
+		if !tracked {
+			return -1
+		}
+		t := s.temp()
+		if n.X.Type().IsInterface() {
+			s.op(flowsum.OpUnknown, int64(t))
+			return t
+		}
+		s.op(flowsum.OpFunc, int64(t), s.sym(ir.MethodExprName(n).Linksym()))
+		return t
+	case ir.OPLUS, ir.ONEG, ir.OBITNOT, ir.ONOT:
+		s.discard(n.(*ir.UnaryExpr).X)
+		return -1
+	case ir.OADD, ir.OSUB, ir.OOR, ir.OXOR, ir.OMUL, ir.ODIV, ir.OMOD, ir.OLSH, ir.ORSH, ir.OAND, ir.OANDNOT, ir.OEQ, ir.ONE, ir.OLT, ir.OLE, ir.OGT, ir.OGE:
+		n := n.(*ir.BinaryExpr)
+		s.discard(n.X)
+		s.discard(n.Y)
+		if tracked {
+			return s.unknown()
+		}
+		return -1
+	case ir.OANDAND, ir.OOROR:
+		n := n.(*ir.LogicalExpr)
+		s.discard(n.X)
+		s.discard(n.Y)
+		return -1
+	case ir.OADDR:
+		return s.addr(n.(*ir.AddrExpr).X)
+	case ir.ODEREF:
+		n := n.(*ir.StarExpr)
+		p := s.expr(n.X)
+		if !tracked {
+			return -1
+		}
+		if p < 0 {
+			return s.unknown()
+		}
+		return p
+	case ir.ODOT, ir.ODOTPTR:
+		n := n.(*ir.SelectorExpr)
+		s.discard(n.X)
+		if !tracked {
+			return -1
+		}
+		key, i, ok := s.field(n)
+		if !ok {
+			return s.unknown()
+		}
+		t := s.temp()
+		s.op(flowsum.OpLoadField, int64(t), key, i)
+		return t
+	case ir.ODOTTYPE, ir.ODOTTYPE2:
+		n := n.(*ir.TypeAssertExpr)
+		x := s.expr(n.X)
+		if !tracked {
+			return -1
+		}
+		return x
+	case ir.ODYNAMICDOTTYPE, ir.ODYNAMICDOTTYPE2:
+		n := n.(*ir.DynamicTypeAssertExpr)
+		x := s.expr(n.X)
+		s.discard(n.RType)
+		s.discard(n.ITab)
+		if !tracked {
+			return -1
+		}
+		return x
+	case ir.OINDEX:
+		n := n.(*ir.IndexExpr)
+		if x, ok := n.X.(*ir.Name); ok && x == s.dict {
+			s.discard(n.Index)
+			if !ir.IsConst(n.Index, 0) && n.Index.Op() != ir.OLITERAL {
+				return s.unknown()
+			}
+			t := s.temp()
+			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(x)), ir.Int64Val(n.Index))
+			return t
+		}
+		xt := n.X.Type()
+		x := s.expr(n.X)
+		s.discard(n.Index)
+		if !tracked {
+			return -1
+		}
+		switch {
+		case xt.IsArray():
+			if x < 0 {
+				return s.unknown()
+			}
+			return x
+		case xt.IsPtr() && xt.Elem().IsArray():
+			if x < 0 {
+				return s.unknown()
+			}
+			return x
+		case xt.IsSlice():
+			return s.loadElem(x, flowsum.PartElem, n.Type())
+		}
+		return s.unknown()
+	case ir.OINDEXMAP:
+		n := n.(*ir.IndexExpr)
+		m := s.expr(n.X)
+		s.discard(n.Index)
+		if !tracked {
+			return -1
+		}
+		return s.loadElem(m, flowsum.PartVal, n.Type())
+	case ir.OSLICE, ir.OSLICEARR, ir.OSLICE3, ir.OSLICE3ARR, ir.OSLICESTR:
+		n := n.(*ir.SliceExpr)
+		x := s.expr(n.X)
+		s.discard(n.Low)
+		s.discard(n.High)
+		s.discard(n.Max)
+		if !tracked {
+			return -1
+		}
+		if n.Op() == ir.OSLICESTR {
+			return s.unknown()
+		}
+		xt := n.X.Type()
+		if xt.IsPtr() && xt.Elem().IsArray() || xt.IsArray() {
+			t := s.temp()
+			if x < 0 {
+				x = s.unknown()
+			}
+			s.op(flowsum.OpArraySlice, int64(t), int64(x))
+			return t
+		}
+		return x
+	case ir.OCONV, ir.OCONVNOP:
+		n := n.(*ir.ConvExpr)
+		x := s.expr(n.X)
+		from, to := n.X.Type(), n.Type()
+		if to.IsUnsafePtr() || from.IsUnsafePtr() {
+			p, pt := x, from
+			var t int32 = -1
+			if from.IsUnsafePtr() {
+				pt = to
+				if tracked {
+					t = s.temp()
+					p = t
+				}
+			}
+			if pt.IsPtr() {
+				key := int64(-1)
+				if e := pt.Elem(); e.IsStruct() || e.IsArray() {
+					if k, ok := s.fieldKey(e); ok {
+						key = k
+					}
+				}
+				s.op(flowsum.OpUnsafe, opt(p), key+1)
+			}
+			if t >= 0 {
+				return t
+			}
+			if tracked {
+				return s.unknown()
+			}
+			return -1
+		}
+		if from.IsStruct() && to.IsStruct() && !types.Identical(from, to) {
+			fk, ok1 := s.fieldKey(from)
+			tk, ok2 := s.fieldKey(to)
+			if ok1 && ok2 {
+				s.op(flowsum.OpStructConv, fk, tk)
+			}
+		}
+		switch {
+		case !tracked:
+			return -1
+		case x >= 0, from.IsUntyped(), from.Kind() == types.TNIL, s.tracked(from):
+			return x
+		}
+		return s.unknown()
+	case ir.OCONVIFACE:
+		n := n.(*ir.ConvExpr)
+		x := s.expr(n.X)
+		t := s.temp()
+		if x >= 0 {
+			s.op(flowsum.OpCopy, int64(t), int64(x))
+		}
+		if !n.X.Type().IsInterface() {
+			s.typeWord(t, n)
+		}
+		return t
+	case ir.OMAKEFACE, ir.OITAB, ir.OIDATA, ir.OSPTR:
+		s.discardChildren(n)
+		if tracked {
+			return s.unknown()
+		}
+		return -1
+	case ir.OSLICE2ARR:
+		n := n.(*ir.ConvExpr)
+		x := s.expr(n.X)
+		if !tracked {
+			return -1
+		}
+		return s.loadElem(x, flowsum.PartElem, n.Type().Elem())
+	case ir.OSLICE2ARRPTR:
+		n := n.(*ir.ConvExpr)
+		x := s.expr(n.X)
+		if !tracked {
+			return -1
+		}
+		t := s.temp()
+		if x < 0 {
+			s.op(flowsum.OpUnknown, int64(t))
+			return t
+		}
+		s.op(flowsum.OpAliasElem, int64(t), int64(x), flowsum.PartElem)
+		return t
+	case ir.ORECV:
+		n := n.(*ir.UnaryExpr)
+		ch := s.expr(n.X)
+		if !tracked {
+			return -1
+		}
+		return s.loadElem(ch, flowsum.PartElem, n.Type())
+	case ir.OCALLFUNC, ir.OCALLMETH, ir.OCALLINTER, ir.OINLCALL:
+		res := s.callSkipInit(n)
+		if len(res) > 0 {
+			return res[0]
+		}
+		return -1
+	case ir.OLEN, ir.OCAP, ir.OREAL, ir.OIMAG, ir.OCLOSE:
+		s.discard(n.(*ir.UnaryExpr).X)
+		return -1
+	case ir.OCOMPLEX:
+		n := n.(*ir.BinaryExpr)
+		s.discard(n.X)
+		s.discard(n.Y)
+		return -1
+	case ir.OMIN, ir.OMAX:
+		n := n.(*ir.CallExpr)
+		var t int32 = -1
+		if tracked {
+			t = s.temp()
+		}
+		for _, a := range n.Args {
+			x := s.expr(a)
+			if t >= 0 && x >= 0 {
+				s.op(flowsum.OpCopy, int64(t), int64(x))
+			}
+		}
+		return t
+	case ir.OAPPEND:
+		return s.appendExpr(n.(*ir.CallExpr))
+	case ir.OCOPY:
+		n := n.(*ir.BinaryExpr)
+		d := s.expr(n.X)
+		x := s.expr(n.Y)
+		if s.tracked(n.X.Type()) && n.Y.Type().IsSlice() {
+			switch {
+			case d >= 0 && x >= 0:
+				s.op(flowsum.OpCopyElems, int64(d), int64(x))
+			case d >= 0:
+				t := s.unknown()
+				s.op(flowsum.OpStoreElem, int64(d), flowsum.PartElem, int64(t))
+			}
+		}
+		return -1
+	case ir.ORECOVER:
+		if !tracked {
+			return -1
+		}
+		t := s.temp()
+		s.op(flowsum.OpRecover, int64(t))
+		return t
+	case ir.OPANIC:
+		x := s.expr(n.(*ir.UnaryExpr).X)
+		if x >= 0 {
+			s.op(flowsum.OpPanic, int64(x))
+		}
+		return -1
+	case ir.OCLEAR, ir.ODELETE, ir.OPRINT, ir.OPRINTLN:
+		s.discardChildren(n)
+		return -1
+	case ir.OUNSAFEADD, ir.OUNSAFESLICE, ir.OUNSAFESTRING, ir.OUNSAFESTRINGDATA, ir.OUNSAFESLICEDATA:
+		s.discardChildren(n)
+		if !tracked {
+			return -1
+		}
+		t := s.temp()
+		s.op(flowsum.OpUnsafe, opt(t), 0)
+		return t
+	case ir.ONEW:
+		if !tracked {
+			return -1
+		}
+		return s.temp()
+	case ir.OMAKESLICE, ir.OMAKEMAP, ir.OMAKECHAN:
+		n := n.(*ir.MakeExpr)
+		s.discard(n.Len)
+		s.discard(n.Cap)
+		if !s.container(n.Type()) {
+			return -1
+		}
+		t := s.temp()
+		s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type())))
+		return t
+	case ir.OMETHVALUE:
+		n := n.(*ir.SelectorExpr)
+		x := s.expr(n.X)
+		t := s.temp()
+		if n.X.Type().IsInterface() {
+			if x < 0 {
+				x = s.unknown()
+			}
+			s.op(flowsum.OpIfaceMethodValue, int64(t), int64(x), s.str(methodName(n.Sel)))
+			return t
+		}
+		if x < 0 {
+			x = s.temp()
+			s.conv(x, -1, n.X.Type(), types.Types[types.TINTER])
+		}
+		s.op(flowsum.OpMethodValue, int64(t), int64(x), s.sym(ir.MethodExprName(n).Linksym()))
+		return t
+	case ir.OPTRLIT:
+		n := n.(*ir.AddrExpr)
+		x := s.expr(n.X)
+		if !tracked {
+			return -1
+		}
+		if x < 0 {
+			return s.temp()
+		}
+		return x
+	case ir.OARRAYLIT:
+		n := n.(*ir.CompLitExpr)
+		var t int32 = -1
+		if tracked {
+			t = s.temp()
+		}
+		for _, elt := range n.List {
+			if elt.Op() == ir.OKEY {
+				k := elt.(*ir.KeyExpr)
+				s.discard(k.Key)
+				elt = k.Value
+			}
+			x := s.expr(elt)
+			if t >= 0 {
+				s.conv(t, x, elt.Type(), n.Type().Elem())
+			}
+		}
+		return t
+	case ir.OSLICELIT:
+		n := n.(*ir.CompLitExpr)
+		var t int32 = -1
+		if tracked {
+			t = s.temp()
+			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type())))
+		}
+		for _, elt := range n.List {
+			if elt.Op() == ir.OKEY {
+				k := elt.(*ir.KeyExpr)
+				s.discard(k.Key)
+				elt = k.Value
+			}
+			x := s.expr(elt)
+			if t >= 0 {
+				s.storeElem(t, flowsum.PartElem, x, elt.Type(), n.Type().Elem())
+			}
+		}
+		return t
+	case ir.OSTRUCTLIT:
+		n := n.(*ir.CompLitExpr)
+		key, ok := s.fieldKey(n.Type())
+		for _, elt := range n.List {
+			sk := elt.(*ir.StructKeyExpr)
+			x := s.expr(sk.Value)
+			f := sk.Field
+			if !s.tracked(f.Type) {
+				continue
+			}
+			if !ok {
+				s.escape(x)
+				continue
+			}
+			for i, g := range n.Type().Fields() {
+				if g == f {
+					t := s.temp()
+					s.conv(t, x, sk.Value.Type(), f.Type)
+					s.op(flowsum.OpStoreField, key, int64(i), int64(t))
+					break
+				}
+			}
+		}
+		return -1
+	case ir.OMAPLIT:
+		n := n.(*ir.CompLitExpr)
+		var t int32 = -1
+		if tracked {
+			t = s.temp()
+			s.op(flowsum.OpObj, int64(t), s.sym(typeSym(n.Type())))
+		}
+		for _, elt := range n.List {
+			kv := elt.(*ir.KeyExpr)
+			k := s.expr(kv.Key)
+			v := s.expr(kv.Value)
+			if t >= 0 {
+				s.storeElem(t, flowsum.PartKey, k, kv.Key.Type(), n.Type().Key())
+				s.storeElem(t, flowsum.PartVal, v, kv.Value.Type(), n.Type().Elem())
+			}
+		}
+		return t
+	case ir.OCLOSURE:
+		return s.closure(n.(*ir.ClosureExpr))
+	case ir.ORUNES2STR, ir.OBYTES2STR, ir.ORUNESTR:
+		s.discard(n.(*ir.ConvExpr).X)
+		if tracked {
+			return s.unknown()
+		}
+		return -1
+	case ir.OSTR2BYTES, ir.OSTR2RUNES:
+		s.discard(n.(*ir.ConvExpr).X)
+		return -1
+	case ir.OADDSTR:
+		n := n.(*ir.AddStringExpr)
+		for _, x := range n.List {
+			s.discard(x)
+		}
+		if tracked {
+			return s.unknown()
+		}
+		return -1
+	case ir.OMOVE2HEAP:
+		return s.expr(n.(*ir.MoveToHeapExpr).Slice)
+	}
+	base.FatalfAt(n.Pos(), "flow: unexpected expr %v", n.Op())
+	return -1
+}
+
+// discardChildren evaluates the operands of n for their effects.
+func (s *fsum) discardChildren(n ir.Node) {
+	ir.DoChildren(n, func(x ir.Node) bool {
+		s.discard(x)
+		return false
+	})
+}
+
+// typeWord labels t with the dynamic type the conversion n gives its
+// operand: n's static operand type, or the dictionary slot its type word
+// comes from in shaped code.
+func (s *fsum) typeWord(t int32, n *ir.ConvExpr) {
+	xt := n.X.Type()
+	if !xt.HasShape() {
+		s.op(flowsum.OpType, int64(t), s.sym(typeSym(xt)))
+		return
+	}
+	w := n.TypeWord
+	for w != nil && w.Op() == ir.OCONVNOP {
+		w = w.(*ir.ConvExpr).X
+	}
+	if w != nil && w.Op() == ir.OINDEX {
+		w := w.(*ir.IndexExpr)
+		if x, ok := w.X.(*ir.Name); ok && x == s.dict && w.Index.Op() == ir.OLITERAL {
+			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(x)), ir.Int64Val(w.Index))
+			return
+		}
+	}
+	s.op(flowsum.OpUnknown, int64(t))
+}
+
+// addr returns the node standing for &x, or -1.
+func (s *fsum) addr(x ir.Node) int32 {
+	tracked := s.tracked(x.Type())
+	switch x.Op() {
+	case ir.ONAME:
+		x := x.(*ir.Name)
+		if x.Class == ir.PEXTERN {
+			if !tracked {
+				return -1
+			}
+			t := s.temp()
+			s.op(flowsum.OpLoadGlobal, int64(t), s.sym(x.Linksym()))
+			s.op(flowsum.OpStoreGlobal, s.sym(x.Linksym()), int64(t))
+			return t
+		}
+		if !tracked {
+			return -1
+		}
+		return s.node(x)
+	case ir.ODOT, ir.ODOTPTR:
+		x := x.(*ir.SelectorExpr)
+		s.discard(x.X)
+		if !tracked {
+			return -1
+		}
+		key, i, ok := s.field(x)
+		t := s.temp()
+		if !ok {
+			s.op(flowsum.OpUnsafe, opt(t), 0)
+			return t
+		}
+		s.op(flowsum.OpAliasField, int64(t), key, i)
+		return t
+	case ir.OINDEX:
+		x := x.(*ir.IndexExpr)
+		s.discard(x.Index)
+		if x.X.Type().IsArray() {
+			return s.addr(x.X)
+		}
+		c := s.expr(x.X)
+		if !tracked {
+			return -1
+		}
+		t := s.temp()
+		if c < 0 {
+			s.op(flowsum.OpUnsafe, opt(t), 0)
+			return t
+		}
+		s.op(flowsum.OpAliasElem, int64(t), int64(c), flowsum.PartElem)
+		return t
+	case ir.ODEREF:
+		return s.expr(x.(*ir.StarExpr).X)
+	case ir.OCONVNOP:
+		return s.addr(x.(*ir.ConvExpr).X)
+	}
+	v := s.expr(x)
+	if !tracked {
+		return -1
+	}
+	return v
+}
+
+func (s *fsum) closure(n *ir.ClosureExpr) int32 {
+	fn := n.Func
+	t := s.temp()
+	s.op(flowsum.OpFunc, int64(t), s.sym(fn.Linksym()))
+	for i, cv := range fn.ClosureVars {
+		if !s.tracked(cv.Type()) {
+			continue
+		}
+		outer := cv.Outer
+		var src int32 = -1
+		if outer != nil {
+			src = s.expr(outer)
+		}
+		if src < 0 {
+			continue
+		}
+		byref := int64(1)
+		if cv.Byval() {
+			byref = 0
+		}
+		s.op(flowsum.OpCapture, s.sym(fn.Linksym()), int64(i), int64(src), byref)
+	}
+	return t
+}
+
+func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
+	args := n.Args
+	sl := s.expr(args[0])
+	tracked := s.tracked(n.Type())
+	var t int32 = -1
+	if tracked {
+		t = s.temp()
+		if sl < 0 {
+			sl = s.unknown()
+		}
+	}
+	if n.IsDDD {
+		x := s.expr(args[1])
+		if t >= 0 {
+			if x < 0 {
+				if args[1].Type().IsString() {
+					s.op(flowsum.OpAppend, int64(t), int64(sl), 0)
+					return t
+				}
+				x = s.unknown()
+			}
+			s.op(flowsum.OpAppendSlice, int64(t), int64(sl), int64(x))
+		}
+		return t
+	}
+	vals := make([]int64, 0, len(args)-1)
+	for _, a := range args[1:] {
+		x := s.expr(a)
+		if t >= 0 {
+			v := s.temp()
+			s.conv(v, x, a.Type(), n.Type().Elem())
+			vals = append(vals, int64(v))
+		}
+	}
+	if t >= 0 {
+		s.op(flowsum.OpAppend, append([]int64{int64(t), int64(sl), int64(len(vals))}, vals...)...)
+	}
+	return t
+}
+
+// Calls.
+
+func methodName(sym *types.Sym) string {
+	if types.IsExported(sym.Name) || sym.Pkg == nil {
+		return sym.Name
+	}
+	return sym.Pkg.Prefix + "." + sym.Name
+}
+
+// callSkipInit evaluates the call n and returns the nodes of its results
+// (-1 for results that carry no label).
+func (s *fsum) callSkipInit(n ir.Node) []int32 {
+	switch n.Op() {
+	case ir.OINLCALL:
+		n := n.(*ir.InlinedCallExpr)
+		s.stmts(n.Body)
+		res := make([]int32, len(n.ReturnVars))
+		for i, r := range n.ReturnVars {
+			res[i] = s.expr(r)
+		}
+		return res
+	case ir.OCALLFUNC, ir.OCALLINTER:
+	default:
+		return []int32{s.exprSkipInit(n)}
+	}
+	call := n.(*ir.CallExpr)
+	sig := call.Fun.Type()
+	var recv int32 = -1
+	var method string
+	var callee *ir.Name
+	var fnode int32 = -1
+	if call.Op() == ir.OCALLINTER {
+		sel := call.Fun.(*ir.SelectorExpr)
+		recv = s.expr(sel.X)
+		if recv < 0 {
+			recv = s.unknown()
+		}
+		method = methodName(sel.Sel)
+	} else {
+		v := ir.StaticValue(call.Fun)
+		callee = ir.StaticCalleeName(v)
+		switch {
+		case callee != nil && v.Op() == ir.OCLOSURE:
+			s.closure(v.(*ir.ClosureExpr))
+			s.discardIfNot(call.Fun, v)
+		case callee != nil:
+			s.discardIfNot(call.Fun, v)
+		default:
+			fnode = s.expr(call.Fun)
+			if fnode < 0 {
+				fnode = s.unknown()
+			}
+		}
+	}
+	args := make([]int64, 0, len(call.Args))
+	live := recv >= 0 || fnode >= 0
+	var params []*types.Field
+	if callee != nil {
+		params = callee.Type().RecvParams()
+	} else {
+		params = sig.Params()
+	}
+	for i, a := range call.Args {
+		x := s.expr(a)
+		if x >= 0 && i < len(params) && !s.tracked(params[i].Type) && !(params[i].Sym != nil && params[i].Sym.Name == ".dict") {
+			if a.Op() != ir.OLINKSYMOFFSET && a.Op() != ir.OINDEX {
+				x = -1
+			}
+		}
+		if x >= 0 {
+			live = true
+		}
+		args = append(args, opt(x))
+	}
+	results := sig.Results()
+	res := make([]int32, len(results))
+	resArgs := make([]int64, len(results))
+	for i, r := range results {
+		res[i] = -1
+		if s.tracked(r.Type) {
+			res[i] = s.temp()
+			live = true
+		}
+		resArgs[i] = opt(res[i])
+	}
+	if !live {
+		return res
+	}
+	var ops []int64
+	switch {
+	case recv >= 0:
+		ops = []int64{int64(recv), s.str(method)}
+		ops = append(ops, int64(len(args)))
+		ops = append(ops, args...)
+		ops = append(ops, int64(len(resArgs)))
+		ops = append(ops, resArgs...)
+		s.op(flowsum.OpCallIface, ops...)
+	case callee != nil:
+		ops = []int64{s.sym(callee.Linksym()), int64(len(args))}
+		ops = append(ops, args...)
+		ops = append(ops, int64(len(resArgs)))
+		ops = append(ops, resArgs...)
+		s.op(flowsum.OpCall, ops...)
+	default:
+		ops = []int64{int64(fnode), int64(len(args))}
+		ops = append(ops, args...)
+		ops = append(ops, int64(len(resArgs)))
+		ops = append(ops, resArgs...)
+		s.op(flowsum.OpCallFunc, ops...)
+	}
+	return res
+}
+
+// discardIfNot evaluates n for effects unless it is v itself.
+func (s *fsum) discardIfNot(n, v ir.Node) {
+	if n != v && n.Op() != ir.ONAME && n.Op() != ir.OMETHEXPR {
+		s.discard(n)
+	}
+}

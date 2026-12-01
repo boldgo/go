@@ -631,6 +631,9 @@ func (w *writer) Aux(s *LSym) {
 		if fn.sehUnwindInfoSym != nil && fn.sehUnwindInfoSym.Size != 0 {
 			w.aux1(goobj.AuxSehUnwindInfo, fn.sehUnwindInfoSym)
 		}
+		if fs := w.ctxt.FlowSyms[s]; fs != nil {
+			w.aux1(goobj.AuxFlow, fs)
+		}
 		for _, pcSym := range fn.Pcln.Pcdata {
 			w.aux1(goobj.AuxPcdata, pcSym)
 		}
@@ -744,6 +747,9 @@ func nAuxSym(s *LSym) int {
 			n++
 		}
 		if fn.sehUnwindInfoSym != nil && fn.sehUnwindInfoSym.Size != 0 {
+			n++
+		}
+		if w.ctxt.FlowSyms[s] != nil {
 			n++
 		}
 		n += len(fn.Pcln.Pcdata)

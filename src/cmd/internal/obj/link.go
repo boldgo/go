@@ -1243,6 +1243,10 @@ type Link struct {
 	// concurrently.
 	SEHSyms []*LSym
 
+	// FlowSyms holds the flow summary of a function's text symbol
+	// (cmd/internal/flowsum), written as its AuxFlow symbol.
+	FlowSyms map[*LSym]*LSym
+
 	// pkgIdx maps package path to index. The index is used for
 	// symbol reference in the object file.
 	pkgIdx map[string]int32

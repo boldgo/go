@@ -1,0 +1,282 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package flowsum is the format of the flow summaries the compiler writes
+// for each function (cmd/compile/internal/flow) and the linker reads.
+//
+// A summary is the data of the function's AuxFlow symbol:
+//
+//	version nparam nclosure nnodes
+//	nstrs (len bytes)...
+//	nops op...
+//	nsyms, then one zero byte per symbol
+//
+// The symbols are the relocations of the AuxFlow symbol, one at each of
+// the trailing bytes. An op is its code followed by its operands, all
+// unsigned varints, laid out by the op's format.
+package flowsum
+
+import (
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const Version = 1
+
+// Ops; see Formats for their operands.
+const (
+	OpCopy             = iota + 1 // dst src
+	OpAlias                       // a b: both ways
+	OpType                        // dst type: a value of that concrete type
+	OpFunc                        // dst func: that func value
+	OpObj                         // dst type: a new slice, map or chan of that type
+	OpLoadField                   // dst key index
+	OpStoreField                  // key index src
+	OpAliasField                  // dst key index: dst stands for the field
+	OpLoadGlobal                  // dst global
+	OpStoreGlobal                 // global src
+	OpLoadElem                    // dst container part
+	OpStoreElem                   // container part src
+	OpAliasElem                   // dst container part: dst stands for the part
+	OpArraySlice                  // dst array: a slice of the array's storage
+	OpCall                        // func args results
+	OpCallIface                   // recv method args results
+	OpCallFunc                    // fn args results
+	OpCapture                     // closure index src byref
+	OpMethodValue                 // dst recv method
+	OpIfaceMethodValue            // dst recv method
+	OpDict                        // dst dict: a dictionary's address
+	OpDictSlot                    // dst dict slot: what the dictionaries at dict hold at slot
+	OpAppend                      // dst slice vals
+	OpAppendSlice                 // dst slice slice2
+	OpCopyElems                   // dst src: copy(dst, src)
+	OpPanic                       // src
+	OpRecover                     // dst
+	OpUnknown                     // dst: any value
+	OpEscape                      // src: reaches anywhere
+	OpString                      // dst sym: a constant string, the data of sym
+	OpUnsafe                      // node elemkey: a pointer converted to or from unsafe.Pointer
+	OpStructConv                  // fromkey tokey: a conversion between struct types
+	NumOps
+)
+
+// Container parts, the operand of the element ops.
+const (
+	PartElem = iota
+	PartKey
+	PartVal
+)
+
+// Formats gives each op's operands: n a node, o a node or absent (n+1, 0
+// for none), s a symbol, t a string, T a string or absent, i an integer,
+// L a count followed by that many o.
+var Formats = [NumOps]string{
+	OpCopy:             "nn",
+	OpAlias:            "nn",
+	OpType:             "ns",
+	OpFunc:             "ns",
+	OpObj:              "ns",
+	OpLoadField:        "nti",
+	OpStoreField:       "tin",
+	OpAliasField:       "nti",
+	OpLoadGlobal:       "ns",
+	OpStoreGlobal:      "sn",
+	OpLoadElem:         "nni",
+	OpStoreElem:        "nin",
+	OpAliasElem:        "nni",
+	OpArraySlice:       "nn",
+	OpCall:             "sLL",
+	OpCallIface:        "ntLL",
+	OpCallFunc:         "nLL",
+	OpCapture:          "sini",
+	OpMethodValue:      "nns",
+	OpIfaceMethodValue: "nnt",
+	OpDict:             "ns",
+	OpDictSlot:         "nni",
+	OpAppend:           "nnL",
+	OpAppendSlice:      "nnn",
+	OpCopyElems:        "nn",
+	OpPanic:            "n",
+	OpRecover:          "n",
+	OpUnknown:          "n",
+	OpEscape:           "n",
+	OpString:           "ns",
+	OpUnsafe:           "oT",
+	OpStructConv:       "tt",
+}
+
+var names = [NumOps]string{
+	OpCopy: "copy", OpAlias: "alias", OpType: "type", OpFunc: "func", OpObj: "obj",
+	OpLoadField: "loadfield", OpStoreField: "storefield", OpAliasField: "aliasfield",
+	OpLoadGlobal: "loadglobal", OpStoreGlobal: "storeglobal",
+	OpLoadElem: "loadelem", OpStoreElem: "storeelem", OpAliasElem: "aliaselem",
+	OpArraySlice: "arrayslice", OpCall: "call", OpCallIface: "calliface", OpCallFunc: "callfunc",
+	OpCapture: "capture", OpMethodValue: "methodvalue", OpIfaceMethodValue: "ifacemethodvalue",
+	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
+	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown",
+	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv",
+}
+
+// An Op is a decoded op. Args holds its operands as encoded, a list as
+// its count followed by its items.
+type Op struct {
+	Code int
+	Args []int64
+}
+
+// A Summary is a decoded summary.
+type Summary struct {
+	NParam   int // receiver, params and results
+	NClosure int // closure variables, the nodes after the params
+	NNodes   int
+	Strs     []string
+	Ops      []Op
+	NSyms    int
+}
+
+// Lists returns the two lists of a call op: its args and its results, as
+// nodes or -1.
+func (op Op) Lists() (args, results []int32) {
+	i := strings.IndexByte(Formats[op.Code], 'L')
+	n := int(op.Args[i])
+	for _, a := range op.Args[i+1 : i+1+n] {
+		args = append(args, int32(a)-1)
+	}
+	j := i + 1 + n
+	if j < len(op.Args) {
+		m := int(op.Args[j])
+		for _, a := range op.Args[j+1 : j+1+m] {
+			results = append(results, int32(a)-1)
+		}
+	}
+	return args, results
+}
+
+var errBad = errors.New("flowsum: malformed summary")
+
+// Decode decodes a summary.
+func Decode(data []byte) (*Summary, error) {
+	d := decoder{data: data}
+	if v := d.uint(); v != Version {
+		return nil, fmt.Errorf("flowsum: version %d, want %d", v, Version)
+	}
+	s := &Summary{NParam: int(d.uint()), NClosure: int(d.uint()), NNodes: int(d.uint())}
+	ns := d.uint()
+	if ns > uint64(len(data)) {
+		return nil, errBad
+	}
+	s.Strs = make([]string, ns)
+	for i := range s.Strs {
+		n := d.uint()
+		if n > uint64(len(d.data)) {
+			return nil, errBad
+		}
+		s.Strs[i] = string(d.data[:n])
+		d.data = d.data[n:]
+	}
+	nops := d.uint()
+	if nops > uint64(len(data)) {
+		return nil, errBad
+	}
+	s.Ops = make([]Op, 0, nops)
+	for range nops {
+		code := int(d.uint())
+		if code <= 0 || code >= NumOps {
+			return nil, errBad
+		}
+		op := Op{Code: code}
+		for _, f := range Formats[code] {
+			if f != 'L' {
+				op.Args = append(op.Args, int64(d.uint()))
+				continue
+			}
+			n := d.uint()
+			if n > uint64(len(data)) {
+				return nil, errBad
+			}
+			op.Args = append(op.Args, int64(n))
+			for range n {
+				op.Args = append(op.Args, int64(d.uint()))
+			}
+		}
+		s.Ops = append(s.Ops, op)
+	}
+	s.NSyms = int(d.uint())
+	if d.err || len(d.data) != s.NSyms {
+		return nil, errBad
+	}
+	return s, nil
+}
+
+type decoder struct {
+	data []byte
+	err  bool
+}
+
+func (d *decoder) uint() uint64 {
+	v, n := binary.Uvarint(d.data)
+	if n <= 0 {
+		d.err = true
+		d.data = nil
+		return 0
+	}
+	d.data = d.data[n:]
+	return v
+}
+
+// Format prints op, naming symbols with sym.
+func (s *Summary) Format(op Op, sym func(int64) string) string {
+	var b strings.Builder
+	b.WriteString(names[op.Code])
+	str := func(i int64) string {
+		if i >= 0 && i < int64(len(s.Strs)) {
+			return fmt.Sprintf("%q", s.Strs[i])
+		}
+		return fmt.Sprintf("str%d?", i)
+	}
+	i := 0
+	for _, f := range Formats[op.Code] {
+		a := op.Args[i]
+		i++
+		switch f {
+		case 'n':
+			fmt.Fprintf(&b, " n%d", a)
+		case 'o':
+			if a == 0 {
+				b.WriteString(" -")
+			} else {
+				fmt.Fprintf(&b, " n%d", a-1)
+			}
+		case 's':
+			b.WriteString(" " + sym(a))
+		case 't':
+			b.WriteString(" " + str(a))
+		case 'T':
+			if a == 0 {
+				b.WriteString(" -")
+			} else {
+				b.WriteString(" " + str(a-1))
+			}
+		case 'i':
+			fmt.Fprintf(&b, " %d", a)
+		case 'L':
+			b.WriteString(" (")
+			for j := int64(0); j < a; j++ {
+				if j > 0 {
+					b.WriteString(" ")
+				}
+				if v := op.Args[i]; v == 0 {
+					b.WriteString("-")
+				} else {
+					fmt.Fprintf(&b, "n%d", v-1)
+				}
+				i++
+			}
+			b.WriteString(")")
+		}
+	}
+	return b.String()
+}
