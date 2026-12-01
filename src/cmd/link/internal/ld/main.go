@@ -89,6 +89,7 @@ var (
 	flagExtar      = flag.String("extar", "", "archive program for buildmode=c-archive")
 
 	flagCaptureHostObjs = flag.String("capturehostobjs", "", "capture host object files loaded during internal linking to specified dir")
+	flagFlowDump        = flag.String("flowdump", "", "print the flow summaries of reachable functions whose name contains `pattern` (\"*\": totals only)")
 
 	flagA             = flag.Bool("a", false, "no-op (deprecated)")
 	FlagC             = flag.Bool("c", false, "dump call graph")
@@ -403,6 +404,9 @@ func Main(arch *sys.Arch, theArch Arch) {
 
 	bench.Start("deadcode")
 	deadcode(ctxt)
+	if *flagFlowDump != "" {
+		ctxt.flowDump(*flagFlowDump)
+	}
 
 	bench.Start("linksetup")
 	ctxt.linksetup()
