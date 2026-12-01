@@ -37,6 +37,7 @@ func TestFlowTemplates(t *testing.T) {
 		{"closuregeneric", false, nil, []string{"main.T"}},
 		{"closurerefl", true, nil, nil},
 		{"closuregetter", true, nil, nil},
+		{"closurevalue", true, nil, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -150,6 +151,7 @@ func TestFlowReflectTypes(t *testing.T) {
 		{"closure", "{{.T.Hello}} {{.T.Ptr}} {{.T.Err}} {{(u).Other}}", "hello ptr err other", true},
 		{"closurerefl", "{{.Get.Hello}}", "hello", false},
 		{"closuregetter", `{{.Fill}}{{(index .M "k").Hello}}`, "hello", false},
+		{"closurevalue", `{{.F1.Hello}}{{(index .M "k").Hello}}{{(index .S 0).Hello}}{{.P.Hello}}{{.C.Hello}}{{.I.Hello}}{{.H.Hello}}`, "abcdefg", false},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {

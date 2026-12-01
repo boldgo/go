@@ -52,6 +52,9 @@ const (
 	lTopStr               // any string
 	lR                    // everything in R
 	lTmpl                 // a template of the set made at call site node
+	lVal                  // a reflect.Value of type sym, or of a pointer to sym if name is valPtr, that refers to what node holds
+	lRType                // a reflect.Type of the type sym
+	lKinds
 )
 
 type flabel struct {
@@ -74,6 +77,7 @@ const (
 	cDictSlot          // a := slot b of the dictionary
 	cRCallIface        // reflection calls the method named a on the node's types
 	cAssert            // the node asserted to type b flows into a
+	cRefl              // reflection's API: s.reflCons[a]
 )
 
 type fcons struct {
@@ -86,7 +90,8 @@ type fcall struct {
 	args, results []int32
 	name          int32 // method name for interface calls
 	static        bool
-	refl          bool // in reflection's own code
+	refl          bool       // in reflection's own code
+	caller        loader.Sym // the function the call is in, if known
 }
 
 type flowFunc struct {
@@ -148,6 +153,14 @@ type flowSolver struct {
 
 	R, panics       int32
 	top, topStr, rl int32
+	empty           int32 // a node that never holds a label
+
+	reflCons  []reflCon
+	reflSites map[int32]*reflCallSite
+	reflNew   map[loader.Sym]int32 // per type: what reflect.New and the Make funcs make
+	mbn       []mbnSite
+	kinds     map[loader.Sym]uint8
+	ltrack    map[loader.Sym]bool
 
 	tmplCalls  []tmplCall
 	later      []flowLater
@@ -596,11 +609,16 @@ func (s *flowSolver) reflLabel(l int32) {
 		}
 	case lBox:
 		s.joinR(lab.node)
-	case lType:
+	case lType, lRType:
 		s.reflType(lab.sym)
 		if s.reflNames != nil {
 			s.reflMethods(lab.sym, nil)
 		}
+	case lVal:
+		if n := lab.node; n != s.empty && s.find(n) != s.find(s.R) {
+			s.joinR(n)
+		}
+		s.reflType(lab.sym)
 	}
 }
 
@@ -1226,6 +1244,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			callee := sym(a[0])
 			c := s.site(list(args), list(results), -1, inReflect)
 			s.calls[c].static = true
+			s.calls[c].caller = f.sym
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
 				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, site: c, args: s.calls[c].args})
 				s.tmplResult(c, callee)
@@ -1242,10 +1261,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 		case flowsum.OpCallIface:
 			args, results := op.Lists()
 			c := s.site(list(args), list(results), s.methodName(sum.Strs[a[1]]), inReflect)
+			s.calls[c].caller = f.sym
 			s.addCons(node(a[0]), fcons{kind: cCallIface, a: c})
 		case flowsum.OpCallFunc:
 			args, results := op.Lists()
 			c := s.site(list(args), list(results), -1, inReflect)
+			s.calls[c].caller = f.sym
 			s.addCons(node(a[0]), fcons{kind: cCallFunc, a: c})
 		case flowsum.OpCapture:
 			g := s.fn(sym(a[0]))
@@ -1643,6 +1664,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		return
 	}
 	c := s.cons[ci]
+	if c.kind == cRefl {
+		s.reflApply(n, c.a, l)
+		return
+	}
 	if l == s.rl {
 		// The parts of the containers in R and what passes an assertion
 		// from R are in R: what they hold is R's.
@@ -1758,6 +1783,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			if _, ok := s.derived[key]; !ok {
 				call := s.calls[c.a]
 				d := s.site(call.args, call.results, lab.name, call.refl)
+				s.calls[d].caller = call.caller
 				s.derived[key] = d
 				s.addCons(lab.node, fcons{kind: cCallIface, a: d})
 			}
@@ -2035,8 +2061,8 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	edges -= cons
 	sumPts := 0
-	var byKind [lTmpl + 1]int
-	var labelsByKind [lTmpl + 1]int
+	var byKind [lKinds]int
+	var labelsByKind [lKinds]int
 	for v := range s.pts {
 		if s.parent[v] != int32(v) {
 			continue
@@ -2051,9 +2077,10 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d in cycles, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
 		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), s.cnt[s.find(s.R)], time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
-	fmt.Printf("flowsolve: pts by kind (labels): type %d (%d), func %d (%d), obj %d (%d), dict %d (%d), str %d (%d), method %d (%d), imethod %d (%d), box %d (%d), top %d (%d), R %d\n",
+	fmt.Printf("flowsolve: pts by kind (labels): type %d (%d), func %d (%d), obj %d (%d), dict %d (%d), str %d (%d), method %d (%d), imethod %d (%d), box %d (%d), top %d (%d), value %d (%d), rtype %d (%d), R %d\n",
 		byKind[lType], labelsByKind[lType], byKind[lFunc], labelsByKind[lFunc], byKind[lObj], labelsByKind[lObj], byKind[lDict], labelsByKind[lDict], byKind[lStr], labelsByKind[lStr],
-		byKind[lMethod], labelsByKind[lMethod], byKind[lIMethod], labelsByKind[lIMethod], byKind[lBox], labelsByKind[lBox], byKind[lTop], labelsByKind[lTop], byKind[lR])
+		byKind[lMethod], labelsByKind[lMethod], byKind[lIMethod], labelsByKind[lIMethod], byKind[lBox], labelsByKind[lBox], byKind[lTop], labelsByKind[lTop],
+		byKind[lVal], labelsByKind[lVal], byKind[lRType], labelsByKind[lRType], byKind[lR])
 	s.reportBig()
 	if *flagFlowTrace != "" {
 		s.trace(*flagFlowTrace)
@@ -2177,7 +2204,7 @@ func (s *flowSolver) reportBig() {
 	}
 	fmt.Printf("flowsolve: roots by labels: %s\n", strings.Join(hs, " "))
 	for _, r := range roots[:min(len(roots), 15)] {
-		var k [lTmpl + 1]int
+		var k [lKinds]int
 		for _, l := range s.labelsOf(r) {
 			k[s.labels[l].kind]++
 		}
@@ -2215,6 +2242,13 @@ func (s *flowSolver) describe(l int32) string {
 		return "topstr"
 	case lTmpl:
 		return fmt.Sprintf("template set %d", lab.node)
+	case lVal:
+		if lab.name == valPtr {
+			name = "*" + name
+		}
+		return fmt.Sprintf("value %s of %d", name, lab.node)
+	case lRType:
+		return "rtype " + name
 	}
 	return "R"
 }
@@ -3073,6 +3107,7 @@ func (s *flowSolver) reflectNames(names []string) {
 			s.reflMethods(lab.sym, add)
 		}
 	}
+	s.reflMBN(add)
 }
 
 // reflectTypes lets reflection call every exported method of the types
@@ -3086,6 +3121,7 @@ func (s *flowSolver) reflectTypes(ts []loader.Sym) {
 			continue
 		}
 		s.reflAll[t] = true
+		s.reflMBN(nil)
 		s.reflType(t)
 		for _, m := range s.methodsOf(t) {
 			if !exported(s.nameStr[m.name]) {
