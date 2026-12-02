@@ -13,13 +13,13 @@ import (
 	"cmd/link/internal/loader"
 )
 
-// flowDump prints the flow summaries of the reachable functions whose
-// name contains pat, and totals over all of them.
+// flowDump prints the flow summaries of the reachable functions and the
+// init functions whose names contain pat, and totals over all of them.
 func (ctxt *Link) flowDump(pat string) {
 	ldr := ctxt.loader
 	var funcs, with, bytes, ops, bad int
 	for s := loader.Sym(1); s < loader.Sym(ldr.NSym()); s++ {
-		if !ldr.AttrReachable(s) || !ldr.SymType(s).IsText() {
+		if !ldr.SymType(s).IsText() || !ldr.AttrReachable(s) && !isInitFunc(ldr.SymName(s)) {
 			continue
 		}
 		funcs++

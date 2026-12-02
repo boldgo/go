@@ -31,6 +31,8 @@ func TestFlowTemplates(t *testing.T) {
 		{"setsiface", false, []string{"Run"}, []string{"main.T"}},
 		{"setsnew", true, nil, nil},
 		{"setsall", false, []string{"Other"}, []string{"main.T"}},
+		{"setsstatic", false, []string{"OK", "Other", "Run"}, nil},
+		{"setsrefl", false, []string{"Run"}, nil},
 		{"closure", false, nil, []string{"main.T", "*main.T", "*main.D", "main.U", "*errors.errorString"}},
 		{"closureany", false, nil, []string{"main.D", "int"}},
 		{"closuremap", false, nil, []string{"*main.D", "main.U"}},

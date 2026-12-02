@@ -2396,11 +2396,13 @@ func (s *flowSolver) wait(w flowLater) {
 
 // update loads the summaries of the functions that became reachable
 // since the last update, binds the calls that were waiting for them, and
-// solves.
+// solves. The init functions are loaded whether reachable or not: one
+// that static initialization emptied has the summary of the assignments
+// that became data.
 func (s *flowSolver) update() {
 	ldr := s.ldr
 	for fn := loader.Sym(1); fn < loader.Sym(ldr.NSym()); fn++ {
-		if _, ok := s.funcs[fn]; !ok && ldr.AttrReachable(fn) && ldr.SymType(fn).IsText() {
+		if _, ok := s.funcs[fn]; !ok && ldr.SymType(fn).IsText() && (ldr.AttrReachable(fn) || isInitFunc(ldr.SymName(fn))) {
 			s.fn(fn)
 		}
 	}
@@ -3707,13 +3709,21 @@ func (s *flowSolver) reverse(strs bool) (start, rev []int32) {
 }
 
 // strTarget returns the root adjacency entry a flows into, or -1: an
-// edge's target, or with strs an assertion's result.
+// edge's target, or with strs where the constraints that pass a string on
+// put it: an assertion's or a conversion's result, what an Interface call
+// gives.
 func (s *flowSolver) strTarget(a int32, strs bool) int32 {
-	switch {
-	case a >= 0:
+	if a >= 0 {
 		return s.find(a)
-	case strs && s.cons[^a].kind == cAssert:
-		return s.find(s.cons[^a].a)
+	}
+	if !strs {
+		return -1
+	}
+	switch c := s.cons[^a]; c.kind {
+	case cAssert, cStr:
+		return s.find(c.a)
+	case cIface:
+		return s.find(s.ifaceReads[c.a].c)
 	}
 	return -1
 }
