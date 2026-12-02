@@ -200,11 +200,14 @@ type flowSolver struct {
 	freshN          map[int32]int32         // by call site, the node of what a New or Make call makes
 	rtypes          [2]loader.Sym           // reflection's descriptor types: *reflect.rtype, internal/reflectlite.rtype
 	anyDesc         [2]int32                // the Types of each that describe any type
+	ownDesc         [2]int32                // the Types of each reflection's code makes: they reach code only through its API
 	descs           [2]map[loader.Sym]int32 // the Types of each, by the type they describe
 	rtCalls         map[[2]int32]bool       // the cCallIface constraints a Type reached, by descriptor type
 	sfType          [2]int32                // StructField's Type: its field key and index
+	methodType      [2]int32                // Method's Type: its field key and index
 	valueT          [2]loader.Sym           // reflect.Value, internal/reflectlite.Value
 	valTypes        []*valType
+	mapOfs          []*mapOf
 	valCalls        []*valCall
 	reflVals        map[reflValKey]*reflVal
 	reflRecv        map[[2]int32]int32 // by site and func of reflect, the receiver of its calls
@@ -1369,7 +1372,11 @@ func (s *flowSolver) reflType(t loader.Sym) {
 			}
 		}
 	}
-	s.addLabel(s.R, s.label(flabel{kind: lType, sym: t}))
+	if t != s.rtypes[0] && t != s.rtypes[1] {
+		// That label of a descriptor type is the Type that describes
+		// any type: R holds the Types that reach it.
+		s.addLabel(s.R, s.label(flabel{kind: lType, sym: t}))
+	}
 	for _, m := range s.methodsOf(t) {
 		if exported(s.nameStr[m.name]) {
 			s.reflType(m.mtyp)
@@ -1770,13 +1777,13 @@ func (s *flowSolver) dictSlot(d loader.Sym, i int32) int32 {
 	case t == 0:
 		return -1
 	case ldr.IsItab(t):
-		return s.label(flabel{kind: lType, sym: decodeItabType(ldr, s.ctxt.Arch, t)})
+		return s.typeLabel(decodeItabType(ldr, s.ctxt.Arch, t))
 	case ldr.IsDict(t) || strings.Contains(ldr.SymName(t), "."+objabi.GlobalDictPrefix+"."):
 		// The dictionaries of instances made outside the generic
 		// function's package lack the mark.
 		return s.label(flabel{kind: lDict, sym: t})
 	case ldr.IsGoType(t):
-		return s.label(flabel{kind: lType, sym: t})
+		return s.typeLabel(t)
 	case ldr.SymType(t).IsText():
 		return s.label(flabel{kind: lFunc, sym: t})
 	}
@@ -2082,7 +2089,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.union(node(a[0]), node(a[1]))
 		case flowsum.OpType:
 			if t := sym(a[1]); t != 0 {
-				s.addLabel(node(a[0]), s.label(flabel{kind: lType, sym: t}))
+				s.addLabel(node(a[0]), s.typeLabel(t))
 				for _, fn := range funcsAt[a[0]] {
 					if s.funcType == nil {
 						s.funcType = map[loader.Sym]loader.Sym{}
@@ -4886,6 +4893,11 @@ func (s *flowSolver) reflectNames(names []string) {
 	for _, l := range s.labelsOf(s.find(s.R)) {
 		if lab := s.labels[l]; lab.kind == lType {
 			s.reflMethods(lab.sym, add)
+		}
+	}
+	for _, t := range s.rtypes {
+		if t != 0 {
+			s.reflMethods(t, add)
 		}
 	}
 }

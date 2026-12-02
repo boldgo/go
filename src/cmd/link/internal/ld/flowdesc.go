@@ -12,12 +12,15 @@ import (
 
 // Type descriptors. A reflect.Type is an lType label of reflection's
 // descriptor type, *reflect.rtype or internal/reflectlite.rtype; with name
-// set, it describes the type name holds, and without, any type. TypeOf
-// and Value.Type give the descriptors of the types of what they are
-// given, Type's methods those of the types they lead to, and New, Zero and
-// the Make funcs a Value of a value of the type, labeled as normal code
-// labels it. A Type the model does not know makes them fall back to a
-// Value of what reflection makes, of a type that is not known.
+// set, it describes the type name holds, and without, any type. Those
+// reflection's code makes have name -1: they reach code only through
+// reflection's API, which gives the Types it models, so as Types they
+// describe nothing. TypeOf and Value.Type give the descriptors of the
+// types of what they are given, Type's methods those of the types they
+// lead to, and New, Zero and the Make funcs a Value of a value of the
+// type, labeled as normal code labels it. A Type the model does not know
+// makes them fall back to a Value of what reflection makes, of a type
+// that is not known.
 
 // Descriptor ops, the b of a cDesc constraint.
 const (
@@ -29,6 +32,7 @@ const (
 	dField          // a, StructField's Type, := the descriptors of the field types
 	dPtrTo          // a := the descriptors of the pointers to the types
 	dSliceOf        // a := the descriptors of the slices of the types
+	dMapOf          // mapOfs[a] has the node as its key or elem: its out gets the descriptors of the maps
 	dNew            // a := a Value of a new value of the type, made at call site t
 	dZero           // a := a Value of the zero value of the type
 	dMake           // a := a Value of a container of the type, made at call site t
@@ -42,6 +46,12 @@ type valType struct {
 	depth     int // how the Values were derived: see derivedDepth; -1 if not
 }
 
+// A mapOf is a MapOf call: out gets the descriptors of the maps of the
+// key and elem types it is given.
+type mapOf struct {
+	key, elem, out int32
+}
+
 // descSetup finds reflection's descriptor types.
 func (s *flowSolver) descSetup() {
 	s.rtypes[0] = s.ldr.Lookup("type:*reflect.rtype", 0)
@@ -52,19 +62,28 @@ func (s *flowSolver) descSetup() {
 		s.descs[i] = map[loader.Sym]int32{}
 		if rt != 0 {
 			s.anyDesc[i] = s.desc(rt, 0)
+			s.ownDesc[i] = s.label(flabel{kind: lType, sym: rt, name: -1})
 		}
 	}
-	// StructField's Type is its third field. Its descriptor, which says
-	// so too, is in the binary only if a StructField is converted to an
-	// interface.
-	s.sfType = [2]int32{s.intern("reflect.StructField"), 2}
-	if t := s.ldr.Lookup("type:reflect.StructField", 0); t != 0 {
+	// The Type of a StructField and of a Method is its third field.
+	s.sfType = s.typeField("reflect.StructField", 2)
+	s.methodType = s.typeField("reflect.Method", 2)
+}
+
+// typeField returns the field key of struct type name of reflect and the
+// index of its field Type, by default i. Its descriptor, which says which
+// field it is, is in the binary only if a value of it is converted to an
+// interface.
+func (s *flowSolver) typeField(name string, i int32) [2]int32 {
+	f := [2]int32{s.intern(name), i}
+	if t := s.ldr.Lookup("type:"+name, 0); t != 0 {
 		for i, n := 0, decodetypeStructFieldCount(s.ldr, s.ctxt.Arch, t); i < n; i++ {
 			if decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, i) == "Type" {
-				s.sfType[1] = int32(i)
+				f[1] = int32(i)
 			}
 		}
 	}
+	return f
 }
 
 // desc returns the label of a Type of descriptor type rt that describes
@@ -86,13 +105,24 @@ func (s *flowSolver) desc(rt, t loader.Sym) int32 {
 // describes any type instead of those that describe one.
 const descSumAt = 256
 
+// typeLabel returns the label of a value of type t, which for a
+// descriptor type is reflection's own Type: no code but reflection's
+// makes one, and that reaches code only through reflection's API.
+func (s *flowSolver) typeLabel(t loader.Sym) int32 {
+	for i, rt := range s.rtypes {
+		if t == rt && rt != 0 {
+			return s.ownDesc[i]
+		}
+	}
+	return s.label(flabel{kind: lType, sym: t})
+}
+
 // descAt returns the label node r gets for label l: l, or if l is a Type
 // that describes a type, -1 if r holds the one that describes any type,
-// or R's label, which holds it, and that one once r holds descSumAt
-// labels.
+// and that one once r holds descSumAt labels.
 func (s *flowSolver) descAt(r, l int32) int32 {
 	lab := &s.labels[l]
-	if lab.kind != lType || lab.name == 0 || lab.sym == 0 {
+	if lab.kind != lType || lab.name <= 0 || lab.sym == 0 {
 		return l
 	}
 	k := 0
@@ -104,7 +134,7 @@ func (s *flowSolver) descAt(r, l int32) int32 {
 		return l
 	}
 	switch {
-	case s.has(r, s.anyDesc[k]) || s.hasRl[r]:
+	case s.has(r, s.anyDesc[k]):
 		return -1
 	case s.cnt[r] >= descSumAt:
 		return s.anyDesc[k]
@@ -113,12 +143,13 @@ func (s *flowSolver) descAt(r, l int32) int32 {
 }
 
 // descOf returns the descriptor type of the Type label l is and the type
-// it describes, 0 for any. ok is false if l is no Type.
+// it describes, 0 for any. ok is false if l is no Type, or one of
+// reflection's own.
 func (s *flowSolver) descOf(l int32) (rt, t loader.Sym, ok bool) {
 	lab := s.labels[l]
 	switch lab.kind {
 	case lType:
-		if lab.sym != 0 && (lab.sym == s.rtypes[0] || lab.sym == s.rtypes[1]) {
+		if lab.sym != 0 && (lab.sym == s.rtypes[0] || lab.sym == s.rtypes[1]) && lab.name >= 0 {
 			return lab.sym, loader.Sym(lab.name), true
 		}
 	case lTop, lRA, lNew, lOpaque:
@@ -127,11 +158,17 @@ func (s *flowSolver) descOf(l int32) (rt, t loader.Sym, ok bool) {
 	return 0, 0, false
 }
 
-// descField reports whether field i of field key k is StructField's Type,
-// whose descriptors the Type methods that give a StructField give it:
+// descField reports whether field i of field key k is the Type of a
+// StructField or a Method, whose descriptors the Type methods that give
+// them give it:
 // what reflection's code stores there, unsafely too, is its own.
 func (s *flowSolver) descField(k, i int32) bool {
-	return i == s.sfType[1] && s.keyRoot(k) == s.keyRoot(s.sfType[0])
+	for _, f := range [][2]int32{s.sfType, s.methodType} {
+		if i == f[1] && s.keyRoot(k) == s.keyRoot(f[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // descCall models result r of the call at site c of fn, a function of
@@ -157,16 +194,24 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 		op = dTypeOf
 	case "(*rtype).Elem", "rtype.Elem":
 		op = dElem
-	case "(*rtype).Key":
+	case "(*rtype).Key", "rtype.Key":
 		op = dKey
-	case "(*rtype).In":
+	case "(*rtype).In", "rtype.In":
 		op = dIn
-	case "(*rtype).Out":
+	case "(*rtype).Out", "rtype.Out":
 		op = dOut
 	case "PtrTo", "PointerTo":
 		op = dPtrTo
 	case "SliceOf":
 		op = dSliceOf
+	case "MapOf":
+		if len(args) == 2 {
+			i := int32(len(s.mapOfs))
+			s.mapOfs = append(s.mapOfs, &mapOf{key: args[0], elem: args[1], out: r})
+			s.addCons(args[0], fcons{kind: cDesc, a: i, b: dMapOf})
+			s.addCons(args[1], fcons{kind: cDesc, a: i, b: dMapOf})
+		}
+		return true
 	case "New":
 		op = dNew
 	case "Zero":
@@ -181,6 +226,10 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 		s.ifaceRead(src, v)
 		s.typesOf(src, v, r)
 		return true
+	case "(*rtype).Method", "(*rtype).MethodByName":
+		// A Method's Type is of a func type made with the receiver.
+		s.addLabel(s.field(s.methodType[0], s.methodType[1]), s.anyDesc[0])
+		return false
 	case "(*rtype).Field", "(*rtype).FieldByIndex", "(*rtype).FieldByName", "(*rtype).FieldByNameFunc", "VisibleFields":
 		if src >= 0 {
 			s.addCons(src, fcons{kind: cDesc, a: s.field(s.sfType[0], s.sfType[1]), b: dField})
@@ -212,8 +261,12 @@ func (s *flowSolver) typesOf(src, read, out int32) {
 
 // descLabel applies descriptor op c to label l.
 func (s *flowSolver) descLabel(c fcons, l int32) {
-	if c.b == dValType {
+	switch c.b {
+	case dValType:
 		s.valTypeLabel(s.valTypes[c.a], l)
+		return
+	case dMapOf:
+		s.mapOfLabel(s.mapOfs[c.a], l)
 		return
 	}
 	if c.b == dTypeOf {
@@ -287,6 +340,40 @@ func (s *flowSolver) descTo(n int32, rt, t loader.Sym) {
 	s.addLabel(n, s.desc(rt, t))
 }
 
+// mapOfLabel gives m.out the descriptors of the maps of label l, a key
+// or elem descriptor of m, and the elem or key descriptors m has.
+func (s *flowSolver) mapOfLabel(m *mapOf, l int32) {
+	rt, t, ok := s.descOf(l)
+	if !ok {
+		return
+	}
+	kn, en := s.find(m.key), s.find(m.elem)
+	for _, side := range []int32{kn, en} {
+		if !s.has(side, l) {
+			continue
+		}
+		other := en
+		if side == en {
+			other = kn
+		}
+		for _, o := range s.labelsOf(other) {
+			_, u, ok := s.descOf(o)
+			if !ok {
+				continue
+			}
+			k, e := t, u
+			if side == en {
+				k, e = u, t
+			}
+			if k == 0 || e == 0 {
+				s.descTo(m.out, rt, 0)
+				continue
+			}
+			s.descTo(m.out, rt, s.typeNamed("map["+typeName(s.ldr, k)+"]"+typeName(s.ldr, e)))
+		}
+	}
+}
+
 // fieldDescs gives n the descriptors of the field types of struct t and
 // of the structs it embeds.
 func (s *flowSolver) fieldDescs(n int32, rt, t loader.Sym, seen map[loader.Sym]bool) {
@@ -318,21 +405,21 @@ func (s *flowSolver) descValue(c fcons, t loader.Sym) {
 			s.addLabel(c.a, s.freshAt(c.t, true))
 			return
 		}
-		s.addLabel(c.a, s.label(flabel{kind: lType, sym: p}))
+		s.addLabel(c.a, s.typeLabel(p))
 		s.addLabel(c.a, s.freshAt(c.t, true))
 	case dZero:
 		switch {
 		case t == 0:
 			s.addLabel(c.a, s.opaqueL)
 		case s.kind(t) != abi.Interface:
-			s.addLabel(c.a, s.label(flabel{kind: lType, sym: t}))
+			s.addLabel(c.a, s.typeLabel(t))
 		}
 	case dMake:
 		switch s.kind(t) {
 		case abi.Slice, abi.Map, abi.Chan:
 			// A container of its own: one of the type's label would
 			// give what reflection writes to all.
-			s.addLabel(c.a, s.label(flabel{kind: lType, sym: t}))
+			s.addLabel(c.a, s.typeLabel(t))
 			s.addLabel(c.a, s.label(flabel{kind: lObj, sym: t, node: s.freshNode(c.t)}))
 		default:
 			// Any type the model does not know, and a wrong one,

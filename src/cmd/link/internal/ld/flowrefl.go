@@ -199,10 +199,10 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 		args = append([]int32{recv}, args...)
 	}
 	vop := s.valCallOp(fn)
-	for _, a := range args {
+	for i, a := range args {
 		// Call and CallSlice keep none of what they are given: they
 		// pass the Values on.
-		if a >= 0 && vop != vcCall && vop != vcCallSlice {
+		if a >= 0 && vop != vcCall && vop != vcCallSlice && !s.typeArg(fn, i) {
 			s.edge(a, s.R)
 		}
 	}
@@ -321,6 +321,47 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			}
 		}
 	}
+}
+
+// typeArgs gives, of the functions of reflect, the args that are Types,
+// counting a receiver: descriptors, which the model of the call reads,
+// as TypeOf reads only the type of its arg. Reflection does not hand
+// them to code, so they are not R's.
+var typeArgs = map[string][]int{
+	"TypeOf":              {0},
+	"New":                 {0},
+	"NewAt":               {0},
+	"Zero":                {0},
+	"PtrTo":               {0},
+	"PointerTo":           {0},
+	"SliceOf":             {0},
+	"MapOf":               {0, 1},
+	"ArrayOf":             {1},
+	"ChanOf":              {1},
+	"MakeSlice":           {0},
+	"MakeMap":             {0},
+	"MakeMapWithSize":     {0},
+	"MakeChan":            {0},
+	"MakeFunc":            {0},
+	"Value.Convert":       {1},
+	"Value.CanConvert":    {1},
+	"rtype.AssignableTo":  {0, 1},
+	"rtype.Implements":    {0, 1},
+	"rtype.ConvertibleTo": {0, 1},
+}
+
+// typeArg reports whether arg i of fn, a function of reflect, counting a
+// receiver, is a Type: one of typeArgs, or the receiver of a method of a
+// descriptor type.
+func (s *flowSolver) typeArg(fn loader.Sym, i int) bool {
+	name := s.reflName(fn)
+	if m, ok := strings.CutPrefix(name, "(*"); ok {
+		name = strings.Replace(m, ").", ".", 1)
+	}
+	if slices.Contains(typeArgs[name], i) {
+		return true
+	}
+	return i == 0 && strings.HasPrefix(name, "rtype.")
 }
 
 // madeErrs gives, of the functions of reflect that return an error, the
@@ -701,7 +742,7 @@ func (s *flowSolver) resultTypes(fn loader.Sym, n int32) {
 	relocs := ldr.Relocs(t)
 	for i := 0; i < decodetypeFuncOutCount(arch, ldr.Data(t)); i++ {
 		if rt := decodetypeFuncOutType(ldr, arch, t, &relocs, i); rt != 0 && s.kind(rt) != abi.Interface {
-			s.addLabel(n, s.label(flabel{kind: lType, sym: rt}))
+			s.addLabel(n, s.typeLabel(rt))
 		}
 	}
 }
@@ -814,14 +855,12 @@ func (s *flowSolver) reflKey(k int32) bool {
 	return strings.HasPrefix(name, "reflect.") || strings.HasPrefix(name, "internal/reflectlite.")
 }
 
-// reflInit puts the types of reflect.Type's dynamic values in R: the
-// Types reflect's API gives are R's, and their methods are called through
-// the interface.
+// reflInit lets reflection use the types of reflect.Type's dynamic values,
+// whose methods the Types reflect's API gives are called through. Their
+// label is not put in R: it is also the Type that describes any type.
 func (s *flowSolver) reflInit() {
-	for _, name := range []string{"type:*reflect.rtype", "type:internal/reflectlite.rtype"} {
-		if t := s.ldr.Lookup(name, 0); t != 0 {
-			s.addLabel(s.R, s.label(flabel{kind: lType, sym: t}))
-		}
+	for _, t := range s.rtypes {
+		s.reflType(t)
 	}
 }
 
