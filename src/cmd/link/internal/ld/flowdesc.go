@@ -39,7 +39,7 @@ const (
 // what they hold, and once one is derived, the types reachable from those.
 type valType struct {
 	node, out int32
-	derived   bool
+	depth     int // how the Values were derived: see derivedDepth; -1 if not
 }
 
 // descSetup finds reflection's descriptor types.
@@ -205,7 +205,7 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 // types of what can be read through them.
 func (s *flowSolver) typesOf(src, read, out int32) {
 	i := int32(len(s.valTypes))
-	s.valTypes = append(s.valTypes, &valType{node: src, out: out})
+	s.valTypes = append(s.valTypes, &valType{node: src, out: out, depth: -1})
 	s.addCons(src, fcons{kind: cDesc, a: i, b: dValType})
 	s.addCons(read, fcons{kind: cDesc, a: out, b: dTypeOf})
 }
@@ -344,8 +344,8 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 	lab := s.labels[l]
 	switch lab.kind {
 	case lDerived, lDeref, lDeep:
-		if !vt.derived {
-			vt.derived = true
+		if d := derivedDepth(lab.kind); d > vt.depth {
+			vt.depth = d
 			for _, m := range s.labelsOf(s.find(vt.node)) {
 				s.valTypeLabel(vt, m)
 			}
@@ -356,10 +356,10 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 			return
 		}
 		s.addLabel(vt.out, s.desc(s.rtypes[0], lab.sym))
-		if !vt.derived {
+		if vt.depth < 0 {
 			return
 		}
-		for _, d := range s.compDescs(lab.sym) {
+		for _, d := range s.compDescs(lab.sym, vt.depth) {
 			if s.has(s.find(vt.out), anyD) {
 				return
 			}
@@ -370,13 +370,29 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 	}
 }
 
-// compDescs returns the descriptors of compTypes(t), or once they are
-// descSumAt, the one that describes any type.
-func (s *flowSolver) compDescs(t loader.Sym) []int32 {
-	if ds, ok := s.compD[t]; ok {
+// derivedDepth returns how many of the steps that go through a pointer,
+// an element or a key a Value marked with kind k can have taken: one for
+// lDeref, any for lDeep.
+func derivedDepth(k uint8) int {
+	switch k {
+	case lDeref:
+		return 1
+	case lDeep:
+		return anyDepth
+	}
+	return 0
+}
+
+const anyDepth = 1 << 20
+
+// compDescs returns the descriptors of compTypes(t, depth), or once they
+// are descSumAt, the one that describes any type.
+func (s *flowSolver) compDescs(t loader.Sym, depth int) []int32 {
+	k := compKey{t, depth}
+	if ds, ok := s.compD[k]; ok {
 		return ds
 	}
-	ts := s.compTypes(t)
+	ts := s.compTypes(t, depth)
 	ds := []int32{s.anyDesc[0]}
 	if len(ts) < descSumAt {
 		ds = make([]int32, len(ts))
@@ -385,53 +401,72 @@ func (s *flowSolver) compDescs(t loader.Sym) []int32 {
 		}
 	}
 	if s.compD == nil {
-		s.compD = map[loader.Sym][]int32{}
+		s.compD = map[compKey][]int32{}
 	}
-	s.compD[t] = ds
+	s.compD[k] = ds
 	return ds
 }
 
+type compKey struct {
+	t     loader.Sym
+	depth int
+}
+
 // compTypes returns the types a Value derived from one of type t can
-// have: those of what it holds, through pointers too, and pointers to
-// them.
-func (s *flowSolver) compTypes(t loader.Sym) []loader.Sym {
-	if ts, ok := s.compT[t]; ok {
+// have: those of what it holds, through at most depth pointers, elements
+// or keys, and pointers to them.
+func (s *flowSolver) compTypes(t loader.Sym, depth int) []loader.Sym {
+	k := compKey{t, depth}
+	if ts, ok := s.compT[k]; ok {
 		return ts
 	}
 	ldr, arch := s.ldr, s.ctxt.Arch
-	seen := map[loader.Sym]bool{}
+	// By type, the most steps left when it was walked.
+	seen := map[loader.Sym]int{}
 	var out []loader.Sym
-	var walk func(t loader.Sym)
-	walk = func(t loader.Sym) {
-		if t == 0 || seen[t] {
+	add := func(t loader.Sym) {
+		if _, ok := seen[t]; !ok {
+			seen[t] = -1
+			out = append(out, t)
+		}
+	}
+	var walk func(t loader.Sym, d int)
+	walk = func(t loader.Sym, d int) {
+		if t == 0 {
 			return
 		}
-		seen[t] = true
-		out = append(out, t)
-		if p := s.ptrTo(t); p != 0 && !seen[p] {
-			seen[p] = true
-			out = append(out, p)
+		if left, ok := seen[t]; ok && left >= d {
+			return
+		}
+		add(t)
+		seen[t] = d
+		if p := s.ptrTo(t); p != 0 {
+			add(p)
 		}
 		if s.reflHandle(t) {
 			return
 		}
 		switch s.kind(t) {
 		case abi.Pointer, abi.Slice, abi.Array, abi.Chan:
-			walk(s.elemOf(t))
+			if d > 0 {
+				walk(s.elemOf(t), d-1)
+			}
 		case abi.Map:
-			walk(s.keyOf(t))
-			walk(s.elemOf(t))
+			if d > 0 {
+				walk(s.keyOf(t), d-1)
+				walk(s.elemOf(t), d-1)
+			}
 		case abi.Struct:
 			for i, n := 0, decodetypeStructFieldCount(ldr, arch, t); i < n; i++ {
-				walk(decodetypeStructFieldType(s.ctxt, arch, t, i))
+				walk(decodetypeStructFieldType(s.ctxt, arch, t, i), d)
 			}
 		}
 	}
-	walk(t)
+	walk(t, depth)
 	if s.compT == nil {
-		s.compT = map[loader.Sym][]loader.Sym{}
+		s.compT = map[compKey][]loader.Sym{}
 	}
-	s.compT[t] = out
+	s.compT[k] = out
 	return out
 }
 

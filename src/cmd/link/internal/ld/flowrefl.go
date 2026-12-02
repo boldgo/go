@@ -296,7 +296,13 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			s.addLabel(r, s.derivedL)
 		}
 		if op == reflConv {
-			s.addLabel(r, s.opaqueL)
+			// What it holds is of the type its Type describes, as
+			// Zero's is.
+			if j == 0 && len(args) > 1 && args[1] >= 0 && s.rtypes[0] != 0 {
+				s.addCons(args[1], fcons{kind: cDesc, a: r, b: dZero})
+			} else {
+				s.addLabel(r, s.opaqueL)
+			}
 		}
 	}
 }
@@ -891,7 +897,6 @@ func (s *flowSolver) wsetFor(fn loader.Sym) *wset {
 func (s *flowSolver) vals(w *wset) int32 {
 	if w.rv < 0 {
 		w.rv = s.newNode()
-		s.edge(w.rv, w.c)
 		s.addCons(w.rv, fcons{kind: cWrite, a: w.i, b: wsRead})
 	}
 	return w.rv
@@ -920,6 +925,18 @@ func (s *flowSolver) writeAll(w *wset, n, l int32) {
 
 // writeLabel handles label l reaching w's node of the kind node.
 func (s *flowSolver) writeLabel(w *wset, node, l int32) {
+	if node == wsRead {
+		// What is written is what the Values given hold: not how they
+		// were derived; of what reflection made, what its fresh label
+		// stands for; of a Value its labels do not say, any of R's.
+		switch s.labels[l].kind {
+		case lDerived, lDeref, lDeep, lNew:
+		case lOpaque:
+			s.addLabel(w.c, s.rl)
+		default:
+			s.addLabel(w.c, l)
+		}
+	}
 	if s.wRsum && w != s.wR {
 		// wR writes any value R holds into all R reaches: what any other
 		// wset writes, and where once what it is given is R's.

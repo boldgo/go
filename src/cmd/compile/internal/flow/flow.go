@@ -630,6 +630,25 @@ func (s *fsum) byref(t *types.Type) bool {
 	return false
 }
 
+// dictType returns a node for the type the dictionary slot n reads, or
+// -1 if n is not a read of a slot.
+func (s *fsum) dictType(n ir.Node) int32 {
+	for n != nil && n.Op() == ir.OCONVNOP {
+		n = n.(*ir.ConvExpr).X
+	}
+	if n == nil || n.Op() != ir.OINDEX {
+		return -1
+	}
+	x := n.(*ir.IndexExpr)
+	d := dictOf(x.X)
+	if d == nil || x.Index.Op() != ir.OLITERAL {
+		return -1
+	}
+	t := s.temp()
+	s.op(flowsum.OpDictSlot, int64(t), int64(s.node(d)), ir.Int64Val(x.Index))
+	return t
+}
+
 // assert returns a node for the interface x asserted to type t, which
 // holds only the dynamic types that pass the assertion.
 func (s *fsum) assert(x int32, t *types.Type) int32 {
@@ -958,12 +977,27 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 	case ir.ODYNAMICDOTTYPE, ir.ODYNAMICDOTTYPE2:
 		n := n.(*ir.DynamicTypeAssertExpr)
 		x := s.expr(n.X)
-		s.discard(n.RType)
-		s.discard(n.ITab)
+		typ := n.RType
+		if typ == nil {
+			// From a non-empty interface to a concrete type there is
+			// only the itab, whose type is the asserted one.
+			typ = n.ITab
+		}
+		rt := s.dictType(typ)
+		for _, e := range []ir.Node{n.RType, n.ITab} {
+			if e != nil && (e != typ || rt < 0) {
+				s.discard(e)
+			}
+		}
 		if !tracked {
 			return -1
 		}
-		return x
+		if x < 0 || rt < 0 {
+			return x
+		}
+		d := s.temp()
+		s.op(flowsum.OpAssertDyn, int64(d), int64(x), int64(rt))
+		return d
 	case ir.OINDEX:
 		n := n.(*ir.IndexExpr)
 		if d := dictOf(n.X); d != nil {
@@ -1585,6 +1619,15 @@ func (s *fsum) inlinedReflCall(n *ir.InlinedCallExpr) ([]int32, bool) {
 	return res, true
 }
 
+// structPtrs reports whether t is a pointer to a struct, or a slice or an
+// array of them.
+func structPtrs(t *types.Type) bool {
+	for t.IsSlice() || t.IsArray() {
+		t = t.Elem()
+	}
+	return t.IsPtr() && t.Elem().IsStruct()
+}
+
 // reflAssert reports whether the reflect function name is TypeAssert,
 // whose func result is one that reflection holds, not one it makes.
 func reflAssert(name string) bool {
@@ -1624,6 +1667,11 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 		res := make([]int32, len(n.ReturnVars))
 		for i, r := range n.ReturnVars {
 			res[i] = s.expr(r)
+			if res[i] < 0 && len(res) == 1 && structPtrs(r.Type()) && !s.tracked(r.Type()) && s.tracked(n.Type()) {
+				// In shaped code, struct pointers, which carry nothing,
+				// as a shape's values.
+				res[i] = s.temp()
+			}
 		}
 		if refl {
 			s.inRefl--

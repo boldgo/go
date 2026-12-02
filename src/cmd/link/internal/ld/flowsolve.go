@@ -81,6 +81,7 @@ const (
 	cCallIface         // call site a with the node, b, as receiver
 	cCallFunc          // call site a with the node as the func
 	cDictSlot          // a := slot b of the dictionary
+	cAssertDyn         // a := b asserted to the type, of a dictionary's slot
 	cAssert            // the node asserted to type b flows into a
 	cDeref             // a is a Value derived through a pointer from the node
 	cStr               // a is the node, a string, converted to an interface
@@ -207,9 +208,9 @@ type flowSolver struct {
 	reflVals        map[reflValKey]*reflVal
 	reflRecv        map[[2]int32]int32 // by site and func of reflect, the receiver of its calls
 	methCalls       []*methCall
-	reflClos        map[string][]loader.Sym     // reflect's closures, by the function they are in
-	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
-	compD           map[loader.Sym][]int32      // by type, what compDescs returns
+	reflClos        map[string][]loader.Sym  // reflect's closures, by the function they are in
+	compT           map[compKey][]loader.Sym // by type and depth, what compTypes returns
+	compD           map[compKey][]int32      // by type and depth, what compDescs returns
 	derivedL        int32
 	derefL, deepL   int32
 	newL            int32
@@ -1476,6 +1477,9 @@ func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
 		return s.payloadFor(t).str
 	case lBox:
 		return s.payloadFor(t).box
+	case lDerived, lDeref, lDeep, lNew, lOpaque:
+		// Only a Value is marked so: these pass where one can.
+		return s.payloadFor(t).all
 	default:
 		return true
 	}
@@ -2184,6 +2188,8 @@ func (s *flowSolver) ops(f *flowFunc) {
 			} else {
 				s.edge(node(a[1]), node(a[0]))
 			}
+		case flowsum.OpAssertDyn:
+			s.addCons(node(a[2]), fcons{kind: cAssertDyn, a: node(a[0]), b: node(a[1])})
 		case flowsum.OpConcat:
 			parts, _ := op.Lists()
 			s.concats = append(s.concats, fconcat{dst: node(a[0]), parts: list(parts)})
@@ -2703,6 +2709,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case cStr:
 			s.addLabel(c.a, s.topStr)
 			return
+		case cAssertDyn:
+			s.edge(c.b, c.a)
+			return
 		case cWrite:
 			s.writeLabel(s.wsets[c.a], c.b, l)
 			return
@@ -2829,6 +2838,13 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			}
 		case lTop:
 			s.addLabel(c.a, l)
+		}
+	case cAssertDyn:
+		switch lab.kind {
+		case lType:
+			s.addCons(c.b, fcons{kind: cAssert, a: c.a, b: int32(lab.sym)})
+		case lTop:
+			s.edge(c.b, c.a)
 		}
 	case cAssert:
 		switch t := loader.Sym(c.b); {
