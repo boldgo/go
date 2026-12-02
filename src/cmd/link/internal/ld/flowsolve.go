@@ -771,7 +771,7 @@ func (s *flowSolver) field(key, i int32) int32 {
 	h, sig := s.fieldHolds(k, i)
 	s.setHolds(n, h, sig)
 	switch {
-	case s.descField(k, i) && !s.unsafeKeys[k]:
+	case s.descField(k, i):
 		s.edge(n, s.R)
 	case s.unsafeKeys[k] || s.reflKey(k):
 		s.joinR(n)
@@ -832,7 +832,9 @@ func (s *flowSolver) structConv(a, b int32) {
 		s.unsafeKey(ra)
 	} else if s.unsafeKeys[ra] {
 		for _, i := range s.keyFields[ra] {
-			s.joinR(s.fields[[2]int32{ra, i}])
+			if !s.descField(ra, i) {
+				s.joinR(s.fields[[2]int32{ra, i}])
+			}
 		}
 	}
 	t, ok := s.reflKeys[ra]
@@ -894,7 +896,9 @@ func (s *flowSolver) unsafeKey(k int32) {
 	}
 	s.unsafeKeys[k] = true
 	for _, i := range s.keyFields[k] {
-		s.joinR(s.fields[[2]int32{k, i}])
+		if !s.descField(k, i) {
+			s.joinR(s.fields[[2]int32{k, i}])
+		}
 	}
 	for _, t := range s.keyTypes(k) {
 		s.unsafeType(t)

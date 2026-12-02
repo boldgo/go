@@ -46,10 +46,14 @@ type valType struct {
 func (s *flowSolver) descSetup() {
 	s.rtypes[0] = s.ldr.Lookup("type:*reflect.rtype", 0)
 	s.rtypes[1] = s.ldr.Lookup("type:internal/reflectlite.rtype", 0)
+	// StructField's Type is its third field. Its descriptor, which says
+	// so too, is in the binary only if a StructField is converted to an
+	// interface.
+	s.sfType = [2]int32{s.intern("reflect.StructField"), 2}
 	if t := s.ldr.Lookup("type:reflect.StructField", 0); t != 0 {
 		for i, n := 0, decodetypeStructFieldCount(s.ldr, s.ctxt.Arch, t); i < n; i++ {
 			if decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, i) == "Type" {
-				s.sfType = [2]int32{s.typeKey(t), int32(i)}
+				s.sfType[1] = int32(i)
 			}
 		}
 	}
@@ -77,9 +81,10 @@ func (s *flowSolver) descOf(l int32) (rt, t loader.Sym, ok bool) {
 }
 
 // descField reports whether field i of field key k is StructField's Type,
-// whose descriptors the Type methods that give a StructField give it.
+// whose descriptors the Type methods that give a StructField give it:
+// what reflection's code stores there, unsafely too, is its own.
 func (s *flowSolver) descField(k, i int32) bool {
-	return s.sfType[0] != 0 && i == s.sfType[1] && s.keyRoot(k) == s.keyRoot(s.sfType[0])
+	return i == s.sfType[1] && s.keyRoot(k) == s.keyRoot(s.sfType[0])
 }
 
 // descCall models result r of the call at site c of fn, a function of
@@ -135,7 +140,7 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 		s.addCons(v, fcons{kind: cDesc, a: r, b: dTypeOf})
 		return true
 	case "(*rtype).Field", "(*rtype).FieldByIndex", "(*rtype).FieldByName", "(*rtype).FieldByNameFunc", "VisibleFields":
-		if src >= 0 && s.sfType[0] != 0 {
+		if src >= 0 {
 			s.addCons(src, fcons{kind: cDesc, a: s.field(s.sfType[0], s.sfType[1]), b: dField})
 		}
 		return false
