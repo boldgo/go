@@ -251,10 +251,6 @@ type reflCallSite struct {
 	// For Method and MethodByName: per receiver node and type, the node
 	// of its method values, or for interfaces of its dynamic Values.
 	mv map[[2]int32]int32
-
-	// For calls of Values: per func of reflect and its type, the call
-	// bound to it and the node of its receivers.
-	rcalls map[[2]int32][2]int32
 }
 
 // A reflCon is the constraint cRefl.
@@ -597,7 +593,7 @@ func (s *flowSolver) write(n int32, t loader.Sym, m int32, u loader.Sym, uflag i
 	iface := t == 0 || s.kind(t) == abi.Interface
 	switch {
 	case n == s.empty:
-		if t != u && s.kind(t) == abi.Struct && s.kind(u) == abi.Struct {
+		if t != u && s.kind(t) == abi.Struct && s.kind(u) == abi.Struct && s.sameStruct(t, u) {
 			s.structConv(s.typeKey(u), s.typeKey(t))
 		}
 		return
@@ -633,6 +629,24 @@ func (s *flowSolver) write(n int32, t loader.Sym, m int32, u loader.Sym, uflag i
 	default:
 		s.edge(m, n)
 	}
+}
+
+// sameStruct reports whether the struct types t and u have the same
+// fields, as Set needs.
+func (s *flowSolver) sameStruct(t, u loader.Sym) bool {
+	ldr, arch := s.ldr, s.ctxt.Arch
+	n := decodetypeStructFieldCount(ldr, arch, t)
+	if n != decodetypeStructFieldCount(ldr, arch, u) {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if decodetypeStructFieldName(ldr, arch, t, i) != decodetypeStructFieldName(ldr, arch, u, i) ||
+			decodetypeStructFieldType(s.ctxt, arch, t, i) != decodetypeStructFieldType(s.ctxt, arch, u, i) ||
+			decodetypeStructFieldEmbedded(ldr, arch, t, i) != decodetypeStructFieldEmbedded(ldr, arch, u, i) {
+			return false
+		}
+	}
+	return true
 }
 
 // reflApply applies the cRefl constraint ci of node n to its label l.
@@ -1068,6 +1082,25 @@ func (s *flowSolver) bindValue(site *reflCallSite, l int32, fn loader.Sym, recv,
 	p := ldr.Data(t)
 	relocs := ldr.Relocs(t)
 	nin, nout := decodetypeFuncInCount(arch, p), decodetypeFuncOutCount(arch, p)
+	if fn != 0 && s.reflFn(fn) {
+		// Reflection calling reflect's API, which R models: the receiver
+		// and the args are R's, and the results are R's Values.
+		if recv >= 0 {
+			if strings.Contains(ldr.SymName(fn), ".(*") {
+				s.joinR(recv)
+			} else {
+				s.edge(recv, s.R)
+			}
+		}
+		if nin > 0 {
+			s.edge(site.in, s.R)
+		}
+		for j := 0; j < nout && site.outs0 != 0; j++ {
+			ot := decodetypeFuncOutType(ldr, arch, t, &relocs, j)
+			s.addTo(site.outs0, s.val(s.at(s.R, ot), ot, 0))
+		}
+		return
+	}
 	args := make([]int32, nin)
 	for i := range args {
 		args[i] = site.in
@@ -1089,38 +1122,9 @@ func (s *flowSolver) bindValue(site *reflCallSite, l int32, fn loader.Sym, recv,
 			s.addTo(site.outs0, s.val(s.at(results[j], ot), ot, 0))
 		}
 	}
-	if fn != 0 && s.reflFn(fn) {
-		// One call per func: the models make nodes for each call, and
-		// the results of one can be the receivers of the next.
-		k := [2]int32{int32(fn), int32(t)}
-		if site.rcalls == nil {
-			site.rcalls = map[[2]int32][2]int32{}
-		}
-		rc, ok := site.rcalls[k]
-		if !ok {
-			rc = [2]int32{-1, -1}
-			if recv >= 0 {
-				rc[1] = s.newNode()
-			}
-		}
-		if recv >= 0 {
-			if strings.Contains(s.ldr.SymName(fn), ".(*") {
-				s.union(recv, rc[1])
-			} else {
-				s.edge(recv, rc[1])
-			}
-		}
-		if ok {
-			return
-		}
-		rc[0] = s.site(args, results, name, false)
-		s.calls[rc[0]].caller = site.caller
-		site.rcalls[k] = rc
-		s.call(rc[0], fn, rc[1])
-		return
-	}
 	c := s.site(args, results, name, false)
 	s.calls[c].caller = site.caller
+	s.calls[c].byRefl = true
 	if fn == 0 {
 		s.addCons(recv, fcons{kind: cCallIface, a: c})
 		return

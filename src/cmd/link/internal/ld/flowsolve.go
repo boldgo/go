@@ -91,6 +91,7 @@ type fcall struct {
 	name          int32 // method name for interface calls
 	static        bool
 	refl          bool       // in reflection's own code
+	byRefl        bool       // made by reflection: a call of Values
 	caller        loader.Sym // the function the call is in, if known
 }
 
@@ -485,7 +486,7 @@ func (s *flowSolver) field(key, i int32) int32 {
 // type of key k: k's type is in R and the field is exported.
 func (s *flowSolver) reflField(k, i int32) bool {
 	t, ok := s.reflKeys[k]
-	return ok && exported(decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, int(i)))
+	return ok && int(i) < decodetypeStructFieldCount(s.ldr, s.ctxt.Arch, t) && exported(decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, int(i)))
 }
 
 // structConv makes the fields of keys a and b one.
@@ -1525,9 +1526,19 @@ func (s *flowSolver) copyElems(dst, src int32) {
 // call binds call site c to fn now if fn is reachable, else when it
 // becomes reachable.
 func (s *flowSolver) call(c int32, fn loader.Sym, recv int32) {
-	if !s.calls[c].refl && s.reflFn(fn) {
-		s.reflCall(c, fn, recv)
-		return
+	if s.reflFn(fn) {
+		switch call := s.calls[c]; {
+		case call.byRefl:
+			// Reflection calling reflect's API, which R models.
+			if recv >= 0 {
+				s.joinR(recv)
+			}
+			s.reflEscape(call.args, call.results)
+			return
+		case !call.refl:
+			s.reflCall(c, fn, recv)
+			return
+		}
 	}
 	if !s.ldr.AttrReachable(fn) {
 		s.wait(flowLater{c: c, fn: fn, recv: recv})
