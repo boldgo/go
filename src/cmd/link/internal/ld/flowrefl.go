@@ -744,6 +744,18 @@ func (s *flowSolver) reflApply(n, ci, l int32) {
 func (s *flowSolver) valueOp(site *reflCallSite, l, n int32, t loader.Sym, flag int32) {
 	r0 := s.res(site, 0)
 	if s.isR(n) {
+		if (site.model == mCall || site.model == mCallSlice) && s.kind(t) == abi.Func && flag == 0 {
+			// R's results, of their types.
+			s.callSite(site)
+			s.edge(site.in, s.R)
+			p := s.ldr.Data(t)
+			relocs := s.ldr.Relocs(t)
+			for j := 0; j < decodetypeFuncOutCount(s.ctxt.Arch, p) && site.outs0 != 0; j++ {
+				ot := decodetypeFuncOutType(s.ldr, s.ctxt.Arch, t, &relocs, j)
+				s.addTo(site.outs0, s.val(s.at(s.R, ot), ot, 0))
+			}
+			return
+		}
 		s.reflEscape(site.args[1:], site.results)
 		return
 	}
@@ -1201,6 +1213,12 @@ func (s *flowSolver) methodValues(site *reflCallSite, m, n int32, t loader.Sym, 
 			continue
 		}
 		mv := s.label(flabel{kind: lMethod, sym: fn, node: n})
+		if s.reflFn(fn) && me.mtyp != 0 {
+			// A method of reflect's API, which R models.
+			s.addTo(s.R, mv)
+			s.addTo(r0, s.val(s.R, me.mtyp, 0))
+			continue
+		}
 		if me.mtyp == 0 {
 			s.addTo(s.R, mv)
 			s.addTo(r0, s.rl)
