@@ -2497,6 +2497,9 @@ func (s *flowSolver) call(c int32, fn loader.Sym, recv int32) {
 		s.edgeAt = fmt.Sprintf("call in %s of %s", s.ldr.SymName(s.calls[c].caller), s.ldr.SymName(fn))
 	}
 	if !s.calls[c].refl && s.reflFn(fn) {
+		if f := s.fn(fn); f != nil && !s.calls[c].static && !fits(&s.calls[c], f, recv) {
+			return
+		}
 		s.reflCall(c, fn, recv)
 		return
 	}
@@ -2505,6 +2508,17 @@ func (s *flowSolver) call(c int32, fn loader.Sym, recv int32) {
 		return
 	}
 	s.bind(c, fn, recv, 0)
+}
+
+// fits reports whether the args and results of call match those of f,
+// with recv, if not -1, as its first param. A dynamic call reaches only
+// the funcs it fits.
+func fits(call *fcall, f *flowFunc, recv int32) bool {
+	off := 0
+	if recv >= 0 {
+		off = 1
+	}
+	return off+len(call.args) == f.sum.NParam-f.sum.NResult && len(call.results) == f.sum.NResult
 }
 
 func (s *flowSolver) wait(w flowLater) {
