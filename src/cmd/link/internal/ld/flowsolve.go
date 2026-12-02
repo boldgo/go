@@ -196,6 +196,7 @@ type flowSolver struct {
 	derefL, deepL   int32
 	newL            int32
 	opaqueL         int32
+	errorT          loader.Sym // the type error
 	ifaceReads      []*ifaceRead
 	Rs              int32              // what code stores through pointers reflection gives
 	rsTyped         map[[2]int32]int32 // the same, by part and the name of its type
@@ -310,6 +311,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.deepL = s.label(flabel{kind: lDeep})
 	s.newL = s.label(flabel{kind: lNew})
 	s.opaqueL = s.label(flabel{kind: lOpaque})
+	s.errorT = s.ldr.Lookup("type:error", 0)
 	s.onRA = map[[2]int32]bool{}
 	s.hsig = map[int32]uint32{}
 	s.payloads = map[loader.Sym]*payload{}
@@ -4269,6 +4271,11 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		nout := decodetypeFuncOutCount(arch, p)
 		for i := 0; i < nout; i++ {
 			o := decodetypeFuncOutType(ldr, arch, t, &relocs, i)
+			if i == 1 && o == s.errorT {
+				// A non-nil error stops the execution: the template does
+				// not get it.
+				continue
+			}
 			if fns == nil || !s.tmplLoc(o) {
 				add(o, -1)
 				continue
