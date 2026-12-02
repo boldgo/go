@@ -21,6 +21,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"internal/abi"
+	"slices"
 	"strings"
 
 	"cmd/compile/internal/base"
@@ -1652,6 +1653,134 @@ func reflAssert(name string) bool {
 	return strings.Contains(name, ".TypeAssert[")
 }
 
+// setsOwnZero reports whether callee called with args is reflect's
+// v.Set(x) where x is Zero(v.Type()), New(v.Type()).Elem() or
+// New(v.Type().Elem()). The last is assignable only where v is a pointer,
+// and a pointer carries nothing or stands for what it points to: none of
+// them writes anything a label says.
+func setsOwnZero(callee *ir.Name, args []ir.Node) bool {
+	if isReflPkg(base.Ctxt.Pkgpath) || len(args) != 2 || callee.Linksym().Name != "reflect.Value.Set" {
+		return false
+	}
+	v := args[0]
+	name, a := reflCallOf(args[1])
+	if len(a) != 1 {
+		return false
+	}
+	switch name {
+	case "Zero":
+		return typeOf(a[0], v)
+	case "Value.Elem":
+		name, a = reflCallOf(a[0])
+		return name == "New" && len(a) == 1 && typeOf(a[0], v)
+	case "New":
+		name, a = reflCallOf(a[0])
+		return name == "Type.Elem" && len(a) == 1 && typeOf(a[0], v)
+	}
+	return false
+}
+
+// typeOf reports whether t is v.Type().
+func typeOf(t, v ir.Node) bool {
+	name, a := reflCallOf(t)
+	return name == "Value.Type" && len(a) == 1 && sameRead(a[0], v)
+}
+
+// sameRead reports whether a and b read the same variable or the same
+// field of it, which nothing between them in one expression writes.
+func sameRead(a, b ir.Node) bool {
+	a, b = skipConvNop(a), skipConvNop(b)
+	if a.Op() != b.Op() {
+		return false
+	}
+	switch a.Op() {
+	case ir.ONAME:
+		return a == b
+	case ir.ODOT, ir.ODOTPTR:
+		a, b := a.(*ir.SelectorExpr), b.(*ir.SelectorExpr)
+		return a.Sel == b.Sel && a.Offset() == b.Offset() && sameRead(a.X, b.X)
+	}
+	return false
+}
+
+func skipConvNop(n ir.Node) ir.Node {
+	for n.Op() == ir.OCONVNOP {
+		n = n.(*ir.ConvExpr).X
+	}
+	return n
+}
+
+// reflCallOf returns, if n is a call of a function of reflect, inlined
+// or not, or of a method of reflect.Type, its name without the package and
+// its args. An arg that is a temp the call's init gives is what it gives:
+// the init is evaluated with the call.
+func reflCallOf(n ir.Node) (string, []ir.Node) {
+	n = skipConvNop(n)
+	var name string
+	var args []ir.Node
+	switch n.Op() {
+	case ir.OCALLFUNC:
+		n := n.(*ir.CallExpr)
+		fn := ir.StaticCalleeName(ir.StaticValue(n.Fun))
+		if fn == nil || fn.Sym().Pkg == nil || fn.Sym().Pkg.Path != "reflect" {
+			return "", nil
+		}
+		name, args = fn.Linksym().Name, n.Args
+	case ir.OCALLINTER:
+		n := n.(*ir.CallExpr)
+		sel := n.Fun.(*ir.SelectorExpr)
+		if t := sel.X.Type().Sym(); t != nil && t.Pkg != nil && t.Pkg.Path == "reflect" && t.Name == "Type" {
+			return "Type." + sel.Sel.Name, []ir.Node{sel.X}
+		}
+		return "", nil
+	case ir.OINLCALL:
+		var fn *obj.LSym
+		for _, st := range n.Init() {
+			switch st := st.(type) {
+			case *ir.AssignListStmt:
+				if st.Op() == ir.OAS2 && st.Def && args == nil {
+					args = st.Rhs
+				}
+			case *ir.InlineMarkStmt:
+				if fn == nil {
+					fn = base.Ctxt.InlTree.InlinedFunction(int(st.Index))
+				}
+			}
+		}
+		if fn == nil {
+			return "", nil
+		}
+		name = fn.Name
+	default:
+		return "", nil
+	}
+	name, ok := strings.CutPrefix(name, "reflect.")
+	if !ok {
+		return "", nil
+	}
+	tmps := map[*ir.Name]ir.Node{}
+	for _, st := range n.Init() {
+		if st, ok := st.(*ir.AssignStmt); ok && st.Op() == ir.OAS && st.Y != nil {
+			if x, ok := st.X.(*ir.Name); ok && x.AutoTemp() {
+				tmps[x] = st.Y
+			}
+		}
+	}
+	args = slices.Clone(args)
+	if m, ok := strings.CutPrefix(name, "(*rtype)."); ok && len(args) > 0 {
+		// A devirtualized method of Type: its receiver is asserted.
+		if x := skipConvNop(args[0]); x.Op() == ir.ODOTTYPE {
+			name, args[0] = "Type."+m, x.(*ir.TypeAssertExpr).X
+		}
+	}
+	for i, a := range args {
+		if x, ok := skipConvNop(a).(*ir.Name); ok && tmps[x] != nil {
+			args[i] = tmps[x]
+		}
+	}
+	return name, args
+}
+
 // reflFuncResults gives the func results of a call of reflect any func:
 // the iterators reflect makes call what they are given with values the
 // summaries do not see.
@@ -1756,6 +1885,9 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 			live = true
 		}
 		args = append(args, opt(x))
+	}
+	if callee != nil && setsOwnZero(callee, call.Args) {
+		return nil
 	}
 	results := sig.Results()
 	res := make([]int32, len(results))

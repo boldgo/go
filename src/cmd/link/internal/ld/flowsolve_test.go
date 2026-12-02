@@ -138,6 +138,24 @@ func TestFlowReflectNames(t *testing.T) {
 	}
 }
 
+func TestFlowReflectNamesOwnZero(t *testing.T) {
+	// Setting a Value to a new value of its own type writes nothing, even
+	// through a Value of what is not known: no wset writes all R holds.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	exe := filepath.Join(t.TempDir(), "ownzero.exe")
+	src := filepath.Join("testdata", "flowtmpl", "ownzero.go")
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames -flowsolve=1", "-o", exe, src)
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+	}
+	if !strings.Contains(string(b), " wsets, 0 write all R holds ") {
+		t.Errorf("a wset writes all R holds:\n%s", b)
+	}
+}
+
 func TestFlowReflectTypes(t *testing.T) {
 	// The methods a text that is not known calls are kept, though no
 	// known text names them.
@@ -155,6 +173,7 @@ func TestFlowReflectTypes(t *testing.T) {
 		{"closureerr", "{{(mk true).Hello}} {{(.Get true).Other}}", "hello other", true},
 		{"closurenew", "{{.T.Hello}} {{.M.u.Other}} {{.F.Other}}", "hello other other", true},
 		{"closurecall", "{{.T.Hello}} {{.U.Other}}", "hello other", true},
+		{"closureownzero", "{{.P.Hello}} {{range .Q}}{{.Other}}{{end}}", "hello other", true},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
