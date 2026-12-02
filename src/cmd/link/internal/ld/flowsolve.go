@@ -195,6 +195,7 @@ type flowSolver struct {
 	fresh           map[int32]int32      // by call site, the label of what a New or Make call makes
 	freshN          map[int32]int32      // by call site, the node of what a New or Make call makes
 	rtypes          [2]loader.Sym        // reflection's descriptor types: *reflect.rtype, internal/reflectlite.rtype
+	anyDesc         [2]int32             // the Types of each that describe any type
 	sfType          [2]int32             // StructField's Type: its field key and index
 	valTypes        []*valType
 	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
@@ -493,6 +494,9 @@ func (s *flowSolver) addLabel(n, l int32) {
 		if l = s.held(r, h, l); l < 0 {
 			return
 		}
+	}
+	if l = s.descAt(r, l); l < 0 {
+		return
 	}
 	if l == s.rl && r == s.R || s.has(r, l) {
 		return

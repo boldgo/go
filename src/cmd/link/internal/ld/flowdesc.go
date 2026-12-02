@@ -46,6 +46,11 @@ type valType struct {
 func (s *flowSolver) descSetup() {
 	s.rtypes[0] = s.ldr.Lookup("type:*reflect.rtype", 0)
 	s.rtypes[1] = s.ldr.Lookup("type:internal/reflectlite.rtype", 0)
+	for i, rt := range s.rtypes {
+		if rt != 0 {
+			s.anyDesc[i] = s.desc(rt, 0)
+		}
+	}
 	// StructField's Type is its third field. Its descriptor, which says
 	// so too, is in the binary only if a StructField is converted to an
 	// interface.
@@ -63,6 +68,36 @@ func (s *flowSolver) descSetup() {
 // t, or any type if t is 0.
 func (s *flowSolver) desc(rt, t loader.Sym) int32 {
 	return s.label(flabel{kind: lType, sym: rt, name: int32(t)})
+}
+
+// descSumAt is the number of labels at which a node gets the Type that
+// describes any type instead of those that describe one.
+const descSumAt = 256
+
+// descAt returns the label node r gets for label l: l, or if l is a Type
+// that describes a type, -1 if r holds the one that describes any type,
+// or R's label, which holds it, and that one once r holds descSumAt
+// labels.
+func (s *flowSolver) descAt(r, l int32) int32 {
+	lab := &s.labels[l]
+	if lab.kind != lType || lab.name == 0 || lab.sym == 0 {
+		return l
+	}
+	k := 0
+	switch lab.sym {
+	case s.rtypes[0]:
+	case s.rtypes[1]:
+		k = 1
+	default:
+		return l
+	}
+	switch {
+	case s.has(r, s.anyDesc[k]) || s.hasRl[r]:
+		return -1
+	case s.cnt[r] >= descSumAt:
+		return s.anyDesc[k]
+	}
+	return l
 }
 
 // descOf returns the descriptor type of the Type label l is and the type
