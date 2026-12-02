@@ -47,6 +47,7 @@ func (s *flowSolver) descSetup() {
 	s.rtypes[0] = s.ldr.Lookup("type:*reflect.rtype", 0)
 	s.rtypes[1] = s.ldr.Lookup("type:internal/reflectlite.rtype", 0)
 	for i, rt := range s.rtypes {
+		s.descs[i] = map[loader.Sym]int32{}
 		if rt != 0 {
 			s.anyDesc[i] = s.desc(rt, 0)
 		}
@@ -67,7 +68,16 @@ func (s *flowSolver) descSetup() {
 // desc returns the label of a Type of descriptor type rt that describes
 // t, or any type if t is 0.
 func (s *flowSolver) desc(rt, t loader.Sym) int32 {
-	return s.label(flabel{kind: lType, sym: rt, name: int32(t)})
+	m := s.descs[0]
+	if rt != s.rtypes[0] {
+		m = s.descs[1]
+	}
+	l, ok := m[t]
+	if !ok {
+		l = s.label(flabel{kind: lType, sym: rt, name: int32(t)})
+		m[t] = l
+	}
+	return l
 }
 
 // descSumAt is the number of labels at which a node gets the Type that
@@ -331,16 +341,44 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 			}
 		}
 	case lType:
-		rt := s.rtypes[0]
-		s.addLabel(vt.out, s.desc(rt, lab.sym))
-		if vt.derived {
-			for _, u := range s.compTypes(lab.sym) {
-				s.addLabel(vt.out, s.desc(rt, u))
+		anyD := s.anyDesc[0]
+		if s.has(s.find(vt.out), anyD) {
+			return
+		}
+		s.addLabel(vt.out, s.desc(s.rtypes[0], lab.sym))
+		if !vt.derived {
+			return
+		}
+		for _, d := range s.compDescs(lab.sym) {
+			if s.has(s.find(vt.out), anyD) {
+				return
 			}
+			s.addLabel(vt.out, d)
 		}
 	case lTop, lRA, lNew, lOpaque:
 		s.addLabel(vt.out, s.desc(s.rtypes[0], 0))
 	}
+}
+
+// compDescs returns the descriptors of compTypes(t), or once they are
+// descSumAt, the one that describes any type.
+func (s *flowSolver) compDescs(t loader.Sym) []int32 {
+	if ds, ok := s.compD[t]; ok {
+		return ds
+	}
+	ts := s.compTypes(t)
+	ds := []int32{s.anyDesc[0]}
+	if len(ts) < descSumAt {
+		ds = make([]int32, len(ts))
+		for i, u := range ts {
+			ds[i] = s.desc(s.rtypes[0], u)
+		}
+	}
+	if s.compD == nil {
+		s.compD = map[loader.Sym][]int32{}
+	}
+	s.compD[t] = ds
+	return ds
 }
 
 // compTypes returns the types a Value derived from one of type t can

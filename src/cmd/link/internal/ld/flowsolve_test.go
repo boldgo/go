@@ -154,6 +154,7 @@ func TestFlowReflectTypes(t *testing.T) {
 		{"closuregetter", `{{.Fill}}{{(index .M "k").Hello}}`, "hello", true},
 		{"closureerr", "{{(mk true).Hello}} {{(.Get true).Other}}", "hello other", true},
 		{"closurenew", "{{.T.Hello}} {{.M.u.Other}} {{.F.Other}}", "hello other other", true},
+		{"closurecall", "{{.T.Hello}} {{.U.Other}}", "hello other", true},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {

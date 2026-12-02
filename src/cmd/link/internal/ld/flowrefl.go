@@ -22,6 +22,11 @@ import (
 // to the callee's summary: what its args refer to reaches R, and its
 // results are R's.
 //
+// Call and CallSlice call the funcs the Value holds with what the Values
+// they are given hold, and give their results. The funcs reflection is
+// given otherwise, by MakeFunc and a func's iterator, it calls with args
+// of its own, R's.
+//
 // A Value holds the labels of what it refers to, or of what it was
 // derived from: Field, Elem, Index and the like give the labels of their
 // receiver, with lDerived, and lDeref if they go through a pointer, lDeep
@@ -210,8 +215,9 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 		}
 	}
 	assert := strings.Contains(s.ldr.SymName(fn), ".TypeAssert[") && len(args) > 1 && args[0] >= 0 && args[1] >= 0
+	called := s.callVal(c, fn, args, call.results)
 	for j, r := range call.results {
-		if r < 0 || j == 0 && s.descCall(c, fn, args, r) {
+		if r < 0 || j == 0 && (called || s.descCall(c, fn, args, r)) {
 			continue
 		}
 		switch {
@@ -298,6 +304,181 @@ func (s *flowSolver) freshAt(c int32, box bool) int32 {
 	}
 	s.fresh[c] = l
 	return l
+}
+
+// A valCall is a call of reflection's that calls the funcs it is given:
+// Value.Call or CallSlice, which passes what the Values in its arg slice
+// hold, in, and gives the results in a slice whose elements are out; or,
+// with any, a call whose funcs reflection calls with args it makes, which
+// are R's.
+type valCall struct {
+	i, c    int32
+	in, out int32
+	slice   bool // CallSlice: the last arg is the variadic slice
+	any     bool
+	sites   map[[3]int32]int32 // by args, results and variadic type, the site that calls a func
+}
+
+// callVal models the call at site c of fn, a function of reflect, if it
+// calls a func it is given, and reports whether it gave its first result.
+func (s *flowSolver) callVal(c int32, fn loader.Sym, args, results []int32) bool {
+	name := s.ldr.SymName(fn)
+	method := func(m string) bool {
+		return strings.HasSuffix(name, "Value."+m) || strings.HasSuffix(name, "Value)."+m)
+	}
+	vc := &valCall{i: int32(len(s.valCalls)), c: c, sites: map[[3]int32]int32{}}
+	var fv int32
+	switch {
+	case method("Call") || method("CallSlice"):
+		if len(args) == 0 || args[0] < 0 {
+			return false
+		}
+		vc.slice = method("CallSlice")
+		vc.in, vc.out = s.newNode(), s.newNode()
+		if len(args) > 1 && args[1] >= 0 {
+			v := s.newNode()
+			s.addCons(args[1], fcons{kind: cLoad, a: v, b: flowsum.PartElem, t: -1})
+			s.ifaceRead(v, vc.in)
+		}
+		fv = s.newNode()
+		s.ifaceRead(args[0], fv)
+	case method("Seq") || method("Seq2"):
+		// A func's iterator calls it with a yield func of its own.
+		if len(args) == 0 || args[0] < 0 {
+			return false
+		}
+		vc.any = true
+		fv = s.newNode()
+		s.ifaceRead(args[0], fv)
+	case strings.HasSuffix(name, ".MakeFunc"):
+		if len(args) < 2 || args[1] < 0 {
+			return false
+		}
+		vc.any = true
+		fv = args[1]
+	default:
+		return false
+	}
+	s.valCalls = append(s.valCalls, vc)
+	s.addCons(fv, fcons{kind: cValCall, a: vc.i, b: -1, t: -1})
+	if vc.any || len(results) == 0 || results[0] < 0 {
+		return false
+	}
+	o := s.label(flabel{kind: lObj, sym: s.ldr.Lookup("type:[]reflect.Value", 0), node: s.freshNode(c)})
+	s.addLabel(results[0], o)
+	s.edge(vc.out, s.part(o, flowsum.PartElem))
+	return true
+}
+
+// valCallLabel handles label l reaching what vc calls, by constraint c.
+func (s *flowSolver) valCallLabel(vc *valCall, c fcons, l int32) {
+	lab := s.labels[l]
+	if c.b >= 0 {
+		switch lab.kind {
+		case lType:
+			recv := c.t
+			if lab.sym != s.rtypes[0] && lab.sym != s.rtypes[1] {
+				recv = s.dataOf(c.t)
+			}
+			for _, m := range s.methodsOf(lab.sym) {
+				if m.name == c.b && m.ifn != 0 {
+					s.valCallFn(vc, m.ifn, recv)
+				}
+			}
+		case lTop:
+			s.bindTop(topName{c.b, -1, 0})
+			if !vc.any {
+				s.addLabel(vc.out, l)
+			}
+		}
+		return
+	}
+	switch lab.kind {
+	case lFunc:
+		s.valCallFn(vc, lab.sym, -1)
+	case lMethod:
+		s.valCallFn(vc, lab.sym, lab.node)
+	case lIMethod:
+		s.addCons(lab.node, fcons{kind: cValCall, a: vc.i, b: lab.name, t: lab.node})
+	case lTop:
+		if !vc.any {
+			s.addLabel(vc.out, l)
+		}
+	}
+}
+
+// valCallFn makes vc call fn, with recv, if not -1, as its receiver.
+func (s *flowSolver) valCallFn(vc *valCall, fn loader.Sym, recv int32) {
+	if vc.any {
+		s.bindR(fn, recv)
+		return
+	}
+	if !s.ldr.AttrReachable(fn) {
+		s.wait(flowLater{c: -1, fn: fn, recv: recv, vc: vc.i + 1})
+		return
+	}
+	nargs, nres := 1, 1
+	var vt loader.Sym
+	if f := s.fn(fn); f != nil {
+		nin := f.sum.NParam - f.sum.NResult
+		nargs, nres = nin, f.sum.NResult
+		if recv >= 0 {
+			nargs--
+		}
+		if !vc.slice {
+			vt = s.variadicType(fn, int32(nin))
+		}
+	}
+	if nargs < 0 {
+		return
+	}
+	key := [3]int32{int32(nargs), int32(nres), int32(vt)}
+	d, ok := vc.sites[key]
+	if !ok {
+		// A node for each arg and result, as the callee's can be one
+		// with it.
+		args := make([]int32, nargs)
+		for i := range args {
+			args[i] = s.newNode()
+			if i < nargs-1 || vt == 0 {
+				s.edge(vc.in, args[i])
+				continue
+			}
+			// Call makes the variadic slice.
+			o := s.label(flabel{kind: lObj, sym: vt, node: args[i]})
+			s.addLabel(args[i], o)
+			s.edge(vc.in, s.part(o, flowsum.PartElem))
+		}
+		res := make([]int32, nres)
+		for i := range res {
+			res[i] = s.newNode()
+			s.edge(res[i], vc.out)
+		}
+		call := s.calls[vc.c]
+		d = s.site(args, res, -1, call.refl, call.caller)
+		vc.sites[key] = d
+	}
+	s.call(d, fn, recv)
+	s.resultTypes(fn, vc.out)
+}
+
+// resultTypes gives n the types of fn's results that are not interfaces:
+// the Values of them reflection gives have them.
+func (s *flowSolver) resultTypes(fn loader.Sym, n int32) {
+	t, ok := s.funcType[fn]
+	if !ok {
+		t = s.mtypOf[fn]
+	}
+	if t == 0 || s.kind(t) != abi.Func {
+		return
+	}
+	ldr, arch := s.ldr, s.ctxt.Arch
+	relocs := ldr.Relocs(t)
+	for i := 0; i < decodetypeFuncOutCount(arch, ldr.Data(t)); i++ {
+		if rt := decodetypeFuncOutType(ldr, arch, t, &relocs, i); rt != 0 && s.kind(rt) != abi.Interface {
+			s.addLabel(n, s.label(flabel{kind: lType, sym: rt}))
+		}
+	}
 }
 
 // reflKey reports whether the field key k is a struct type of the reflect

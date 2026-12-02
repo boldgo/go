@@ -81,7 +81,6 @@ const (
 	cCallIface         // call site a with the node, b, as receiver
 	cCallFunc          // call site a with the node as the func
 	cDictSlot          // a := slot b of the dictionary
-	cRCallIface        // reflection calls the method named a on the types of the node, b
 	cAssert            // the node asserted to type b flows into a
 	cDeref             // a is a Value derived through a pointer from the node
 	cStr               // a is the node, a string, converted to an interface
@@ -90,6 +89,7 @@ const (
 	cReflAssert        // the node is TypeAssert's dictionary: a := the Value b asserted to its type
 	cIface             // what the Values ifaceReads[a] is given hold
 	cDesc              // descriptor op b with a and t: see dTypeOf and the like
+	cValCall           // valCalls[a] calls the funcs of the node, or if b is not -1 the methods named b of the values at t
 )
 
 type fcons struct {
@@ -187,18 +187,22 @@ type flowSolver struct {
 	applyAt         int32              // with origins, the node apply runs for, or -1
 	passing         bool
 	wsets           []*wset
-	wsetOf          map[loader.Sym]*wset // by the function whose calls write
-	wR              *wset                // writes all R holds
-	wRout           int32                // what wR writes, through which it reaches where
-	wRwhy           [][3]int32           // the wsets that give wR what they are given: wset, node, label
-	writers         [][2]int32           // calls that write: the Value and the function, or -1-top
-	fresh           map[int32]int32      // by call site, the label of what a New or Make call makes
-	freshN          map[int32]int32      // by call site, the node of what a New or Make call makes
-	rtypes          [2]loader.Sym        // reflection's descriptor types: *reflect.rtype, internal/reflectlite.rtype
-	anyDesc         [2]int32             // the Types of each that describe any type
-	sfType          [2]int32             // StructField's Type: its field key and index
+	wsetOf          map[loader.Sym]*wset    // by the function whose calls write
+	wR              *wset                   // writes all R holds
+	wRout           int32                   // what wR writes, through which it reaches where
+	wRwhy           [][3]int32              // the wsets that give wR what they are given: wset, node, label
+	writers         [][2]int32              // calls that write: the Value and the function, or -1-top
+	fresh           map[int32]int32         // by call site, the label of what a New or Make call makes
+	freshN          map[int32]int32         // by call site, the node of what a New or Make call makes
+	rtypes          [2]loader.Sym           // reflection's descriptor types: *reflect.rtype, internal/reflectlite.rtype
+	anyDesc         [2]int32                // the Types of each that describe any type
+	descs           [2]map[loader.Sym]int32 // the Types of each, by the type they describe
+	rtCalls         map[[2]int32]bool       // the cCallIface constraints a Type reached, by descriptor type
+	sfType          [2]int32                // StructField's Type: its field key and index
 	valTypes        []*valType
+	valCalls        []*valCall
 	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
+	compD           map[loader.Sym][]int32      // by type, what compDescs returns
 	derivedL        int32
 	derefL, deepL   int32
 	newL            int32
@@ -257,6 +261,7 @@ type flowSolver struct {
 type flowLater struct {
 	c, recv int32
 	fn      loader.Sym
+	vc      int32 // if not 0, valCalls[vc-1] calls fn
 }
 
 type fmethod struct {
@@ -976,16 +981,11 @@ func (s *flowSolver) typeKey(t loader.Sym) int32 {
 	return s.intern(name)
 }
 
-// reflLabel models what reflection can do with label l in R.
+// reflLabel models what reflection can do with label l in R. The funcs it
+// holds it calls only where it is given them: see callVal.
 func (s *flowSolver) reflLabel(l int32) {
 	lab := s.labels[l]
 	switch lab.kind {
-	case lFunc:
-		s.bindR(lab.sym, -1)
-	case lMethod:
-		s.bindR(lab.sym, lab.node)
-	case lIMethod:
-		s.addCons(lab.node, fcons{kind: cRCallIface, a: lab.name, b: lab.node})
 	case lObj:
 		// Reflection reads what the containers it holds hold, and code
 		// stores into them through the pointers it gives. It writes only
@@ -2454,6 +2454,8 @@ func (s *flowSolver) update() {
 		}
 		delete(s.waiting, w)
 		switch {
+		case w.vc > 0:
+			s.valCallFn(s.valCalls[w.vc-1], w.fn, w.recv)
 		case w.c < 0:
 			s.bindR(w.fn, w.recv)
 		default:
@@ -2755,9 +2757,19 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		switch lab.kind {
 		case lType:
 			// A Type's methods take the Type, which holds its
-			// descriptors.
+			// descriptors: the methods called are those of the
+			// descriptor type, whichever type it describes.
 			recv := c.b
-			if lab.sym != s.rtypes[0] && lab.sym != s.rtypes[1] {
+			if lab.sym == s.rtypes[0] || lab.sym == s.rtypes[1] {
+				k := [2]int32{ci, int32(lab.sym)}
+				if s.rtCalls[k] {
+					break
+				}
+				if s.rtCalls == nil {
+					s.rtCalls = map[[2]int32]bool{}
+				}
+				s.rtCalls[k] = true
+			} else {
 				recv = s.dataOf(c.b)
 			}
 			for _, m := range s.methodsOf(lab.sym) {
@@ -2828,6 +2840,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.ifaceLabel(s.ifaceReads[c.a], l)
 	case cDesc:
 		s.descLabel(c, l)
+	case cValCall:
+		s.valCallLabel(s.valCalls[c.a], c, l)
 	case cReflAssert:
 		switch lab.kind {
 		case lDict:
@@ -2852,17 +2866,6 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lIMethod, lTop:
 			s.sliceWhy = [2]int32{n, l}
 			s.sliceCall(0)
-		}
-	case cRCallIface:
-		switch lab.kind {
-		case lType:
-			for _, m := range s.methodsOf(lab.sym) {
-				if m.name == c.a && m.ifn != 0 {
-					s.bindR(m.ifn, s.dataOf(c.b))
-				}
-			}
-		case lTop:
-			s.bindTop(topName{c.a, -1, 0})
 		}
 	}
 }
