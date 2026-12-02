@@ -205,6 +205,7 @@ type flowSolver struct {
 	valTypes        []*valType
 	valCalls        []*valCall
 	reflVals        map[reflValKey]*reflVal
+	reflRecv        map[[2]int32]int32 // by site and func of reflect, the receiver of its calls
 	methCalls       []*methCall
 	reflClos        map[string][]loader.Sym     // reflect's closures, by the function they are in
 	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
@@ -2671,6 +2672,12 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				s.addLabel(c.a, s.topStr)
 				return
 			case scalarKind(s.kind(t)):
+				return
+			case s.kind(t) != abi.Interface && !s.funcKind(t):
+				// What of R has type t: R's values of it.
+				if l == s.rl || s.hasMethods(t, s.labels[l].sym) {
+					s.subR(ci, t)
+				}
 				return
 			case !s.funcKind(t):
 				s.addLabel(c.a, s.assertR(l, t))

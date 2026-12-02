@@ -161,6 +161,22 @@ func (s *flowSolver) reflFn(fn loader.Sym) bool {
 // of fn, a function of reflect. recv, if not -1, is the receiver of a
 // method value or an interface call.
 func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
+	if recv >= 0 {
+		// The receivers of a site are one: the model of a call of
+		// Method gives method values with a receiver of their own, and
+		// one for each would make calls without end.
+		k := [2]int32{c, int32(fn)}
+		r, ok := s.reflRecv[k]
+		if !ok {
+			if s.reflRecv == nil {
+				s.reflRecv = map[[2]int32]int32{}
+			}
+			r = s.newNode()
+			s.reflRecv[k] = r
+		}
+		s.edge(recv, r)
+		recv = r
+	}
 	key := [3]int32{c, int32(fn), recv}
 	if _, ok := s.bound[key]; ok {
 		return
