@@ -136,6 +136,7 @@ type flowSolver struct {
 	fields     map[[2]int32]int32
 	keyFields  map[int32][]int32
 	unsafeKeys map[int32]bool
+	reflKeys   map[int32]loader.Sym // struct keys of types in R: the type
 	globals    map[loader.Sym]int32
 
 	methods   map[loader.Sym][]fmethod
@@ -161,6 +162,7 @@ type flowSolver struct {
 	mbn       []mbnSite
 	kinds     map[loader.Sym]uint8
 	ltrack    map[loader.Sym]bool
+	locT      map[loader.Sym]bool
 
 	tmplCalls  []tmplCall
 	later      []flowLater
@@ -226,7 +228,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		labelOf: map[flabel]int32{},
 		bound:   map[[3]int32]struct{}{}, funcs: map[loader.Sym]*flowFunc{},
 		names: map[string]int32{}, fields: map[[2]int32]int32{},
-		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{},
+		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{}, reflKeys: map[int32]loader.Sym{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
 		imeths: map[loader.Sym][]fmethod{}, impl: map[loader.Sym]*implBits{}, data: map[int32]int32{},
 		partNames: map[[2]int32]int32{},
@@ -473,10 +475,17 @@ func (s *flowSolver) field(key, i int32) int32 {
 	n := s.newNode()
 	s.fields[[2]int32{k, i}] = n
 	s.keyFields[k] = append(s.keyFields[k], i)
-	if s.unsafeKeys[k] || s.reflKey(k) {
+	if s.unsafeKeys[k] || s.reflKey(k) || s.reflField(k, i) {
 		s.joinR(n)
 	}
 	return n
+}
+
+// reflField reports whether reflection can set field i of the struct
+// type of key k: k's type is in R and the field is exported.
+func (s *flowSolver) reflField(k, i int32) bool {
+	t, ok := s.reflKeys[k]
+	return ok && exported(decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, int(i)))
 }
 
 // structConv makes the fields of keys a and b one.
@@ -502,6 +511,18 @@ func (s *flowSolver) structConv(a, b int32) {
 	} else if s.unsafeKeys[ra] {
 		for _, i := range s.keyFields[ra] {
 			s.joinR(s.fields[[2]int32{ra, i}])
+		}
+	}
+	t, ok := s.reflKeys[ra]
+	if !ok {
+		t, ok = s.reflKeys[rb]
+	}
+	if ok {
+		s.reflKeys[ra] = t
+		for _, i := range s.keyFields[ra] {
+			if s.reflField(ra, i) {
+				s.joinR(s.fields[[2]int32{ra, i}])
+			}
 		}
 	}
 }
@@ -691,6 +712,9 @@ func (s *flowSolver) reflType(t loader.Sym) {
 		}
 	case abi.Struct:
 		k := s.keyRoot(s.typeKey(t))
+		if _, ok := s.reflKeys[k]; !ok {
+			s.reflKeys[k] = t
+		}
 		for i, n := 0, decodetypeStructFieldCount(ldr, arch, t); i < n; i++ {
 			s.reflType(decodetypeStructFieldType(s.ctxt, arch, t, i))
 			if !exported(decodetypeStructFieldName(ldr, arch, t, i)) {
@@ -2841,75 +2865,133 @@ func (s *flowSolver) templates() (tr tmplReach) {
 // funcMaps, whatever its texts: the dynamic types of the data, and the
 // types the evaluator reaches from them through fields, elements, map
 // keys, and the results of methods and funcs. A value of a concrete type
-// is of that type. One of an interface type is known only where the flow
-// knows it: the data, and the results of methods and of FuncMap funcs.
+// is of that type. One of an interface type is of the types the flow
+// knows at its location: the walk follows values with their nodes, for
+// the types whose contents depend on where they are (see tmplLoc).
 // It returns why it cannot tell instead, if it cannot.
 func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, why string) {
 	if s.tmplFuncs != "" {
 		return nil, "reflection can call " + s.tmplFuncs
 	}
 	ldr, arch := s.ldr, s.ctxt.Arch
-	seen := map[loader.Sym]bool{}
-	via := map[loader.Sym]loader.Sym{} // the type each was reached from
-	var q []loader.Sym
-	var cur loader.Sym // the type being walked
-	root := map[loader.Sym]string{}
-	var src string // what the types added outside the walk come from
-	add := func(t loader.Sym) {
-		if t != 0 && !seen[t] {
-			seen[t] = true
-			via[t] = cur
-			if cur == 0 {
-				root[t] = src
+	// A value of type t at node n, which holds the labels of the value or,
+	// for a pointer that stands for what it points to, of that; -1 if not
+	// known, and s.empty if the value is always the zero value.
+	type tloc struct {
+		t loader.Sym
+		n int32
+	}
+	seen := map[tloc]bool{}
+	done := map[loader.Sym]bool{}
+	via := map[tloc]tloc{} // the value each was reached from
+	var q []tloc
+	var cur tloc // the value being walked
+	root := map[tloc]string{}
+	var src string // what the values added outside the walk come from
+	add := func(t loader.Sym, n int32) {
+		if t == 0 {
+			return
+		}
+		switch {
+		case !s.tmplLoc(t):
+			n = -1
+		case n >= 0 && n != s.empty:
+			n = s.find(n)
+		}
+		v := tloc{t, n}
+		if !seen[v] {
+			seen[v] = true
+			via[v] = cur
+			if cur.t == 0 {
+				root[v] = src
 			}
-			q = append(q, t)
+			q = append(q, v)
 		}
 	}
-	// path names t and the types it was reached through.
-	path := func(t loader.Sym) string {
+	// path names v and the values it was reached through.
+	path := func(v tloc) string {
 		var ns []string
-		for ; t != 0 && len(ns) < 6; t = via[t] {
-			ns = append(ns, strings.TrimPrefix(ldr.SymName(t), "type:"))
-			if via[t] == 0 {
-				ns = append(ns, root[t])
+		for ; v.t != 0 && len(ns) < 6; v = via[v] {
+			ns = append(ns, strings.TrimPrefix(ldr.SymName(v.t), "type:"))
+			if via[v].t == 0 {
+				ns = append(ns, root[v])
 			}
 		}
 		return strings.Join(ns, " from ")
 	}
-	isIface := func(t loader.Sym) bool {
-		p := ldr.Data(t)
-		return len(p) > 0 && decodetypeKind(arch, p) == abi.Interface
-	}
-	// dyn adds the dynamic types at the interface node n.
-	dyn := func(n int32, what string) string {
+	// at returns the labels at n, or false if n is not known or can hold
+	// any value.
+	at := func(n int32) ([]int32, bool) {
 		if n < 0 {
-			return "untracked " + what
+			return nil, false
 		}
-		for _, l := range s.labelsOf(s.find(n)) {
-			switch lab := s.labels[l]; lab.kind {
-			case lType:
-				add(lab.sym)
-			case lTop, lR:
-				return what + " that can be any value"
+		if n == s.empty {
+			return nil, true
+		}
+		if s.isR(n) {
+			return nil, false
+		}
+		ls := s.labelsOf(s.find(n))
+		for _, l := range ls {
+			if k := s.labels[l].kind; k == lTop || k == lR {
+				return nil, false
 			}
 		}
-		return ""
+		return ls, true
+	}
+	// dyn adds the dynamic values of the interface at node n.
+	dyn := func(n int32) bool {
+		ls, ok := at(n)
+		if !ok {
+			return false
+		}
+		var boxes []int32
+		for _, l := range ls {
+			if lab := s.labels[l]; lab.kind == lBox {
+				boxes = append(boxes, lab.node)
+			}
+		}
+		for _, l := range ls {
+			lab := s.labels[l]
+			if lab.kind != lType {
+				continue
+			}
+			if !s.byref(lab.sym) || len(boxes) == 0 {
+				add(lab.sym, n)
+				continue
+			}
+			for _, b := range boxes {
+				add(lab.sym, b)
+			}
+		}
+		return true
+	}
+	// parts adds the values of type e in part p of the containers at n.
+	parts := func(n int32, p int, e loader.Sym) {
+		ls, ok := at(n)
+		if !ok {
+			add(e, -1)
+			return
+		}
+		add(e, s.empty)
+		for _, l := range ls {
+			if s.labels[l].kind == lObj && s.parts[l] >= 0 {
+				add(e, s.parts[l]+int32(p))
+			}
+		}
 	}
 	// fnType adds what a call of a func of type t gives: its results, and
-	// what an iterator yields. With fns, results of interface type are
-	// those of the funcs fns; without, they are not known.
+	// what an iterator yields. With fns, the results are those of the funcs
+	// fns; without, they are not known.
 	fnType := func(t loader.Sym, fns []loader.Sym) string {
 		p := ldr.Data(t)
 		relocs := ldr.Relocs(t)
 		nout := decodetypeFuncOutCount(arch, p)
 		for i := 0; i < nout; i++ {
 			o := decodetypeFuncOutType(ldr, arch, t, &relocs, i)
-			if !isIface(o) {
-				add(o)
+			if fns == nil || !s.tmplLoc(o) {
+				add(o, -1)
 				continue
-			}
-			if fns == nil {
-				return "a func of type " + strings.TrimPrefix(ldr.SymName(t), "type:") + " with an interface result"
 			}
 			for _, fn := range fns {
 				if !ldr.AttrReachable(fn) {
@@ -2925,29 +3007,48 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 					continue // not of type t
 				}
 				k := int32(f.sum.NParam-f.sum.NResult) + int32(i)
-				if f.used[k] {
+				if cur.t == 0 {
 					src = "a result of " + ldr.SymName(fn)
-					if why := dyn(f.base+k, src); why != "" {
-						return why
-					}
+				}
+				if f.used[k] {
+					add(o, f.base+k)
+				} else {
+					add(o, s.empty)
 				}
 			}
 		}
 		for i := 0; i < decodetypeFuncInCount(arch, p); i++ {
 			y := decodetypeFuncInType(ldr, arch, t, &relocs, i)
-			if yp := ldr.Data(y); len(yp) > 0 && decodetypeKind(arch, yp) == abi.Func {
+			if s.kind(y) == abi.Func {
 				yrel := ldr.Relocs(y)
-				for j := 0; j < decodetypeFuncInCount(arch, yp); j++ {
-					add(decodetypeFuncInType(ldr, arch, y, &yrel, j))
+				for j := 0; j < decodetypeFuncInCount(arch, ldr.Data(y)); j++ {
+					add(decodetypeFuncInType(ldr, arch, y, &yrel, j), -1)
 				}
 			}
 		}
 		return ""
 	}
+	// funcsAt returns the funcs at n, or nil if they are not known.
+	funcsAt := func(n int32) []loader.Sym {
+		ls, ok := at(n)
+		if !ok {
+			return nil
+		}
+		fns := []loader.Sym{}
+		for _, l := range ls {
+			switch lab := s.labels[l]; lab.kind {
+			case lFunc, lMethod:
+				fns = append(fns, lab.sym)
+			case lIMethod:
+				return nil
+			}
+		}
+		return fns
+	}
 	for _, d := range data {
 		src = "data"
-		if why := dyn(d, "data"); why != "" {
-			return nil, why
+		if !dyn(d) {
+			return nil, "data that can be any value"
 		}
 	}
 	for _, m := range funcMaps {
@@ -2984,35 +3085,71 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 	}
 	for len(q) > 0 {
-		t := q[len(q)-1]
+		v := q[len(q)-1]
 		q = q[:len(q)-1]
-		cur = t
+		cur = v
+		t, n := v.t, v.n
 		p := ldr.Data(t)
 		name := strings.TrimPrefix(ldr.SymName(t), "type:")
 		if len(p) == 0 {
 			return nil, "a type without data: " + name
 		}
 		if pkg := symPkg(strings.TrimLeft(name, "*")); isTmplPkg(pkg) || pkg == "reflect" {
-			return nil, "a value of type " + path(t)
+			return nil, "a value of type " + path(v)
 		}
-		types = append(types, t)
 		switch decodetypeKind(arch, p) {
 		case abi.Interface:
-			return nil, "a value of interface type that is not known: " + path(t)
-		case abi.Pointer, abi.Array, abi.Slice, abi.Chan:
-			add(decodetypePtrElem(ldr, arch, t))
+			if !dyn(n) {
+				return nil, "a value of interface type that is not known: " + path(v)
+			}
+		case abi.Pointer:
+			if s.byref(t) {
+				add(s.elemOf(t), n)
+			} else {
+				add(s.elemOf(t), -1)
+			}
+		case abi.Array:
+			add(s.elemOf(t), n)
+		case abi.Slice, abi.Chan:
+			parts(n, flowsum.PartElem, s.elemOf(t))
 		case abi.Map:
-			add(decodetypeMapKey(ldr, arch, t))
-			add(decodetypeMapValue(ldr, arch, t))
+			parts(n, flowsum.PartKey, s.keyOf(t))
+			parts(n, flowsum.PartVal, s.elemOf(t))
 		case abi.Func:
-			if why := fnType(t, nil); why != "" {
+			if why := fnType(t, funcsAt(n)); why != "" {
 				return nil, why
 			}
-		case abi.Struct:
-			for i, n := 0, decodetypeStructFieldCount(ldr, arch, t); i < n; i++ {
-				if exported(decodetypeStructFieldName(ldr, arch, t, i)) || decodetypeStructFieldEmbedded(ldr, arch, t, i) {
-					add(decodetypeStructFieldType(s.ctxt, arch, t, i))
+		}
+		// The evaluator calls the methods of a pointer to an addressable
+		// value.
+		if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
+			relocs := ldr.Relocs(t)
+			if r := decodeReloc(ldr, t, &relocs, int32(4*arch.PtrSize+12)); r.Reloc != nil {
+				add(r.Sym(), n)
+			}
+		}
+		add(ldr.Lookup("type:*"+name, 0), n)
+		if done[t] {
+			continue
+		}
+		done[t] = true
+		types = append(types, t)
+		if decodetypeKind(arch, p) == abi.Struct {
+			k := s.keyRoot(s.typeKey(t))
+			for i, nf := 0, decodetypeStructFieldCount(ldr, arch, t); i < nf; i++ {
+				if !exported(decodetypeStructFieldName(ldr, arch, t, i)) && !decodetypeStructFieldEmbedded(ldr, arch, t, i) {
+					continue
 				}
+				ft := decodetypeStructFieldType(s.ctxt, arch, t, i)
+				f, ok := s.fields[[2]int32{k, int32(i)}]
+				switch {
+				case ok:
+				case s.unsafeKeys[k] || s.reflKey(k) || s.reflField(k, int32(i)):
+					f = -1
+				default:
+					f = s.empty // never set
+				}
+				add(ft, f)
 			}
 		}
 		for _, m := range s.methodsOf(t) {
@@ -3032,17 +3169,32 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 				return nil, why
 			}
 		}
-		// The evaluator calls the methods of a pointer to an addressable
-		// value.
-		if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
-			relocs := ldr.Relocs(t)
-			if r := decodeReloc(ldr, t, &relocs, int32(4*arch.PtrSize+12)); r.Reloc != nil {
-				add(r.Sym())
-			}
-		}
-		add(ldr.Lookup("type:*"+name, 0))
 	}
 	return types, ""
+}
+
+// tmplLoc reports whether what the template evaluator can reach from a
+// value of type t depends on where the value is: whether it holds
+// interfaces or funcs other than through structs, whose fields are the
+// same nodes wherever the structs are.
+func (s *flowSolver) tmplLoc(t loader.Sym) bool {
+	if r, ok := s.locT[t]; ok {
+		return r
+	}
+	s.locT[t] = false
+	r := false
+	switch s.kind(t) {
+	case abi.Interface, abi.Func:
+		r = true
+	case abi.Pointer:
+		r = s.byref(t) && s.tmplLoc(s.elemOf(t))
+	case abi.Slice, abi.Array, abi.Chan:
+		r = s.tmplLoc(s.elemOf(t))
+	case abi.Map:
+		r = s.tmplLoc(s.keyOf(t)) || s.tmplLoc(s.elemOf(t))
+	}
+	s.locT[t] = r
+	return r
 }
 
 // callsReflectMethods returns the name of Method, MethodByName or Methods

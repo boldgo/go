@@ -296,6 +296,7 @@ func (s *flowSolver) reflInit() {
 	s.reflNew = map[loader.Sym]int32{}
 	s.kinds = map[loader.Sym]uint8{}
 	s.ltrack = map[loader.Sym]bool{}
+	s.locT = map[loader.Sym]bool{}
 	for _, name := range []string{"type:*reflect.rtype", "type:internal/reflectlite.rtype"} {
 		if t := s.ldr.Lookup(name, 0); t != 0 {
 			s.addTo(s.R, s.label(flabel{kind: lType, sym: t}))
