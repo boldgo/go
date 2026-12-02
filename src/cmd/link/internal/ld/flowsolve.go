@@ -132,6 +132,8 @@ type flowSolver struct {
 	keyFields  map[int32][]int32
 	unsafeKeys map[int32]bool
 	reflKeys   map[int32]loader.Sym // struct keys of types in R: the type
+	wKeys      map[int32]loader.Sym // struct keys of types reflection writes: the type
+	wT         map[loader.Sym]bool
 	globals    map[loader.Sym]int32
 
 	methods   map[loader.Sym][]fmethod
@@ -150,6 +152,8 @@ type flowSolver struct {
 	derived   map[[2]int32]int32
 
 	R, panics       int32
+	W               int32 // what reflection can write
+	Rs              int32 // what code stores through pointers reflection gives
 	top, topStr, rl int32
 	empty           int32 // a node that never holds a label
 	kinds           map[loader.Sym]uint8
@@ -222,6 +226,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		bound:   map[[3]int32]struct{}{}, funcs: map[loader.Sym]*flowFunc{},
 		names: map[string]int32{}, fields: map[[2]int32]int32{},
 		keyFields: map[int32][]int32{}, unsafeKeys: map[int32]bool{}, reflKeys: map[int32]loader.Sym{},
+		wKeys: map[int32]loader.Sym{}, wT: map[loader.Sym]bool{},
 		globals: map[loader.Sym]int32{}, methods: map[loader.Sym][]fmethod{},
 		imeths: map[loader.Sym][]fmethod{}, impl: map[loader.Sym]*implBits{}, data: map[int32]int32{},
 		partNames: map[[2]int32]int32{},
@@ -232,6 +237,9 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		tmplAPIs: map[loader.Sym]string{},
 	}
 	s.R = s.newNode()
+	s.W = s.newNode()
+	s.Rs = s.newNode()
+	s.edge(s.Rs, s.R)
 	s.panics = s.newNode()
 	s.empty = s.newNode()
 	s.kinds = map[loader.Sym]uint8{}
@@ -472,13 +480,26 @@ func (s *flowSolver) field(key, i int32) int32 {
 	n := s.newNode()
 	s.fields[[2]int32{k, i}] = n
 	s.keyFields[k] = append(s.keyFields[k], i)
-	if s.unsafeKeys[k] || s.reflKey(k) || s.reflField(k, i) {
+	switch {
+	case s.unsafeKeys[k] || s.reflKey(k):
 		s.joinR(n)
+	case s.wField(k, i):
+		s.joinR(n)
+		s.edge(n, s.W)
+	case s.reflField(k, i):
+		s.edge(n, s.R)
 	}
 	return n
 }
 
-// reflField reports whether reflection can set field i of the struct
+// wField reports whether reflection can set field i of the struct type
+// of key k: reflection writes k's type and the field is exported.
+func (s *flowSolver) wField(k, i int32) bool {
+	t, ok := s.wKeys[k]
+	return ok && exported(decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, int(i)))
+}
+
+// reflField reports whether reflection can read field i of the struct
 // type of key k: k's type is in R and the field is exported.
 func (s *flowSolver) reflField(k, i int32) bool {
 	t, ok := s.reflKeys[k]
@@ -518,7 +539,21 @@ func (s *flowSolver) structConv(a, b int32) {
 		s.reflKeys[ra] = t
 		for _, i := range s.keyFields[ra] {
 			if s.reflField(ra, i) {
-				s.joinR(s.fields[[2]int32{ra, i}])
+				s.edge(s.fields[[2]int32{ra, i}], s.R)
+			}
+		}
+	}
+	t, ok = s.wKeys[ra]
+	if !ok {
+		t, ok = s.wKeys[rb]
+	}
+	if ok {
+		s.wKeys[ra] = t
+		for _, i := range s.keyFields[ra] {
+			if s.wField(ra, i) {
+				n := s.fields[[2]int32{ra, i}]
+				s.joinR(n)
+				s.edge(n, s.W)
 			}
 		}
 	}
@@ -622,15 +657,79 @@ func (s *flowSolver) reflLabel(l int32) {
 	case lIMethod:
 		s.addCons(lab.node, fcons{kind: cRCallIface, a: lab.name})
 	case lObj:
+		// Reflection reads what the containers it holds hold, and code
+		// stores into them through the pointers it gives. It writes only
+		// those it makes and what reaches W.
 		for p := 0; p < 3; p++ {
-			s.joinR(s.part(l, p))
+			n := s.part(l, p)
+			if lab.node == -1 {
+				s.joinR(n)
+				continue
+			}
+			s.edge(n, s.R)
+			s.edge(s.Rs, n)
 		}
 	case lBox:
-		s.joinR(lab.node)
+		s.edge(lab.node, s.R)
+		s.edge(s.Rs, lab.node)
 	case lType:
 		s.reflType(lab.sym)
 		if s.reflNames != nil {
 			s.reflMethods(lab.sym, nil)
+		}
+	}
+}
+
+// writeLabel handles label l reaching W: what reflection can write
+// through it is R's both ways, and what that holds can be written too.
+// R reaching W makes all R holds writable.
+func (s *flowSolver) writeLabel(l int32) {
+	lab := s.labels[l]
+	switch lab.kind {
+	case lR:
+		s.edge(s.R, s.W)
+	case lObj:
+		for p := 0; p < 3; p++ {
+			n := s.part(l, p)
+			s.joinR(n)
+			s.edge(n, s.W)
+		}
+	case lBox:
+		s.joinR(lab.node)
+		s.edge(lab.node, s.W)
+	case lType:
+		s.writeType(lab.sym)
+	}
+}
+
+// writeType makes the exported fields of the structs a value of type t
+// holds or points to writable: reflection can set them.
+func (s *flowSolver) writeType(t loader.Sym) {
+	if t == 0 || s.wT[t] {
+		return
+	}
+	s.wT[t] = true
+	switch s.kind(t) {
+	case abi.Pointer, abi.Slice, abi.Array, abi.Chan:
+		s.writeType(s.elemOf(t))
+	case abi.Map:
+		s.writeType(s.keyOf(t))
+		s.writeType(s.elemOf(t))
+	case abi.Struct:
+		ldr, arch := s.ldr, s.ctxt.Arch
+		k := s.keyRoot(s.typeKey(t))
+		if _, ok := s.wKeys[k]; !ok {
+			s.wKeys[k] = t
+		}
+		for i, nf := 0, decodetypeStructFieldCount(ldr, arch, t); i < nf; i++ {
+			s.writeType(decodetypeStructFieldType(s.ctxt, arch, t, i))
+			if !exported(decodetypeStructFieldName(ldr, arch, t, i)) {
+				continue
+			}
+			if f, ok := s.fields[[2]int32{k, int32(i)}]; ok {
+				s.joinR(f)
+				s.edge(f, s.W)
+			}
 		}
 	}
 }
@@ -653,6 +752,10 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 		return
 	}
 	s.reflF[fn] = true
+	if s.reflFn(fn) && s.reflOpOf(fn) == reflWrite {
+		// Reflection writes through what reflection holds.
+		s.addLabel(s.W, s.rl)
+	}
 	switch api := s.tmplAPIOf(fn); {
 	case s.tmplRefl == "" && tmplRuns(api):
 		s.tmplRefl = s.ldr.SymName(fn)
@@ -713,7 +816,7 @@ func (s *flowSolver) reflType(t loader.Sym) {
 				continue
 			}
 			if f, ok := s.fields[[2]int32{k, int32(i)}]; ok {
-				s.joinR(f)
+				s.edge(f, s.R)
 			}
 		}
 	}
@@ -1688,6 +1791,7 @@ func (s *flowSolver) unknownCall(c, top int32) {
 	for _, a := range call.args {
 		if a >= 0 {
 			s.edge(a, s.R)
+			s.edge(a, s.W)
 		}
 	}
 	for _, r := range call.results {
@@ -1725,10 +1829,11 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			s.addLabel(c.a, s.rl)
 			return
 		case cStore:
-			s.edge(c.a, s.R)
+			s.edge(c.a, s.Rs)
 			return
 		case cAlias:
 			s.joinR(c.a)
+			s.edge(c.a, s.Rs)
 			return
 		}
 		if !s.onR[ci] {
@@ -2050,8 +2155,11 @@ func (s *flowSolver) solve() {
 				l = s.pts[n][s.done[n]]
 				s.done[n]++
 			}
-			if n == s.R {
+			switch n {
+			case s.R:
 				s.reflLabel(l)
+			case s.find(s.W):
+				s.writeLabel(l)
 			}
 			for j := 0; j < len(s.adj[n]); j++ {
 				if a := s.adj[n][j]; a >= 0 {
@@ -2121,8 +2229,8 @@ func (ctxt *Link) flowSolve(mode int) {
 	for _, l := range s.labels {
 		labelsByKind[l.kind]++
 	}
-	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d in cycles, %d no summary, %d mismatched, %d unknown calls, R %d labels, %v, heap %d MB\n",
-		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), s.cnt[s.find(s.R)], time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
+	fmt.Printf("flowsolve: %d funcs, %d nodes, %d labels, %d edges, %d constraints, %d calls, %d bindings, %d pts, %d unions, %d in cycles, %d no summary, %d mismatched, %d unknown calls, R %d labels, W %d labels (all of R: %v), %v, heap %d MB\n",
+		nfn, len(s.parent), len(s.labels), edges, cons, len(s.calls), len(s.bound), sumPts, s.stats.unions, s.stats.cycles, s.stats.nosum, s.stats.mismatch, len(s.topCalls), s.cnt[s.find(s.R)], s.cnt[s.find(s.W)], s.has(s.find(s.W), s.rl), time.Since(start).Round(time.Millisecond), ms.HeapAlloc>>20)
 	fmt.Printf("flowsolve: pts by kind (labels): type %d (%d), func %d (%d), obj %d (%d), dict %d (%d), str %d (%d), method %d (%d), imethod %d (%d), box %d (%d), top %d (%d), R %d\n",
 		byKind[lType], labelsByKind[lType], byKind[lFunc], labelsByKind[lFunc], byKind[lObj], labelsByKind[lObj], byKind[lDict], labelsByKind[lDict], byKind[lStr], labelsByKind[lStr],
 		byKind[lMethod], labelsByKind[lMethod], byKind[lIMethod], labelsByKind[lIMethod], byKind[lBox], labelsByKind[lBox], byKind[lTop], labelsByKind[lTop], byKind[lR])
@@ -3168,7 +3276,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 				f, ok := s.fields[[2]int32{k, int32(i)}]
 				switch {
 				case ok:
-				case s.unsafeKeys[k] || s.reflField(k, int32(i)):
+				case s.unsafeKeys[k] || s.reflKey(k) || s.wField(k, int32(i)):
 					f = -1
 				default:
 					f = s.empty // never set
