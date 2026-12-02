@@ -540,6 +540,53 @@ func (s *flowSolver) valCallFn(vc *valCall, fn loader.Sym, recv int32) {
 		s.wait(flowLater{c: -1, fn: fn, recv: recv, vc: vc.i + 1})
 		return
 	}
+	if s.reflFn(fn) {
+		s.reflValCall(vc, fn, recv)
+		return
+	}
+	s.valCallSite(vc, fn, recv)
+}
+
+// A reflValKey is a function of reflect called through Values: with a
+// receiver or not, and by CallSlice or not.
+type reflValKey struct {
+	fn          loader.Sym
+	recv, slice bool
+}
+
+// reflValCall makes vc call fn, a function of reflect, through the one
+// call all Values' calls of it share. The calls a Value's Call and
+// Method model can be calls of them, and a site for each would make
+// sites without end.
+func (s *flowSolver) reflValCall(vc *valCall, fn loader.Sym, recv int32) {
+	k := reflValKey{fn, recv >= 0, vc.slice}
+	if s.reflVals == nil {
+		s.reflVals = map[reflValKey]*reflVal{}
+	}
+	sv, ok := s.reflVals[k]
+	if !ok {
+		sv = &reflVal{valCall{i: -1, c: vc.c, in: s.newNode(), out: s.newNode(), slice: vc.slice, sites: map[[3]int32]int32{}}, -1}
+		if recv >= 0 {
+			sv.recv = s.newNode()
+		}
+		s.reflVals[k] = sv
+		s.valCallSite(&sv.valCall, fn, sv.recv)
+	}
+	s.edge(vc.in, sv.in)
+	s.edge(sv.out, vc.out)
+	if recv >= 0 {
+		s.edge(recv, sv.recv)
+	}
+}
+
+type reflVal struct {
+	valCall
+	recv int32
+}
+
+// valCallSite makes vc call fn through the site of vc for fn's args and
+// results.
+func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 	nargs, nres := 1, 1
 	var vt loader.Sym
 	if f := s.fn(fn); f != nil {

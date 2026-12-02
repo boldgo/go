@@ -204,6 +204,7 @@ type flowSolver struct {
 	valueT          [2]loader.Sym           // reflect.Value, internal/reflectlite.Value
 	valTypes        []*valType
 	valCalls        []*valCall
+	reflVals        map[reflValKey]*reflVal
 	methCalls       []*methCall
 	reflClos        map[string][]loader.Sym     // reflect's closures, by the function they are in
 	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
