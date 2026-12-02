@@ -60,6 +60,7 @@ const (
 	lNew                  // a Value of what reflection makes, of a type that is not known
 	lRA                   // what of R passes an assertion to the interface type sym
 	lOpaque               // a Value of what its labels do not say
+	lRef                  // all that the hub node holds
 	nKinds
 )
 
@@ -232,11 +233,15 @@ type flowSolver struct {
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool
 	stats      struct{ mismatch, nosum, unions, cycles int }
-	nedges     int              // edges added
-	collapseAt int              // nedges at which to collapse cycles next
-	holds      []uint8          // per root: holdAny, or what of its labels the type of what it stands for keeps
-	hsig       map[int32]uint32 // per root that holdCont, the kinds of its type
-	hasRl      []bool           // per root: it has R's label
+	nedges     int               // edges added
+	collapseAt int               // nedges at which to collapse cycles next
+	holds      []uint8           // per root: holdAny, or what of its labels the type of what it stands for keeps
+	hsig       map[int32]uint32  // per root that holdCont, the kinds of its type
+	hasRl      []bool            // per root: it has R's label
+	hub        []bool            // per root: its edges carry a reference to it
+	hubRefs    map[int32][]int32 // per root: the hubs it holds references to
+	subs       map[[2]int32]bool // a constraint and a hub it applies to the labels of
+	refEdges   map[[2]int32]bool // a hub and a root that takes no references it has an edge to
 	payloads   map[loader.Sym]*payload
 	payloadTs  []loader.Sym // the types with methods, once needed
 
@@ -313,6 +318,9 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.opaqueL = s.label(flabel{kind: lOpaque})
 	s.errorT = s.ldr.Lookup("type:error", 0)
 	s.onRA = map[[2]int32]bool{}
+	s.hubRefs = map[int32][]int32{}
+	s.subs = map[[2]int32]bool{}
+	s.refEdges = map[[2]int32]bool{}
 	s.hsig = map[int32]uint32{}
 	s.payloads = map[loader.Sym]*payload{}
 	s.rsubs = map[loader.Sym][]int32{}
@@ -343,6 +351,7 @@ func (s *flowSolver) newNode() int32 {
 	s.cnt = append(s.cnt, 0)
 	s.holds = append(s.holds, holdAny)
 	s.hasRl = append(s.hasRl, false)
+	s.hub = append(s.hub, false)
 	return n
 }
 
@@ -481,6 +490,21 @@ func (s *flowSolver) push(r int32) {
 
 func (s *flowSolver) addLabel(n, l int32) {
 	r := s.find(n)
+	if s.labels[l].kind == lRef {
+		h := s.find(s.labels[l].node)
+		if h == r {
+			return
+		}
+		if !s.takesRef(r) {
+			// It gets the hub's labels one by one, once.
+			if k := [2]int32{h, r}; !s.refEdges[k] {
+				s.refEdges[k] = true
+				s.edge(h, r)
+			}
+			return
+		}
+		l = s.refLabel(h)
+	}
 	if h := s.holds[r]; h != holdAny {
 		if l = s.held(r, h, l); l < 0 {
 			return
@@ -492,7 +516,7 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if s.labels[l].kind == lRA && (r == s.R || s.hasRl[r]) {
 		return
 	}
-	if r != s.R && s.subsumed(r, l) {
+	if r != s.R && s.subsumed(r, l) || s.refSubsumed(r, l) {
 		return
 	}
 	if !s.wRsum && s.wR != nil && r == s.find(s.wR.c) && (l == s.rl || s.cnt[r] >= wRsumAt) {
@@ -510,8 +534,11 @@ func (s *flowSolver) addLabel(n, l int32) {
 			s.originFrom[k] = s.applyAt
 		}
 	}
-	if l == s.rl {
+	switch {
+	case l == s.rl:
 		s.hasRl[r] = true
+	case s.labels[l].kind == lRef:
+		s.hubRefs[r] = append(s.hubRefs[r], s.labels[l].node)
 	}
 	s.pts[r] = append(s.pts[r], l)
 	s.cnt[r]++
@@ -546,6 +573,93 @@ func (s *flowSolver) subsumed(r, l int32) bool {
 		return s.has(s.R, l)
 	}
 	return false
+}
+
+// A hub is a root whose edges carry a reference to it, an lRef label,
+// instead of its labels: a root that holds the reference holds all the hub
+// holds, and its constraints apply to the hub's labels. Values of
+// interface type merge in a few roots with thousands of labels, whose
+// edges would copy them into many thousands of roots.
+const hubAt = 256
+
+// refLabel returns the label of a reference to the root h.
+func (s *flowSolver) refLabel(h int32) int32 { return s.label(flabel{kind: lRef, node: h}) }
+
+// takesRef reports whether the root r can hold a reference: it takes
+// every label it is given, and is not R, which handles each.
+func (s *flowSolver) takesRef(r int32) bool {
+	return s.holds[r] == holdAny && r != s.find(s.R)
+}
+
+// refSubsumed reports whether a hub the root r references has label l,
+// one that R's could stand for.
+func (s *flowSolver) refSubsumed(r, l int32) bool {
+	switch s.labels[l].kind {
+	case lType, lObj, lBox, lFunc, lMethod, lIMethod:
+		for _, h := range s.hubRefs[r] {
+			if s.has(s.find(h), l) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// makeHub makes the root r a hub.
+func (s *flowSolver) makeHub(r int32) {
+	s.hub[r] = true
+	ref := s.refLabel(r)
+	for _, a := range s.adj[r] {
+		if a >= 0 {
+			s.passLabel(a, ref)
+		}
+	}
+}
+
+// subscribe applies constraint ci to what the root h holds, as it grows.
+func (s *flowSolver) subscribe(ci, h int32) {
+	h = s.find(h)
+	k := [2]int32{ci, h}
+	if s.subs[k] {
+		return
+	}
+	s.subs[k] = true
+	s.adj[h] = append(s.adj[h], ^ci)
+	for _, l := range s.processed(h) {
+		s.apply(h, ci, l)
+	}
+}
+
+// expand returns the labels of the root r and of the hubs it references.
+func (s *flowSolver) expand(r int32) []int32 {
+	if len(s.hubRefs[r]) == 0 {
+		return s.labelsOf(r)
+	}
+	seen := map[int32]bool{}
+	var out []int32
+	var walk func(r int32)
+	walk = func(r int32) {
+		if seen[r] {
+			return
+		}
+		seen[r] = true
+		for _, l := range s.labelsOf(r) {
+			if s.labels[l].kind == lRef {
+				walk(s.find(s.labels[l].node))
+				continue
+			}
+			out = append(out, l)
+		}
+	}
+	walk(r)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// hasDeep reports whether the root r holds label l, itself or through a
+// hub it references.
+func (s *flowSolver) hasDeep(r, l int32) bool {
+	return slices.Contains(s.expand(r), l)
 }
 
 // passLabel adds label l to n along an edge.
@@ -656,6 +770,10 @@ func (s *flowSolver) edge(a, b int32) {
 		pc, _, line, _ := runtime.Caller(1)
 		s.edgeBy[fmt.Sprintf("%s:%d", strings.TrimPrefix(runtime.FuncForPC(pc).Name(), "cmd/link/internal/ld.(*flowSolver)."), line)]++
 	}
+	if s.hub[ra] && s.takesRef(rb) {
+		s.passLabel(rb, s.refLabel(ra))
+		return
+	}
 	if b := s.bits[ra]; b != nil {
 		for w, x := range b {
 			for x != 0 {
@@ -704,13 +822,30 @@ func (s *flowSolver) union(a, b int32) {
 	moved := s.adj[rb]
 	s.adj[rb] = nil
 	s.adj[ra] = append(s.adj[ra], moved...)
+	if rs := s.hubRefs[rb]; rs != nil {
+		s.hubRefs[ra] = append(s.hubRefs[ra], rs...)
+		delete(s.hubRefs, rb)
+	}
+	hub := s.hub[ra] || s.hub[rb]
+	s.hub[rb] = false
+	if hub && !s.hub[ra] {
+		s.makeHub(ra)
+	} else if hub {
+		ref := s.refLabel(ra)
+		for _, a := range moved {
+			if a >= 0 {
+				s.passLabel(a, ref)
+			}
+		}
+	}
 	// The labels ra has processed have not met rb's edges and constraints.
 	for _, l := range s.processed(ra) {
 		for _, a := range moved {
-			if a >= 0 {
-				s.passLabel(a, l)
-			} else {
+			switch {
+			case a < 0:
 				s.apply(ra, ^a, l)
+			case !hub || !s.takesRef(s.find(a)):
+				s.passLabel(a, l)
 			}
 		}
 	}
@@ -2620,6 +2755,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.applyAt = n
 		defer func() { s.applyAt = prev }()
 	}
+	if s.labels[l].kind == lRef {
+		s.subscribe(ci, s.labels[l].node)
+		return
+	}
 	c := s.cons[ci]
 	if l == s.rl || s.labels[l].kind == lRA {
 		// The parts of the containers in R and what passes an assertion
@@ -3003,6 +3142,9 @@ func (s *flowSolver) solve() {
 		if s.find(n) != n {
 			continue
 		}
+		if !s.hub[n] && s.cnt[n] >= hubAt && s.takesRef(n) {
+			s.makeHub(n)
+		}
 		for s.find(n) == n && !s.stop {
 			var l int32
 			if s.bits[n] != nil {
@@ -3030,11 +3172,13 @@ func (s *flowSolver) solve() {
 					}
 				}
 			}
+			hub := s.hub[n] && s.labels[l].kind != lRef
 			for j := 0; j < len(s.adj[n]); j++ {
-				if a := s.adj[n][j]; a >= 0 {
-					s.passLabel(a, l)
-				} else {
+				switch a := s.adj[n][j]; {
+				case a < 0:
 					s.apply(n, ^a, l)
+				case !hub || !s.takesRef(s.find(a)):
+					s.passLabel(a, l)
 				}
 			}
 		}
@@ -3524,6 +3668,8 @@ func (s *flowSolver) describe(l int32) string {
 		return "R as " + name
 	case lOpaque:
 		return "opaque"
+	case lRef:
+		return fmt.Sprintf("ref %d", lab.node)
 	}
 	return "R"
 }
@@ -3639,16 +3785,17 @@ func isInitFunc(name string) bool {
 
 // anyValue reports whether the root r can hold any value, or any string.
 func (s *flowSolver) anyValue(r int32) bool {
-	if s.has(r, s.rl) || s.has(r, s.top) || s.has(r, s.topStr) {
+	ls := s.expand(r)
+	if slices.Contains(ls, s.rl) || slices.Contains(ls, s.top) || slices.Contains(ls, s.topStr) {
 		return true
 	}
 	for _, l := range s.raLabels {
-		if s.has(r, l) {
+		if slices.Contains(ls, l) {
 			return true
 		}
 	}
 	if *flagFlowWhy {
-		for _, l := range s.labelsOf(r) {
+		for _, l := range ls {
 			if s.labels[l].kind == lTop {
 				return true
 			}
@@ -3966,7 +4113,7 @@ func (s *flowSolver) templates() (tr tmplReach) {
 		}
 		var ls []int32
 		unknown := false
-		for _, l := range s.labelsOf(s.find(a)) {
+		for _, l := range s.expand(s.find(a)) {
 			switch s.labels[l].kind {
 			case lTmpl:
 				ls = append(ls, l)
@@ -4201,7 +4348,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		if s.isR(n) {
 			return nil, false
 		}
-		ls := s.labelsOf(s.find(n))
+		ls := s.expand(s.find(n))
 		for _, l := range ls {
 			if k := s.labels[l].kind; k == lTop || k == lR || k == lRA && !ra {
 				return nil, false
@@ -4342,7 +4489,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		if m < 0 {
 			return nil, "an untracked FuncMap"
 		}
-		for _, l := range s.labelsOf(s.find(m)) {
+		for _, l := range s.expand(s.find(m)) {
 			if s.labels[l].kind != lObj {
 				return nil, "a FuncMap that can be any value"
 			}
@@ -4350,7 +4497,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 			// The value parts of all maps of the type are one, and inside
 			// the template packages they are one with the builtins', which
 			// the evaluator calls itself and no other code can name.
-			for _, f := range s.labelsOf(s.find(s.part(l, flowsum.PartVal))) {
+			for _, f := range s.expand(s.find(s.part(l, flowsum.PartVal))) {
 				switch lab := s.labels[f]; lab.kind {
 				case lFunc, lMethod:
 					name := ldr.SymName(lab.sym)

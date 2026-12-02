@@ -618,7 +618,7 @@ func (s *flowSolver) readLabel(w *reader, l int32) {
 			return
 		}
 		w.derived = true
-		for _, m := range s.labelsOf(s.find(w.rv)) {
+		for _, m := range s.expand(s.find(w.rv)) {
 			s.readLabel(w, m)
 		}
 		return
