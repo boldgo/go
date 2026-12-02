@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// What reflection's Call gives is what the funcs it calls return.
+// What reflection's Call gives is what the funcs it calls return. A func
+// of any to any would give what R holds: the text, not known, can call
+// every func reflection is given.
 
 package main
 
@@ -22,7 +24,7 @@ func (U) Other() string { return "other" }
 
 func mk() *T { return new(T) }
 
-func id(x any) any { return x }
+func id(u U) U { return u }
 
 func main() {
 	t := reflect.ValueOf(mk).Call(nil)[0]

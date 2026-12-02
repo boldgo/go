@@ -90,6 +90,8 @@ const (
 	cIface             // what the Values ifaceReads[a] is given hold
 	cDesc              // descriptor op b with a and t: see dTypeOf and the like
 	cValCall           // valCalls[a] calls the funcs of the node, or if b is not -1 the methods named b of the values at t
+	cMethOf            // the node has the types of methCalls[a]
+	cMethName          // the node has the names methCalls[a] looks up
 )
 
 type fcons struct {
@@ -202,6 +204,8 @@ type flowSolver struct {
 	valueT          [2]loader.Sym           // reflect.Value, internal/reflectlite.Value
 	valTypes        []*valType
 	valCalls        []*valCall
+	methCalls       []*methCall
+	reflClos        map[string][]loader.Sym     // reflect's closures, by the function they are in
 	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
 	compD           map[loader.Sym][]int32      // by type, what compDescs returns
 	derivedL        int32
@@ -2119,7 +2123,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.addLabel(dst, s.obj(sym(a[1]), dst, tmplObj))
 			s.edge(node(a[2]), dst)
 			if op.Code == flowsum.OpAppendSlice {
-				s.copyElems(dst, node(a[3]))
+				s.copyElems(dst, node(a[3]), s.partName(sym(a[1]), flowsum.PartElem))
 				continue
 			}
 			et := s.partName(sym(a[1]), flowsum.PartElem)
@@ -2129,7 +2133,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 				}
 			}
 		case flowsum.OpCopyElems:
-			s.copyElems(node(a[0]), node(a[1]))
+			s.copyElems(node(a[0]), node(a[1]), -1)
 		case flowsum.OpPanic:
 			s.edge(node(a[0]), s.panics)
 		case flowsum.OpRecover:
@@ -2319,9 +2323,11 @@ func (s *flowSolver) site(args, results []int32, name int32, refl bool, caller l
 	return c
 }
 
-func (s *flowSolver) copyElems(dst, src int32) {
+// copyElems copies the elements of the containers at src into those at
+// dst; et names their type, or is -1 if it is not known.
+func (s *flowSolver) copyElems(dst, src, et int32) {
 	h := int32(len(s.copyHubs))
-	s.copyHubs = append(s.copyHubs, copyHub{mid: map[int32]int32{}, src: s.newNode(), dst: s.newNode()})
+	s.copyHubs = append(s.copyHubs, copyHub{mid: map[int32]int32{}, src: s.newNode(), dst: s.newNode(), et: et})
 	s.edge(s.copyHubs[h].src, s.copyHubs[h].dst)
 	s.addCons(dst, fcons{kind: cCopyFrom, a: h})
 	s.addCons(src, fcons{kind: cCopyTo, a: h})
@@ -2336,7 +2342,8 @@ func (s *flowSolver) copyElems(dst, src int32) {
 type copyHub struct {
 	mid      map[int32]int32
 	src, dst int32
-	toR      bool // some destination is what R holds
+	et       int32 // the name of the elements' type, -1 if not known
+	toR      bool  // some destination is what R holds
 }
 
 // copyToR makes hub h copy into the containers R holds: each type's
@@ -2348,7 +2355,7 @@ func (s *flowSolver) copyToR(h int32) {
 		return
 	}
 	hub.toR = true
-	s.edge(hub.src, s.Rs)
+	s.edge(hub.src, s.rsNode(flowsum.PartElem, hub.et))
 	for t, m := range hub.mid {
 		s.edge(m, s.rsNode(flowsum.PartElem, t))
 	}
@@ -2695,6 +2702,12 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			s.sliceWhy = [2]int32{n, l}
 			s.sliceCall(0)
 			return
+		case cMethName:
+			s.methAnyName(s.methCalls[c.a])
+			return
+		case cMethOf:
+			s.methAnyType(s.methCalls[c.a])
+			return
 		case cCopyFrom:
 			if l == s.rl {
 				s.copyToR(c.a)
@@ -2843,6 +2856,15 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.descLabel(c, l)
 	case cValCall:
 		s.valCallLabel(s.valCalls[c.a], c, l)
+	case cMethOf:
+		s.methType(s.methCalls[c.a], l)
+	case cMethName:
+		switch lab.kind {
+		case lStr:
+			s.methName(s.methCalls[c.a], lab.name)
+		case lTopStr, lTop:
+			s.methAnyName(s.methCalls[c.a])
+		}
 	case cReflAssert:
 		switch lab.kind {
 		case lDict:

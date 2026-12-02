@@ -177,14 +177,9 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 		if src < 0 {
 			return true
 		}
-		i := int32(len(s.valTypes))
-		s.valTypes = append(s.valTypes, &valType{node: src, out: r})
-		s.addCons(src, fcons{kind: cDesc, a: i, b: dValType})
-		// What the Values hold, read through them once derived, has
-		// its dynamic types.
 		v := s.newNode()
 		s.ifaceRead(src, v)
-		s.addCons(v, fcons{kind: cDesc, a: r, b: dTypeOf})
+		s.typesOf(src, v, r)
 		return true
 	case "(*rtype).Field", "(*rtype).FieldByIndex", "(*rtype).FieldByName", "(*rtype).FieldByNameFunc", "VisibleFields":
 		if src >= 0 {
@@ -202,6 +197,17 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 		s.addCons(src, fcons{kind: cDesc, a: r, b: int32(op), t: t})
 	}
 	return true
+}
+
+// typesOf gives out the descriptors of the types of what the Values at
+// src hold, whose reading is read: the dynamic types of what they hold,
+// and once one is derived, the types reachable from those and the dynamic
+// types of what can be read through them.
+func (s *flowSolver) typesOf(src, read, out int32) {
+	i := int32(len(s.valTypes))
+	s.valTypes = append(s.valTypes, &valType{node: src, out: out})
+	s.addCons(src, fcons{kind: cDesc, a: i, b: dValType})
+	s.addCons(read, fcons{kind: cDesc, a: out, b: dTypeOf})
 }
 
 // descLabel applies descriptor op c to label l.
@@ -406,6 +412,9 @@ func (s *flowSolver) compTypes(t loader.Sym) []loader.Sym {
 			seen[p] = true
 			out = append(out, p)
 		}
+		if s.reflHandle(t) {
+			return
+		}
 		switch s.kind(t) {
 		case abi.Pointer, abi.Slice, abi.Array, abi.Chan:
 			walk(s.elemOf(t))
@@ -424,6 +433,17 @@ func (s *flowSolver) compTypes(t loader.Sym) []loader.Sym {
 	}
 	s.compT[t] = out
 	return out
+}
+
+// reflHandle reports whether t is a Value, a descriptor or a type of
+// internal/abi: reflection's own, whose fields are unexported and lead to
+// nothing code can use but reflection's own memory.
+func (s *flowSolver) reflHandle(t loader.Sym) bool {
+	if t == s.valueT[0] || t == s.valueT[1] || t == s.rtypes[0] || t == s.rtypes[1] {
+		return true
+	}
+	name := strings.TrimLeft(typeName(s.ldr, t), "*")
+	return strings.HasPrefix(name, "internal/abi.") || name == "reflect.rtype" || name == "internal/reflectlite.rtype"
 }
 
 // ptrTo returns the type *t, 0 if it is not in the binary.
