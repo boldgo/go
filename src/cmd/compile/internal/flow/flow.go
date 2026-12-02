@@ -205,13 +205,14 @@ func isReflPkg(path string) bool {
 
 // reflHandle reports whether t is a reflect.Value, a reflect.MapIter or
 // an internal/reflectlite.Value, or a type defined as one of the Values,
-// or their shape. Outside the reflect packages, a value of such a type is
+// or their shape, or reflection's descriptor type rtype, whose labels are
+// the descriptors. Outside the reflect packages, a value of such a type is
 // tracked as a handle: its labels are what it refers to.
 func reflHandle(t *types.Type) bool {
 	if t.Kind() != types.TSTRUCT || isReflPkg(base.Ctxt.Pkgpath) {
 		return false
 	}
-	if sym := t.Sym(); sym != nil && sym.Pkg != nil && isReflPkg(sym.Pkg.Path) && (sym.Name == "Value" || sym.Name == "MapIter" && sym.Pkg.Path == "reflect") {
+	if sym := t.Sym(); sym != nil && sym.Pkg != nil && isReflPkg(sym.Pkg.Path) && (sym.Name == "Value" || sym.Name == "rtype" || sym.Name == "MapIter" && sym.Pkg.Path == "reflect") {
 		return true
 	}
 	fs := t.Fields()

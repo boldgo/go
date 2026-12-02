@@ -4562,10 +4562,11 @@ func (s *flowSolver) tracked(t loader.Sym) bool {
 // handle reports whether t is a type the summaries track as a handle,
 // whose labels are what it refers to: a reflect.Value, a reflect.MapIter
 // or an internal/reflectlite.Value, or a type defined as one of the
-// Values.
+// Values, or reflection's descriptor type, whose labels are the
+// descriptors.
 func (s *flowSolver) handle(t loader.Sym) bool {
 	switch s.ldr.SymName(t) {
-	case "type:reflect.Value", "type:reflect.MapIter", "type:internal/reflectlite.Value":
+	case "type:reflect.Value", "type:reflect.MapIter", "type:internal/reflectlite.Value", "type:reflect.rtype", "type:internal/reflectlite.rtype":
 		return true
 	}
 	ldr, arch := s.ldr, s.ctxt.Arch
