@@ -199,6 +199,7 @@ type flowSolver struct {
 	descs           [2]map[loader.Sym]int32 // the Types of each, by the type they describe
 	rtCalls         map[[2]int32]bool       // the cCallIface constraints a Type reached, by descriptor type
 	sfType          [2]int32                // StructField's Type: its field key and index
+	valueT          [2]loader.Sym           // reflect.Value, internal/reflectlite.Value
 	valTypes        []*valType
 	valCalls        []*valCall
 	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
@@ -4606,8 +4607,9 @@ func (s *flowSolver) isR(n int32) bool { return n != s.empty && s.find(n) == s.f
 
 // tmplLoc reports whether what the template evaluator can reach from a
 // value of type t depends on where the value is: whether it holds
-// interfaces or funcs other than through structs, whose fields are the
-// same nodes wherever the structs are.
+// interfaces, funcs or reflect.Values, handles like interfaces, other than
+// through structs, whose fields are the same nodes wherever the structs
+// are.
 func (s *flowSolver) tmplLoc(t loader.Sym) bool {
 	if r, ok := s.locT[t]; ok {
 		return r
@@ -4617,6 +4619,8 @@ func (s *flowSolver) tmplLoc(t loader.Sym) bool {
 	switch s.kind(t) {
 	case abi.Interface, abi.Func:
 		r = true
+	case abi.Struct:
+		r = t == s.valueT[0] || t == s.valueT[1]
 	case abi.Pointer:
 		r = s.byref(t) && s.tmplLoc(s.elemOf(t))
 	case abi.Slice, abi.Array, abi.Chan:

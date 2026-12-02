@@ -46,6 +46,8 @@ type valType struct {
 func (s *flowSolver) descSetup() {
 	s.rtypes[0] = s.ldr.Lookup("type:*reflect.rtype", 0)
 	s.rtypes[1] = s.ldr.Lookup("type:internal/reflectlite.rtype", 0)
+	s.valueT[0] = s.ldr.Lookup("type:reflect.Value", 0)
+	s.valueT[1] = s.ldr.Lookup("type:internal/reflectlite.Value", 0)
 	for i, rt := range s.rtypes {
 		s.descs[i] = map[loader.Sym]int32{}
 		if rt != 0 {
@@ -316,8 +318,10 @@ func (s *flowSolver) descValue(c fcons, t loader.Sym) {
 	case dMake:
 		switch s.kind(t) {
 		case abi.Slice, abi.Map, abi.Chan:
+			// A container of its own: one of the type's label would
+			// give what reflection writes to all.
 			s.addLabel(c.a, s.label(flabel{kind: lType, sym: t}))
-			s.addLabel(c.a, s.obj(t, s.freshNode(c.t), false))
+			s.addLabel(c.a, s.label(flabel{kind: lObj, sym: t, node: s.freshNode(c.t)}))
 		default:
 			// Any type the model does not know, and a wrong one,
 			// which panics.
