@@ -644,6 +644,18 @@ func (s *flowSolver) reflLabel(l int32) {
 	}
 }
 
+// rReflCall reports whether the call c, through R at node n, of fn is
+// one of reflect's API that R holds, and if so makes it R's: R calls its
+// funcs itself, so its args are R's and its results any of R's values.
+func (s *flowSolver) rReflCall(n, c int32, fn loader.Sym) bool {
+	if !s.isR(n) || !s.reflFn(fn) {
+		return false
+	}
+	call := s.calls[c]
+	s.reflEscape(call.args, call.results)
+	return true
+}
+
 // bindR lets reflection call fn: its params get R and its results flow
 // into it. recv, if not -1, is the receiver of a method value.
 func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
@@ -1801,6 +1813,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lType:
 			for _, m := range s.methodsOf(lab.sym) {
 				if m.name == call.name && m.ifn != 0 {
+					if s.rReflCall(n, c.a, m.ifn) {
+						continue
+					}
 					s.call(c.a, m.ifn, s.dataOf(n))
 				}
 			}
@@ -1809,10 +1824,14 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		}
 	case cCallFunc:
 		switch lab.kind {
-		case lFunc:
-			s.call(c.a, lab.sym, -1)
-		case lMethod:
-			s.call(c.a, lab.sym, lab.node)
+		case lFunc, lMethod:
+			switch {
+			case s.rReflCall(n, c.a, lab.sym):
+			case lab.kind == lFunc:
+				s.call(c.a, lab.sym, -1)
+			default:
+				s.call(c.a, lab.sym, lab.node)
+			}
 		case lIMethod:
 			key := [2]int32{c.a, l}
 			if _, ok := s.derived[key]; !ok {
