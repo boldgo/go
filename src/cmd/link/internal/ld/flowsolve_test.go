@@ -32,11 +32,11 @@ func TestFlowTemplates(t *testing.T) {
 		{"setsnew", true, nil, nil},
 		{"setsall", false, []string{"Other"}, []string{"main.T"}},
 		{"closure", false, nil, []string{"main.T", "*main.T", "*main.D", "main.U", "*errors.errorString"}},
-		{"closureany", true, nil, nil},
+		{"closureany", false, nil, []string{"main.D", "int"}},
 		{"closuremap", false, nil, []string{"*main.D", "main.U"}},
 		{"closuregeneric", false, nil, []string{"main.T"}},
-		{"closurerefl", true, nil, nil},
-		{"closuregetter", true, nil, nil},
+		{"closurerefl", false, nil, []string{"main.U", "main.W"}},
+		{"closuregetter", false, nil, []string{"main.U", "main.W"}},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -148,8 +148,8 @@ func TestFlowReflectTypes(t *testing.T) {
 		on              bool // -reflectnames keeps all methods of some types only
 	}{
 		{"closure", "{{.T.Hello}} {{.T.Ptr}} {{.T.Err}} {{(u).Other}}", "hello ptr err other", true},
-		{"closurerefl", "{{.Get.Hello}}", "hello", false},
-		{"closuregetter", `{{.Fill}}{{(index .M "k").Hello}}`, "hello", false},
+		{"closurerefl", "{{.Get.Hello}}", "hello", true},
+		{"closuregetter", `{{.Fill}}{{(index .M "k").Hello}}`, "hello", true},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {

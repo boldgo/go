@@ -20,11 +20,14 @@ package flow
 import (
 	"encoding/binary"
 	"fmt"
+	"internal/abi"
 	"strings"
 
 	"cmd/compile/internal/base"
 	"cmd/compile/internal/ir"
+	"cmd/compile/internal/reflectdata"
 	"cmd/compile/internal/staticdata"
+	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/flowsum"
 	"cmd/internal/obj"
@@ -99,7 +102,6 @@ type fsum struct {
 	nodes  map[*ir.Name]int32
 	next   int32
 	nparam int
-	dict   *ir.Name
 	inRefl int // depth of bodies inlined from reflect
 
 	ops    []byte
@@ -118,32 +120,31 @@ func (s *fsum) init() {
 		}
 		if n, ok := f.Nname.(*ir.Name); ok && n != nil && !ir.IsBlank(n) {
 			s.nodes[n] = s.next
-			if n.Sym() != nil && n.Sym().Name == ".dict" {
-				s.dict = n
-			}
 		}
 		s.next++
 	}
 	s.nparam = int(s.next)
 	for _, cv := range s.fn.ClosureVars {
 		s.nodes[cv] = s.next
-		if cv.Sym() != nil && cv.Sym().Name == ".dict" {
-			s.dict = cv
-		}
 		s.next++
 	}
 }
 
-// isDict reports whether x is the dictionary, which is a pointer to an
-// array, so that typecheck makes x[i] of it (*x)[i].
-func (s *fsum) isDict(x ir.Node) bool {
-	if s.dict == nil {
-		return false
-	}
+// dictOf returns the dictionary x is, or nil: the function's or that of a
+// generic function inlined into it. A dictionary is a pointer to an array,
+// so that typecheck makes x[i] of it (*x)[i].
+func dictOf(x ir.Node) *ir.Name {
 	if x.Op() == ir.ODEREF {
 		x = x.(*ir.StarExpr).X
 	}
-	return x == s.dict
+	if n, ok := x.(*ir.Name); ok && isDictName(n) {
+		return n
+	}
+	return nil
+}
+
+func isDictName(n *ir.Name) bool {
+	return n.Class != ir.PEXTERN && n.Sym() != nil && n.Sym().Name == typecheck.LocalDictName
 }
 
 func (s *fsum) temp() int32 {
@@ -308,8 +309,9 @@ func objSym(t *types.Type) *obj.LSym {
 }
 
 // fieldKey names the struct type t for field nodes: its type symbol name,
-// or the generic type's name without type arguments for an instantiated
-// one, so that shaped and concrete code share the nodes.
+// the generic type's name without type arguments for an instantiated one,
+// or the names and kinds of its fields for an unnamed one, so that shaped
+// and concrete code share the nodes.
 func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
 	if t.IsPtr() {
 		t = t.Elem()
@@ -318,6 +320,11 @@ func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
 		if name := t.Sym().Name; strings.IndexByte(name, '[') >= 0 {
 			return s.str("generic:" + t.Sym().Pkg.Prefix + "." + name[:strings.IndexByte(name, '[')]), true
 		}
+	} else if t.IsStruct() {
+		fs := t.Fields()
+		return s.str(flowsum.AnonKey(len(fs), func(i int) (string, abi.Kind) {
+			return fs[i].Sym.Name, reflectdata.ABIKindOfType(fs[i].Type)
+		})), true
 	}
 	if t.HasShape() {
 		return 0, false
@@ -334,6 +341,11 @@ func (s *fsum) finish() *obj.LSym {
 	b = binary.AppendUvarint(b, uint64(s.fn.Type().NumResults()))
 	b = binary.AppendUvarint(b, uint64(len(s.fn.ClosureVars)))
 	b = binary.AppendUvarint(b, uint64(s.next))
+	var flags uint64
+	if s.fn.Wrapper() && s.fn.Type().Recv() != nil {
+		flags |= flowsum.FlagWrapper
+	}
+	b = binary.AppendUvarint(b, flags)
 	b = binary.AppendUvarint(b, uint64(len(s.byrefs)))
 	for _, i := range s.byrefs {
 		b = binary.AppendUvarint(b, uint64(i))
@@ -537,7 +549,7 @@ func (s *fsum) assignNode(n *ir.Name, src int32, st *types.Type) {
 		s.storeGlobal(n, src, st)
 		return
 	}
-	if !s.tracked(n.Type()) {
+	if !s.tracked(n.Type()) && !isDictName(n) {
 		return
 	}
 	dst := s.node(n)
@@ -546,16 +558,28 @@ func (s *fsum) assignNode(n *ir.Name, src int32, st *types.Type) {
 
 // conv flows src, of type st, into dst, of type dt, with the implicit
 // conversion to an interface the assignment makes.
+// convStore is conv for a store into memory: a string stored there holds
+// only strings, whatever else the flow gives its node.
+func (s *fsum) convStore(dst, src int32, st, dt *types.Type) {
+	if dst >= 0 && src >= 0 && dt.IsString() {
+		s.op(flowsum.OpStrConv, int64(dst), int64(src))
+		return
+	}
+	s.conv(dst, src, st, dt)
+}
+
 func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
 	if dst < 0 {
 		return
 	}
-	if src >= 0 {
-		if s.byref(dt) {
-			s.op(flowsum.OpAlias, int64(dst), int64(src))
-		} else {
-			s.op(flowsum.OpCopy, int64(dst), int64(src))
-		}
+	switch {
+	case src < 0:
+	case st != nil && st.IsString() && dt.IsInterface():
+		s.op(flowsum.OpStrConv, int64(dst), int64(src))
+	case s.byref(dt):
+		s.op(flowsum.OpAlias, int64(dst), int64(src))
+	default:
+		s.op(flowsum.OpCopy, int64(dst), int64(src))
 	}
 	if st != nil && dt.IsInterface() && !st.IsInterface() && st.Kind() != types.TNIL && !st.IsUntyped() {
 		if src >= 0 && s.byref(st) {
@@ -574,6 +598,12 @@ func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
 func (s *fsum) byref(t *types.Type) bool {
 	switch {
 	case t.IsShape():
+		// As for the types it stands for: only a pointer or what holds one
+		// in place, not a string or a reference type, which copies.
+		switch t.Kind() {
+		case types.TSTRING, types.TSLICE, types.TMAP, types.TCHAN, types.TFUNC, types.TINTER:
+			return false
+		}
 		return t.HasPointers()
 	case t.IsPtr():
 		return !isTemplate(t) && s.tracked(t)
@@ -613,7 +643,7 @@ func (s *fsum) storeField(key, i int64, src int32, st, ft *types.Type) {
 		s.conv(t, src, st, ft)
 		return
 	}
-	s.conv(t, src, st, ft)
+	s.convStore(t, src, st, ft)
 	s.op(flowsum.OpStoreField, key, i, int64(t))
 }
 
@@ -695,7 +725,7 @@ func (s *fsum) storeGlobal(n *ir.Name, src int32, st *types.Type) {
 		return
 	}
 	t := s.temp()
-	s.conv(t, src, st, n.Type())
+	s.convStore(t, src, st, n.Type())
 	s.op(flowsum.OpStoreGlobal, s.sym(n.Linksym()), int64(t))
 }
 
@@ -713,7 +743,7 @@ func (s *fsum) storeElem(c int32, part int, src int32, st, et *types.Type) {
 		s.conv(t, src, st, et)
 		return
 	}
-	s.conv(t, src, st, et)
+	s.convStore(t, src, st, et)
 	s.op(flowsum.OpStoreElem, int64(c), int64(part), int64(t), s.typeName(et))
 }
 
@@ -846,7 +876,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			}
 			return s.globalNode(n)
 		}
-		if !tracked && n != s.dict {
+		if !tracked && !isDictName(n) {
 			return -1
 		}
 		return s.node(n)
@@ -919,13 +949,13 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		return x
 	case ir.OINDEX:
 		n := n.(*ir.IndexExpr)
-		if s.isDict(n.X) {
+		if d := dictOf(n.X); d != nil {
 			s.discard(n.Index)
 			if !ir.IsConst(n.Index, 0) && n.Index.Op() != ir.OLITERAL {
 				return s.unknown(n.Type())
 			}
 			t := s.temp()
-			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(s.dict)), ir.Int64Val(n.Index))
+			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(d)), ir.Int64Val(n.Index))
 			return t
 		}
 		xt := n.X.Type()
@@ -1028,7 +1058,11 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		n := n.(*ir.ConvExpr)
 		x := s.expr(n.X)
 		t := s.temp()
-		if x >= 0 {
+		switch {
+		case x < 0:
+		case n.X.Type().IsString():
+			s.op(flowsum.OpStrConv, int64(t), int64(x))
+		default:
 			s.op(flowsum.OpCopy, int64(t), int64(x))
 		}
 		if !n.X.Type().IsInterface() {
@@ -1309,18 +1343,26 @@ func (s *fsum) typeWord(t int32, n *ir.ConvExpr) {
 		s.op(flowsum.OpType, int64(t), s.sym(typeSym(xt)))
 		return
 	}
-	w := n.TypeWord
-	for w != nil && w.Op() == ir.OCONVNOP {
-		w = w.(*ir.ConvExpr).X
-	}
-	if w != nil && w.Op() == ir.OINDEX {
-		w := w.(*ir.IndexExpr)
-		if s.isDict(w.X) && w.Index.Op() == ir.OLITERAL {
-			s.op(flowsum.OpDictSlot, int64(t), int64(s.node(s.dict)), ir.Int64Val(w.Index))
-			return
-		}
+	if d, i, ok := s.dictIndex(n.TypeWord); ok {
+		s.op(flowsum.OpDictSlot, int64(t), int64(s.node(d)), i)
+		return
 	}
 	s.op(flowsum.OpUnknown, int64(t))
+}
+
+// dictIndex returns the dictionary and the index of its word that n loads,
+// if it loads one.
+func (s *fsum) dictIndex(n ir.Node) (*ir.Name, int64, bool) {
+	for n != nil && n.Op() == ir.OCONVNOP {
+		n = n.(*ir.ConvExpr).X
+	}
+	if n != nil && n.Op() == ir.OINDEX {
+		n := n.(*ir.IndexExpr)
+		if d := dictOf(n.X); d != nil && n.Index.Op() == ir.OLITERAL {
+			return d, ir.Int64Val(n.Index), true
+		}
+	}
+	return nil, 0, false
 }
 
 // addr returns the node standing for &x, or -1.
@@ -1450,7 +1492,7 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 		x := s.expr(a)
 		if t >= 0 {
 			v := s.temp()
-			s.conv(v, x, a.Type(), n.Type().Elem())
+			s.convStore(v, x, a.Type(), n.Type().Elem())
 			vals = append(vals, opt(v))
 		}
 	}
@@ -1519,11 +1561,17 @@ func (s *fsum) inlinedReflCall(n *ir.InlinedCallExpr) ([]int32, bool) {
 	}
 	s.op(flowsum.OpCall, ops...)
 	for i, r := range n.ReturnVars {
-		if res[i] >= 0 && r.Type().Kind() == types.TFUNC {
+		if res[i] >= 0 && r.Type().Kind() == types.TFUNC && !reflAssert(fn.Name) {
 			s.op(flowsum.OpUnknown, int64(res[i]))
 		}
 	}
 	return res, true
+}
+
+// reflAssert reports whether the reflect function name is TypeAssert,
+// whose func result is one that reflection holds, not one it makes.
+func reflAssert(name string) bool {
+	return strings.Contains(name, ".TypeAssert[")
 }
 
 // reflFuncResults gives the func results of a call of reflect any func:
@@ -1610,7 +1658,12 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 		dict := i < len(params) && params[i].Sym != nil && params[i].Sym.Name == ".dict"
 		switch {
 		case dict && x < 0:
-			x = s.unknown(nil)
+			if d, i, ok := s.dictIndex(a); ok {
+				x = s.temp()
+				s.op(flowsum.OpDictSlot, int64(x), int64(s.node(d)), i)
+			} else {
+				x = s.unknown(nil)
+			}
 		case x >= 0 && i < len(params) && !s.tracked(params[i].Type) && !dict:
 			if a.Op() != ir.OLINKSYMOFFSET && a.Op() != ir.OINDEX {
 				x = -1
@@ -1650,7 +1703,7 @@ func (s *fsum) callSkipInit(n ir.Node) []int32 {
 		ops = append(ops, int64(len(resArgs)))
 		ops = append(ops, resArgs...)
 		s.op(flowsum.OpCall, ops...)
-		if callee.Sym().Pkg != nil && isReflPkg(callee.Sym().Pkg.Path) {
+		if callee.Sym().Pkg != nil && isReflPkg(callee.Sym().Pkg.Path) && !reflAssert(callee.Linksym().Name) {
 			s.reflFuncResults(res, sig)
 		}
 	default:

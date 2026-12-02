@@ -24,10 +24,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"internal/abi"
 	"strings"
 )
 
-const Version = 1
+const Version = 2
 
 // Ops; see Formats for their operands.
 const (
@@ -67,6 +68,7 @@ const (
 	OpBox                         // dst ptr: an interface holding ptr, which stands for what it points to
 	OpConcat                      // dst parts: the concatenation of strings
 	OpAssert                      // dst src type: src asserted to type
+	OpStrConv                     // dst src: src, a string, as an interface or stored: only its strings
 	NumOps
 )
 
@@ -119,6 +121,7 @@ var Formats = [NumOps]string{
 	OpBox:              "nn",
 	OpConcat:           "nL",
 	OpAssert:           "nns",
+	OpStrConv:          "nn",
 }
 
 var names = [NumOps]string{
@@ -131,6 +134,7 @@ var names = [NumOps]string{
 	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
 	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
 	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box", OpConcat: "concat", OpAssert: "assert",
+	OpStrConv: "strconv",
 }
 
 // An Op is a decoded op. Args holds its operands as encoded, a list as
@@ -146,6 +150,7 @@ type Summary struct {
 	NResult  int // results, the last of the params
 	NClosure int // closure variables, the nodes after the params
 	NNodes   int
+	Wrapper  bool  // a method wrapper the compiler made
 	Byref    []int // param and result slots that alias
 	Strs     []string
 	Ops      []Op
@@ -172,6 +177,22 @@ func (op Op) Lists() (args, results []int32) {
 
 var errBad = errors.New("flowsum: malformed summary")
 
+// Summary flags.
+const FlagWrapper = 1 << 0
+
+// AnonKey returns the field key of an unnamed struct type with n fields,
+// field giving the name and kind of each. Shaped code and the code of its
+// instances agree on these, though not on the field types.
+func AnonKey(n int, field func(i int) (string, abi.Kind)) string {
+	var b strings.Builder
+	b.WriteString("anon:")
+	for i := range n {
+		name, k := field(i)
+		fmt.Fprintf(&b, "%s %d;", name, k)
+	}
+	return b.String()
+}
+
 // Decode decodes a summary.
 func Decode(data []byte) (*Summary, error) {
 	d := decoder{data: data}
@@ -182,6 +203,7 @@ func Decode(data []byte) (*Summary, error) {
 	if s.NResult > s.NParam || s.NParam+s.NClosure > s.NNodes {
 		return nil, errBad
 	}
+	s.Wrapper = d.uint()&FlagWrapper != 0
 	nb := d.uint()
 	if nb > uint64(s.NParam) {
 		return nil, errBad

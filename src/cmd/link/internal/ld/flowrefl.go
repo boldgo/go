@@ -5,8 +5,11 @@
 package ld
 
 import (
+	"internal/abi"
 	"strings"
+	"unicode"
 
+	"cmd/internal/flowsum"
 	"cmd/link/internal/loader"
 )
 
@@ -21,36 +24,58 @@ import (
 //
 // A Value holds the labels of what it refers to, or of what it was
 // derived from: Field, Elem, Index and the like give the labels of their
-// receiver, and New and the Make funcs none, as what they make is
-// reflection's own. R holds what reflection reads, and only what a Value
-// that reaches a call that writes through it refers to reaches W, which
-// makes it R's both ways.
+// receiver, with lDerived, and lDeref if they go through a pointer, lDeep
+// if through more than one. New and the Make funcs give a label of what
+// they make, with lNew. R holds what reflection reads.
+//
+// The calls that write in a function are a wset: what the Values they
+// write through refer to, and what that points to, is writable and holds
+// what the calls are given; a derived Value given stands for what can be
+// read through it. A Value derived through more than one pointer writes
+// what the writable memory points to as well. Writing through R or what
+// reflection makes, whose type is not known, writes all R holds: those
+// wsets give what they are given to wR.
 
 // reflOp is what a function of reflect does with its args.
 type reflOp uint8
 
 const (
-	reflWrite  reflOp = iota // writes through its receiver or first arg
-	reflRead                 // reads its args
-	reflDerive               // gives a Value derived from its receiver or first arg
-	reflNew                  // gives a Value of what it makes
-	reflReset                // makes its receiver derived from its arg
-	reflAppend               // writes through its first arg and gives a Value derived from it
+	reflWrite   reflOp = iota // writes its other args through its receiver or first arg
+	reflRead                  // reads its args
+	reflOf                    // gives a Value of its arg
+	reflDerive                // gives a Value derived from its receiver or first arg
+	reflDeref                 // the same, through a pointer
+	reflNew                   // gives a Value of what it makes
+	reflZero                  // gives a Value of nothing that can be written
+	reflReset                 // makes its receiver derived from its arg
+	reflAppend                // writes through its first arg and gives a Value derived from it
+	reflSetStr                // writes a string through its receiver
+	reflSetNum                // writes no pointers through its receiver
+	reflSetKey                // writes the key its arg, a MapIter, is at through its receiver
+	reflSetElem               // the same, the value
 )
 
 // reflOps are the functions of reflect and internal/reflectlite by what
-// they do, by name without the package. Any other writes.
+// they do, by name without the package. Any other writes. The raw
+// pointers a Value gives are read: code that writes through one converts
+// it to a typed pointer, which makes its memory unsafe's.
 var reflOps = map[string]reflOp{
-	"ValueOf": reflDerive, "Indirect": reflDerive, "Append": reflAppend, "AppendSlice": reflAppend,
-	"Value.Elem": reflDerive, "Value.Field": reflDerive, "Value.FieldByIndex": reflDerive,
+	"ValueOf": reflOf, "Indirect": reflDeref, "Append": reflAppend, "AppendSlice": reflAppend,
+	"Value.Elem": reflDeref, "Value.Field": reflDerive, "Value.FieldByIndex": reflDerive,
 	"Value.FieldByIndexErr": reflDerive, "Value.FieldByName": reflDerive, "Value.FieldByNameFunc": reflDerive,
-	"Value.Index": reflDerive, "Value.MapIndex": reflDerive, "Value.Slice": reflDerive, "Value.Slice3": reflDerive,
-	"Value.Addr": reflDerive, "Value.Method": reflDerive, "Value.MethodByName": reflDerive,
-	"Value.Convert": reflDerive, "Value.MapRange": reflDerive, "Value.Recv": reflDerive, "Value.TryRecv": reflDerive,
-	"(*MapIter).Key": reflDerive, "(*MapIter).Value": reflDerive, "(*MapIter).Reset": reflReset,
+	"Value.Index": reflDeref, "Value.MapIndex": reflDeref, "Value.Slice": reflDeref, "Value.Slice3": reflDeref,
+	"Value.Addr": reflDerive, "Value.Method": reflDeref, "Value.MethodByName": reflDeref,
+	"Value.Convert": reflDerive, "Value.MapRange": reflDerive, "Value.Recv": reflDeref, "Value.TryRecv": reflDeref,
+	"(*MapIter).Key": reflDeref, "(*MapIter).Value": reflDeref, "(*MapIter).Reset": reflReset,
 
-	"New": reflNew, "Zero": reflNew, "MakeSlice": reflNew, "MakeMap": reflNew, "MakeMapWithSize": reflNew,
-	"MakeChan": reflNew, "MakeFunc": reflNew,
+	"New": reflNew, "Zero": reflZero, "MakeSlice": reflNew, "MakeMap": reflNew, "MakeMapWithSize": reflNew,
+	"MakeChan": reflNew, "MakeFunc": reflZero,
+
+	"Value.SetString": reflSetStr, "Value.SetInt": reflSetNum, "Value.SetUint": reflSetNum,
+	"Value.SetFloat": reflSetNum, "Value.SetComplex": reflSetNum, "Value.SetBool": reflSetNum,
+	"Value.SetLen": reflSetNum, "Value.SetCap": reflSetNum, "Value.SetZero": reflSetNum,
+	"Value.Clear": reflSetNum, "Value.Grow": reflSetNum,
+	"Value.SetIterKey": reflSetKey, "Value.SetIterValue": reflSetElem,
 
 	"Value.Interface": reflRead, "Value.Bool": reflRead, "Value.Bytes": reflRead, "Value.Call": reflRead,
 	"Value.CallSlice": reflRead, "Value.Cap": reflRead, "Value.Close": reflRead, "Value.Complex": reflRead,
@@ -62,8 +87,11 @@ var reflOps = map[string]reflOp{
 	"Value.Comparable": reflRead, "Value.Equal": reflRead, "Value.NumField": reflRead, "Value.NumMethod": reflRead,
 	"Value.MapKeys": reflRead, "Value.OverflowInt": reflRead, "Value.OverflowUint": reflRead,
 	"Value.OverflowFloat": reflRead, "Value.OverflowComplex": reflRead, "Value.Seq": reflRead, "Value.Seq2": reflRead,
+	"Value.Fields": reflRead, "Value.Methods": reflRead,
 	"(*MapIter).Next": reflRead, "(*ValueError).Error": reflRead,
-	"TypeOf": reflRead, "PtrTo": reflRead, "PointerTo": reflRead, "SliceOf": reflRead, "MapOf": reflRead,
+	"Value.Pointer": reflRead, "Value.UnsafePointer": reflRead, "Value.UnsafeAddr": reflRead,
+	"Value.InterfaceData": reflRead,
+	"TypeOf":              reflRead, "PtrTo": reflRead, "PointerTo": reflRead, "SliceOf": reflRead, "MapOf": reflRead,
 	"ChanOf": reflRead, "FuncOf": reflRead, "StructOf": reflRead, "ArrayOf": reflRead, "DeepEqual": reflRead,
 	"VisibleFields": reflRead, "Kind.String": reflRead, "ChanDir.String": reflRead,
 	"StructTag.Get": reflRead, "StructTag.Lookup": reflRead, "Method.IsExported": reflRead,
@@ -74,10 +102,36 @@ var reflOps = map[string]reflOp{
 func (s *flowSolver) reflOpOf(fn loader.Sym) reflOp {
 	name := s.ldr.SymName(fn)
 	name = name[len(symPkg(name))+1:]
+	// The wrapper of a method promoted from an embedded field of reflect's
+	// type: reflect..embed.1.0.reflect.Value.String.
+	for _, p := range []string{"reflect.", "internal/reflectlite."} {
+		if i := strings.LastIndex(name, p); i >= 0 {
+			name = name[i+len(p):]
+		}
+	}
 	if op, ok := reflOps[name]; ok {
 		return op
 	}
-	if strings.HasPrefix(name, "(*rtype).") || strings.HasPrefix(name, "rtype.") || strings.HasPrefix(name, "TypeFor[") {
+	// The wrapper of a method of a value through a pointer.
+	if r, ok := strings.CutPrefix(name, "(*"); ok {
+		if t, m, ok := strings.Cut(r, ")."); ok {
+			if op, ok := reflOps[t+"."+m]; ok {
+				return op
+			}
+		}
+	}
+	if strings.HasPrefix(name, "TypeFor[") || strings.HasPrefix(name, "TypeAssert[") {
+		return reflRead
+	}
+	// The methods of reflect's own types, those of Types among them,
+	// read.
+	if r := strings.TrimPrefix(name, "(*"); r != "" && unicode.IsLower(rune(r[0])) && strings.Contains(r, ".") {
+		return reflRead
+	}
+	// reflect's closures, the hash and equal funcs of the types it makes
+	// and its iterators, read their args; Swapper's writes what Swapper
+	// was given.
+	if strings.Contains(name, ".func") {
 		return reflRead
 	}
 	return reflWrite
@@ -113,25 +167,89 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 	if len(args) > 0 {
 		src = args[0]
 	}
-	op := s.reflOpOf(fn)
-	switch {
-	case src < 0:
-	case op == reflWrite, op == reflAppend:
-		s.edge(src, s.W)
-	case op == reflReset && len(args) > 1 && args[1] >= 0:
-		s.edge(args[1], src)
+	if src >= 0 && s.isCallSlice(fn) {
+		s.addCons(src, fcons{kind: cCallSlice})
 	}
-	for j, r := range call.results {
-		switch {
-		case r < 0, op == reflNew && j == 0:
-		case (op == reflDerive || op == reflAppend) && j == 0:
-			if src >= 0 {
-				s.edge(src, r)
+	op := s.reflOpOf(fn)
+	switch op {
+	case reflWrite, reflAppend, reflSetStr, reflSetNum, reflSetKey, reflSetElem:
+		if src < 0 {
+			break
+		}
+		w := s.wsetFor(call.caller)
+		s.edge(src, w.w)
+		s.writers = append(s.writers, [2]int32{src, int32(fn)})
+		switch op {
+		case reflSetStr:
+			s.addLabel(w.c, s.topStr)
+		case reflSetNum:
+		case reflSetKey, reflSetElem:
+			p := int32(flowsum.PartKey)
+			if op == reflSetElem {
+				p = flowsum.PartVal
+			}
+			if len(args) > 1 && args[1] >= 0 {
+				s.addCons(args[1], fcons{kind: cLoad, a: w.c, b: p, t: -1})
 			}
 		default:
-			s.addLabel(r, s.rl)
+			for _, a := range args[1:] {
+				if a >= 0 {
+					s.edge(a, s.vals(w))
+				}
+			}
+		}
+	case reflReset:
+		if src >= 0 && len(args) > 1 && args[1] >= 0 {
+			s.edge(args[1], src)
 		}
 	}
+	assert := strings.Contains(s.ldr.SymName(fn), ".TypeAssert[") && len(args) > 1 && args[0] >= 0 && args[1] >= 0
+	for j, r := range call.results {
+		if r < 0 {
+			continue
+		}
+		switch {
+		case j == 0 && assert:
+			// What the Value refers to that passes an assertion to the
+			// type the dictionary gives.
+			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: args[1]})
+		case j > 0 || op == reflRead || op == reflWrite || op == reflSetStr || op == reflSetNum || op == reflSetKey || op == reflSetElem || op == reflReset:
+			s.addLabel(r, s.rl)
+		case op == reflZero:
+		case op == reflNew:
+			s.addLabel(r, s.newL)
+			s.addLabel(r, s.freshLabel(c, fn))
+		case src < 0:
+		case op == reflOf:
+			s.edge(src, r)
+		case op == reflDeref:
+			s.edge(src, r)
+			s.addLabel(r, s.derivedL)
+			s.addLabel(r, s.derefL)
+			s.addCons(src, fcons{kind: cDeref, a: r})
+		default:
+			s.edge(src, r)
+			s.addLabel(r, s.derivedL)
+		}
+	}
+}
+
+// freshLabel returns the label of what the New or Make call at site c
+// makes: a box for New, a container of a type that is not known for the
+// others.
+func (s *flowSolver) freshLabel(c int32, fn loader.Sym) int32 {
+	if l, ok := s.fresh[c]; ok {
+		return l
+	}
+	n := s.newNode()
+	var l int32
+	if strings.HasSuffix(s.ldr.SymName(fn), ".New") {
+		l = s.label(flabel{kind: lBox, node: n})
+	} else {
+		l = s.label(flabel{kind: lObj, node: n})
+	}
+	s.fresh[c] = l
+	return l
 }
 
 // reflKey reports whether the field key k is a struct type of the reflect
@@ -152,4 +270,331 @@ func (s *flowSolver) reflInit() {
 			s.addLabel(s.R, s.label(flabel{kind: lType, sym: t}))
 		}
 	}
+}
+
+// A wset is what the calls that write in a function can write. The
+// Values they write through reach w; those derived through more than one
+// pointer, and what the memory deep makes writable holds, reach deep. c
+// is what they are given, and rv what a derived Value they are given can
+// read.
+type wset struct {
+	i          int32
+	fn         loader.Sym // 0 for wR
+	w, deep, c int32
+	rv         int32 // -1 until a call gives a Value
+	derived    bool  // rv got a derived Value
+	all        bool  // gives c to wR
+	toR        bool  // gives c to R, as wR writes for it
+	wT         map[loader.Sym]uint8
+	rT         map[loader.Sym]bool
+}
+
+// The nodes of a wset whose labels its cWrite constraints handle.
+const (
+	wsW int32 = iota
+	wsDeep
+	wsRead
+)
+
+// The ways a wset writes a type.
+const (
+	wShallow uint8 = 1 << iota // what is there, but not what it points to
+	wDeep                      // what is there and what it points to
+	wCopy                      // what a copy points to
+)
+
+func (s *flowSolver) newWset(fn loader.Sym) *wset {
+	w := &wset{i: int32(len(s.wsets)), fn: fn, w: s.newNode(), deep: s.newNode(), c: s.newNode(), rv: -1, wT: map[loader.Sym]uint8{}, rT: map[loader.Sym]bool{}}
+	s.wsets = append(s.wsets, w)
+	s.addCons(w.w, fcons{kind: cWrite, a: w.i, b: wsW})
+	s.addCons(w.deep, fcons{kind: cWrite, a: w.i, b: wsDeep})
+	return w
+}
+
+// wsetFor returns the wset of the calls that write in fn.
+func (s *flowSolver) wsetFor(fn loader.Sym) *wset {
+	w := s.wsetOf[fn]
+	if w == nil {
+		w = s.newWset(fn)
+		s.wsetOf[fn] = w
+	}
+	return w
+}
+
+// vals returns the node of the Values w's calls are given.
+func (s *flowSolver) vals(w *wset) int32 {
+	if w.rv < 0 {
+		w.rv = s.newNode()
+		s.edge(w.rv, w.c)
+		s.addCons(w.rv, fcons{kind: cWrite, a: w.i, b: wsRead})
+	}
+	return w.rv
+}
+
+// writeAll makes w write all R holds, as label l at its node n says.
+func (s *flowSolver) writeAll(w *wset, n, l int32) {
+	if w.all {
+		return
+	}
+	w.all = true
+	if s.wR == nil {
+		s.wR = s.newWset(0)
+		s.wR.all = true
+		s.edge(s.R, s.wR.deep)
+		// What wR writes, R then holds. Once wR is given any value R
+		// holds, it writes only that label.
+		s.edge(s.wR.c, s.R)
+		s.wRout = s.newNode()
+		s.holds[s.wRout] = holdR
+		s.edge(s.wR.c, s.wRout)
+	}
+	s.wRwhy = append(s.wRwhy, [3]int32{w.i, n, l})
+	s.edge(w.c, s.wR.c)
+}
+
+// writeLabel handles label l reaching w's node of the kind node.
+func (s *flowSolver) writeLabel(w *wset, node, l int32) {
+	if s.wRsum && w != s.wR {
+		// wR writes any value R holds into all R reaches: what any other
+		// wset writes, and where once what it is given is R's.
+		if !w.toR {
+			w.toR = true
+			s.edge(w.c, s.R)
+		}
+		return
+	}
+	if node == wsRead {
+		s.readLabel(w, l)
+		return
+	}
+	if w.all && w != s.wR {
+		// wR writes deep all R holds, and what w writes through R holds.
+		return
+	}
+	deep := node == wsDeep
+	lab := s.labels[l]
+	switch lab.kind {
+	case lDeep:
+		if !deep {
+			s.edge(w.w, w.deep)
+		}
+	case lR, lTop, lNew, lRA:
+		n := w.w
+		if deep {
+			n = w.deep
+		}
+		s.writeAll(w, n, l)
+	case lObj:
+		for p := int32(0); p < 3; p++ {
+			s.writeAt(w, s.part(l, int(p)), deep && s.refs(s.partType(lab.sym, p)))
+		}
+		s.writeVal(w, lab.sym, l, deep)
+	case lBox:
+		s.writeAt(w, lab.node, deep)
+	case lType:
+		s.writeVal(w, lab.sym, l, deep)
+	}
+}
+
+// writeAt makes node n writable by w.
+func (s *flowSolver) writeAt(w *wset, n int32, deep bool) {
+	s.edge(n, s.R)
+	if w == s.wR {
+		s.edge(s.wRout, n)
+	} else {
+		s.edge(w.c, n)
+	}
+	if deep {
+		s.edge(n, w.deep)
+	}
+}
+
+// writeVal handles a Value written through, of type t, that label l is.
+// A Value derived through one pointer from a struct or an array writes
+// what its fields point to, as deep does.
+func (s *flowSolver) writeVal(w *wset, t loader.Sym, l int32, deep bool) {
+	switch s.kind(t) {
+	case abi.Pointer, abi.Slice:
+		s.writeType(w, s.elemOf(t), deep)
+	case abi.Struct, abi.Array:
+		if !deep {
+			s.addLabel(w.deep, l)
+			break
+		}
+		s.writeCopy(w, t)
+	case abi.Map, abi.Chan:
+		if deep {
+			s.writeCopy(w, t)
+		}
+	}
+}
+
+// writeType makes memory of type t writable by w: the exported fields of
+// its structs, and if deep what it points to.
+func (s *flowSolver) writeType(w *wset, t loader.Sym, deep bool) {
+	bit := wShallow
+	if deep {
+		bit = wDeep
+	}
+	if t == 0 || w.wT[t]&(bit|wDeep) != 0 {
+		return
+	}
+	w.wT[t] |= bit
+	switch s.kind(t) {
+	case abi.Struct:
+		s.eachField(t, func(f int32, ft loader.Sym) {
+			if f >= 0 {
+				s.writeAt(w, f, deep && s.refs(ft))
+			}
+			if k := s.kind(ft); deep || k == abi.Struct || k == abi.Array {
+				s.writeType(w, ft, deep)
+			}
+		})
+	case abi.Array:
+		if k := s.kind(s.elemOf(t)); deep || k == abi.Struct || k == abi.Array {
+			s.writeType(w, s.elemOf(t), deep)
+		}
+	case abi.Pointer, abi.Slice:
+		if deep {
+			s.writeType(w, s.elemOf(t), true)
+		}
+	case abi.Map:
+		if deep {
+			s.writeCopy(w, s.keyOf(t))
+			s.writeCopy(w, s.elemOf(t))
+		}
+	case abi.Chan:
+		if deep {
+			s.writeCopy(w, s.elemOf(t))
+		}
+	}
+}
+
+// writeCopy makes what a copy of a value of type t points to writable by
+// w, and what its fields hold reach deep.
+func (s *flowSolver) writeCopy(w *wset, t loader.Sym) {
+	if t == 0 || w.wT[t]&(wCopy|wDeep) != 0 {
+		return
+	}
+	w.wT[t] |= wCopy
+	switch s.kind(t) {
+	case abi.Pointer, abi.Slice:
+		s.writeType(w, s.elemOf(t), true)
+	case abi.Struct:
+		s.eachField(t, func(f int32, ft loader.Sym) {
+			if f >= 0 && s.refs(ft) {
+				s.edge(f, w.deep)
+			}
+			s.writeCopy(w, ft)
+		})
+	case abi.Array, abi.Chan:
+		s.writeCopy(w, s.elemOf(t))
+	case abi.Map:
+		s.writeCopy(w, s.keyOf(t))
+		s.writeCopy(w, s.elemOf(t))
+	}
+}
+
+// eachField calls fn with the node and the type of each field of the
+// struct type t reflection can set or read through: the exported ones,
+// and with node -1 the embedded ones that are not, whose own exported
+// fields it can.
+func (s *flowSolver) eachField(t loader.Sym, fn func(f int32, ft loader.Sym)) {
+	ldr, arch := s.ldr, s.ctxt.Arch
+	k := s.keyRoot(s.typeKey(t))
+	for i, nf := 0, decodetypeStructFieldCount(ldr, arch, t); i < nf; i++ {
+		f := int32(-1)
+		switch {
+		case exported(decodetypeStructFieldName(ldr, arch, t, i)):
+			f = s.field(k, int32(i))
+		case !decodetypeStructFieldEmbedded(ldr, arch, t, i):
+			continue
+		}
+		fn(f, decodetypeStructFieldType(s.ctxt, arch, t, i))
+	}
+}
+
+// readLabel handles label l reaching the Values w's calls are given:
+// once one is derived, what can be read through them is given too.
+func (s *flowSolver) readLabel(w *wset, l int32) {
+	if !w.derived {
+		if l != s.derivedL {
+			return
+		}
+		w.derived = true
+		for _, m := range s.labelsOf(s.find(w.rv)) {
+			s.readLabel(w, m)
+		}
+		return
+	}
+	lab := s.labels[l]
+	switch lab.kind {
+	case lObj:
+		for p := int32(0); p < 3; p++ {
+			s.readAt(w, s.part(l, int(p)), s.partType(lab.sym, p))
+		}
+		s.readType(w, lab.sym)
+	case lBox:
+		s.edge(lab.node, w.rv)
+	case lType:
+		s.readType(w, lab.sym)
+	}
+}
+
+// readType gives w what can be read through a value of type t.
+func (s *flowSolver) readType(w *wset, t loader.Sym) {
+	if t == 0 || w.rT[t] {
+		return
+	}
+	w.rT[t] = true
+	switch s.kind(t) {
+	case abi.Struct:
+		s.eachField(t, func(f int32, ft loader.Sym) {
+			if f >= 0 {
+				s.readAt(w, f, ft)
+			}
+			s.readType(w, ft)
+		})
+	case abi.Pointer, abi.Slice, abi.Array, abi.Chan:
+		s.readType(w, s.elemOf(t))
+	case abi.Map:
+		s.readType(w, s.keyOf(t))
+		s.readType(w, s.elemOf(t))
+	}
+}
+
+// readAt gives w what node n, of type t, holds. A string is any string.
+func (s *flowSolver) readAt(w *wset, n int32, t loader.Sym) {
+	switch {
+	case s.refs(t):
+		s.edge(n, w.rv)
+	case s.kind(t) == abi.String:
+		s.addLabel(w.c, s.topStr)
+	}
+}
+
+// refs reports whether a value of type t, 0 if not known, can refer to
+// anything: all but strings and numbers. The labels of a string are the
+// strings it can be.
+func (s *flowSolver) refs(t loader.Sym) bool {
+	switch s.kind(t) {
+	case abi.Bool, abi.Int, abi.Int8, abi.Int16, abi.Int32, abi.Int64,
+		abi.Uint, abi.Uint8, abi.Uint16, abi.Uint32, abi.Uint64, abi.Uintptr,
+		abi.Float32, abi.Float64, abi.Complex64, abi.Complex128, abi.String:
+		return false
+	}
+	return true
+}
+
+// partType returns the type of part p of containers of type t, or 0.
+func (s *flowSolver) partType(t loader.Sym, p int32) loader.Sym {
+	switch k := s.kind(t); {
+	case k == abi.Map && p == flowsum.PartKey:
+		return s.keyOf(t)
+	case k == abi.Map && p == flowsum.PartVal:
+		return s.elemOf(t)
+	case (k == abi.Slice || k == abi.Array || k == abi.Chan) && p == flowsum.PartElem:
+		return s.elemOf(t)
+	}
+	return 0
 }

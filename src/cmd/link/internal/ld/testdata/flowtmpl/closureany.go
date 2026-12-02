@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// The data of a set whose text is not known holds an interface field,
-// whose values the flow does not know.
+// The data of a set whose text is not known holds an interface field:
+// it holds only what main stores there, since reflection writes none.
 
 package main
 
