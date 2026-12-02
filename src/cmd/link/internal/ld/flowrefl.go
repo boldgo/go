@@ -26,7 +26,10 @@ import (
 // derived from: Field, Elem, Index and the like give the labels of their
 // receiver, with lDerived, and lDeref if they go through a pointer, lDeep
 // if through more than one. New and the Make funcs give a label of what
-// they make, with lNew. R holds what reflection reads.
+// they make, with lNew. R holds what reflection reads. Interface gives
+// what a Value holds: its labels, and once one is derived what can be read
+// through them, or R's label for those of a type not known (lNew,
+// lOpaque).
 //
 // The calls that write in a function are a wset: what the Values they
 // write through refer to, and what that points to, is writable and holds
@@ -53,6 +56,9 @@ const (
 	reflSetNum                // writes no pointers through its receiver
 	reflSetKey                // writes the key its arg, a MapIter, is at through its receiver
 	reflSetElem               // the same, the value
+	reflIface                 // gives what its receiver holds
+	reflMethod                // gives a Value derived through a pointer from its receiver, of what it does not hold
+	reflConv                  // gives a Value derived from its receiver, of what it does not hold
 )
 
 // reflOps are the functions of reflect and internal/reflectlite by what
@@ -64,8 +70,8 @@ var reflOps = map[string]reflOp{
 	"Value.Elem": reflDeref, "Value.Field": reflDerive, "Value.FieldByIndex": reflDerive,
 	"Value.FieldByIndexErr": reflDerive, "Value.FieldByName": reflDerive, "Value.FieldByNameFunc": reflDerive,
 	"Value.Index": reflDeref, "Value.MapIndex": reflDeref, "Value.Slice": reflDeref, "Value.Slice3": reflDeref,
-	"Value.Addr": reflDerive, "Value.Method": reflDeref, "Value.MethodByName": reflDeref,
-	"Value.Convert": reflDerive, "Value.MapRange": reflDerive, "Value.Recv": reflDeref, "Value.TryRecv": reflDeref,
+	"Value.Addr": reflDerive, "Value.Method": reflMethod, "Value.MethodByName": reflMethod,
+	"Value.Convert": reflConv, "Value.MapRange": reflDerive, "Value.Recv": reflDeref, "Value.TryRecv": reflDeref,
 	"(*MapIter).Key": reflDeref, "(*MapIter).Value": reflDeref, "(*MapIter).Reset": reflReset,
 
 	"New": reflNew, "Zero": reflZero, "MakeSlice": reflNew, "MakeMap": reflNew, "MakeMapWithSize": reflNew,
@@ -77,7 +83,7 @@ var reflOps = map[string]reflOp{
 	"Value.Clear": reflSetNum, "Value.Grow": reflSetNum,
 	"Value.SetIterKey": reflSetKey, "Value.SetIterValue": reflSetElem,
 
-	"Value.Interface": reflRead, "Value.Bool": reflRead, "Value.Bytes": reflRead, "Value.Call": reflRead,
+	"Value.Interface": reflIface, "Value.Bool": reflRead, "Value.Bytes": reflRead, "Value.Call": reflRead,
 	"Value.CallSlice": reflRead, "Value.Cap": reflRead, "Value.Close": reflRead, "Value.Complex": reflRead,
 	"Value.Float": reflRead, "Value.Int": reflRead, "Value.Uint": reflRead, "Value.String": reflRead,
 	"Value.Len": reflRead, "Value.Kind": reflRead, "Value.Type": reflRead, "Value.IsNil": reflRead,
@@ -210,19 +216,26 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 		}
 		switch {
 		case j == 0 && assert:
-			// What the Value refers to that passes an assertion to the
-			// type the dictionary gives.
-			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: args[1]})
+			// What the Value holds that passes an assertion to the type
+			// the dictionary gives.
+			v := s.newNode()
+			s.ifaceRead(args[1], v)
+			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: v})
 		case j > 0 || op == reflRead || op == reflWrite || op == reflSetStr || op == reflSetNum || op == reflSetKey || op == reflSetElem || op == reflReset:
-			s.addLabel(r, s.rl)
+			s.reflResult(fn, j, r)
 		case op == reflZero:
+			s.addLabel(r, s.opaqueL)
+		case op == reflIface && src >= 0:
+			s.ifaceRead(src, r)
+		case op == reflIface:
+			s.addLabel(r, s.rl)
 		case op == reflNew:
 			s.addLabel(r, s.newL)
 			s.addLabel(r, s.freshLabel(c, fn))
 		case src < 0:
 		case op == reflOf:
 			s.edge(src, r)
-		case op == reflDeref:
+		case op == reflDeref || op == reflMethod:
 			s.edge(src, r)
 			s.addLabel(r, s.derivedL)
 			s.addLabel(r, s.derefL)
@@ -231,6 +244,37 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			s.edge(src, r)
 			s.addLabel(r, s.derivedL)
 		}
+		if op == reflMethod || op == reflConv {
+			s.addLabel(r, s.opaqueL)
+		}
+	}
+}
+
+// reflResult gives r, result j of fn, a function of reflect, what of R
+// its type can hold: any string for a string, nothing for a value
+// without pointers, and for a Type the type of reflection's descriptors,
+// the only one that implements it.
+func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32) {
+	cl := uint8(flowsum.ResAny)
+	if f := s.fn(fn); f != nil && j < len(f.sum.Results) {
+		cl = f.sum.Results[j]
+	}
+	switch cl {
+	case flowsum.ResString:
+		s.addLabel(r, s.topStr)
+	case flowsum.ResNone:
+	case flowsum.ResReflType:
+		name := "type:*reflect.rtype"
+		if symPkg(s.ldr.SymName(fn)) == "internal/reflectlite" {
+			name = "type:internal/reflectlite.rtype"
+		}
+		if t := s.ldr.Lookup(name, 0); t != 0 {
+			s.addLabel(r, s.label(flabel{kind: lType, sym: t}))
+		} else {
+			s.addLabel(r, s.rl)
+		}
+	default:
+		s.addLabel(r, s.rl)
 	}
 }
 
@@ -278,15 +322,66 @@ func (s *flowSolver) reflInit() {
 // is what they are given, and rv what a derived Value they are given can
 // read.
 type wset struct {
-	i          int32
-	fn         loader.Sym // 0 for wR
-	w, deep, c int32
-	rv         int32 // -1 until a call gives a Value
-	derived    bool  // rv got a derived Value
-	all        bool  // gives c to wR
-	toR        bool  // gives c to R, as wR writes for it
-	wT         map[loader.Sym]uint8
-	rT         map[loader.Sym]bool
+	i       int32
+	fn      loader.Sym // 0 for wR
+	w, deep int32
+	reader       // rv is -1 until a call gives a Value
+	all     bool // gives c to wR
+	toR     bool // gives c to R, as wR writes for it
+	wT      map[loader.Sym]uint8
+}
+
+// A reader is what the Values rv holds can read: once one is derived,
+// what can be read through them reaches rv, and the strings c.
+type reader struct {
+	rv, c   int32
+	derived bool // rv got a derived Value
+	rT      map[loader.Sym]bool
+}
+
+// An ifaceRead is what the Values an Interface call is given hold: rv
+// holds them, and c, the result, what they hold.
+type ifaceRead struct {
+	reader
+	sum bool // c has R's label instead
+}
+
+// ifaceSumAt is the size at which what an Interface call gives becomes
+// R's label: all that can be read through the Values reflection is given
+// is R's.
+const ifaceSumAt = 1024
+
+// ifaceRead makes out what the Values at src hold.
+func (s *flowSolver) ifaceRead(src, out int32) {
+	i := int32(len(s.ifaceReads))
+	rd := &ifaceRead{reader: reader{rv: s.newNode(), c: out, rT: map[loader.Sym]bool{}}}
+	s.ifaceReads = append(s.ifaceReads, rd)
+	s.edge(src, rd.rv)
+	s.addCons(rd.rv, fcons{kind: cIface, a: i})
+}
+
+// ifaceLabel handles label l reaching the Values rd's Interface call is
+// given.
+func (s *flowSolver) ifaceLabel(rd *ifaceRead, l int32) {
+	if rd.sum {
+		return
+	}
+	switch s.labels[l].kind {
+	case lDeref, lDeep:
+		return
+	case lNew, lOpaque:
+		s.addLabel(rd.c, s.rl)
+		return
+	}
+	if s.cnt[s.find(rd.rv)] >= ifaceSumAt {
+		rd.sum = true
+		s.addLabel(rd.c, s.rl)
+		return
+	}
+	s.readLabel(&rd.reader, l)
+	if l != s.derivedL {
+		s.addLabel(rd.c, l)
+	}
 }
 
 // The nodes of a wset whose labels its cWrite constraints handle.
@@ -304,7 +399,8 @@ const (
 )
 
 func (s *flowSolver) newWset(fn loader.Sym) *wset {
-	w := &wset{i: int32(len(s.wsets)), fn: fn, w: s.newNode(), deep: s.newNode(), c: s.newNode(), rv: -1, wT: map[loader.Sym]uint8{}, rT: map[loader.Sym]bool{}}
+	w := &wset{i: int32(len(s.wsets)), fn: fn, w: s.newNode(), deep: s.newNode(), wT: map[loader.Sym]uint8{}}
+	w.reader = reader{rv: -1, c: s.newNode(), rT: map[loader.Sym]bool{}}
 	s.wsets = append(s.wsets, w)
 	s.addCons(w.w, fcons{kind: cWrite, a: w.i, b: wsW})
 	s.addCons(w.deep, fcons{kind: cWrite, a: w.i, b: wsDeep})
@@ -364,7 +460,7 @@ func (s *flowSolver) writeLabel(w *wset, node, l int32) {
 		return
 	}
 	if node == wsRead {
-		s.readLabel(w, l)
+		s.readLabel(&w.reader, l)
 		return
 	}
 	if w.all && w != s.wR {
@@ -514,9 +610,9 @@ func (s *flowSolver) eachField(t loader.Sym, fn func(f int32, ft loader.Sym)) {
 	}
 }
 
-// readLabel handles label l reaching the Values w's calls are given:
-// once one is derived, what can be read through them is given too.
-func (s *flowSolver) readLabel(w *wset, l int32) {
+// readLabel handles label l reaching the Values w holds: once one is
+// derived, what can be read through them reaches it too.
+func (s *flowSolver) readLabel(w *reader, l int32) {
 	if !w.derived {
 		if l != s.derivedL {
 			return
@@ -542,7 +638,7 @@ func (s *flowSolver) readLabel(w *wset, l int32) {
 }
 
 // readType gives w what can be read through a value of type t.
-func (s *flowSolver) readType(w *wset, t loader.Sym) {
+func (s *flowSolver) readType(w *reader, t loader.Sym) {
 	if t == 0 || w.rT[t] {
 		return
 	}
@@ -564,7 +660,7 @@ func (s *flowSolver) readType(w *wset, t loader.Sym) {
 }
 
 // readAt gives w what node n, of type t, holds. A string is any string.
-func (s *flowSolver) readAt(w *wset, n int32, t loader.Sym) {
+func (s *flowSolver) readAt(w *reader, n int32, t loader.Sym) {
 	switch {
 	case s.refs(t):
 		s.edge(n, w.rv)

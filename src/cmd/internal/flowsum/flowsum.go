@@ -28,7 +28,7 @@ import (
 	"strings"
 )
 
-const Version = 2
+const Version = 3
 
 // Ops; see Formats for their operands.
 const (
@@ -150,8 +150,9 @@ type Summary struct {
 	NResult  int // results, the last of the params
 	NClosure int // closure variables, the nodes after the params
 	NNodes   int
-	Wrapper  bool  // a method wrapper the compiler made
-	Byref    []int // param and result slots that alias
+	Wrapper  bool    // a method wrapper the compiler made
+	Byref    []int   // param and result slots that alias
+	Results  []uint8 // the class of each result: ResAny and the like
 	Strs     []string
 	Ops      []Op
 	NSyms    int
@@ -179,6 +180,14 @@ var errBad = errors.New("flowsum: malformed summary")
 
 // Summary flags.
 const FlagWrapper = 1 << 0
+
+// Result classes: what the labels of a result of its type can be.
+const (
+	ResAny      = iota // any
+	ResString          // strings
+	ResNone            // none: it holds no pointers
+	ResReflType        // a reflect.Type: a type descriptor of reflection's own
+)
 
 // AnonKey returns the field key of an unnamed struct type with n fields,
 // field giving the name and kind of each. Shaped code and the code of its
@@ -210,6 +219,9 @@ func Decode(data []byte) (*Summary, error) {
 	}
 	for range nb {
 		s.Byref = append(s.Byref, int(d.uint()))
+	}
+	for range s.NResult {
+		s.Results = append(s.Results, uint8(d.uint()))
 	}
 	ns := d.uint()
 	if ns > uint64(len(data)) {

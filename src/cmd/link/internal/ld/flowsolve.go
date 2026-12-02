@@ -59,6 +59,7 @@ const (
 	lDeep                 // the same, through more than one pointer
 	lNew                  // a Value of what reflection makes, of a type that is not known
 	lRA                   // what of R passes an assertion to the interface type sym
+	lOpaque               // a Value of what its labels do not say
 	nKinds
 )
 
@@ -87,6 +88,7 @@ const (
 	cWrite             // the node is node b of wset a
 	cCallSlice         // the node is a Value whose func CallSlice calls
 	cReflAssert        // the node is TypeAssert's dictionary: a := the Value b asserted to its type
+	cIface             // what the Values ifaceReads[a] is given hold
 )
 
 type fcons struct {
@@ -193,6 +195,8 @@ type flowSolver struct {
 	derivedL        int32
 	derefL, deepL   int32
 	newL            int32
+	opaqueL         int32
+	ifaceReads      []*ifaceRead
 	Rs              int32              // what code stores through pointers reflection gives
 	rsTyped         map[[2]int32]int32 // the same, by part and the name of its type
 	rsOpen          map[int32][]int32  // the parts of R's containers of unknown type, by part
@@ -305,6 +309,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.derefL = s.label(flabel{kind: lDeref})
 	s.deepL = s.label(flabel{kind: lDeep})
 	s.newL = s.label(flabel{kind: lNew})
+	s.opaqueL = s.label(flabel{kind: lOpaque})
 	s.onRA = map[[2]int32]bool{}
 	s.hsig = map[int32]uint32{}
 	s.payloads = map[loader.Sym]*payload{}
@@ -2632,6 +2637,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case cLoad, cReflAssert:
 			s.addLabel(c.a, s.rl)
 			return
+		case cIface:
+			s.addLabel(s.ifaceReads[c.a].c, s.rl)
+			return
 		case cStore:
 			s.edge(c.a, s.rsNode(c.b, c.t))
 			return
@@ -2777,6 +2785,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		}
 	case cWrite:
 		s.writeLabel(s.wsets[c.a], c.b, l)
+	case cIface:
+		s.ifaceLabel(s.ifaceReads[c.a], l)
 	case cReflAssert:
 		switch lab.kind {
 		case lDict:
@@ -3508,6 +3518,8 @@ func (s *flowSolver) describe(l int32) string {
 		return "new"
 	case lRA:
 		return "R as " + name
+	case lOpaque:
+		return "opaque"
 	}
 	return "R"
 }
@@ -3553,6 +3565,9 @@ func (s *flowSolver) trace(spec string) {
 	}
 	l := int32(-1)
 	for _, x := range s.labelsOf(r) {
+		if want == "R" && x != s.rl {
+			continue
+		}
 		if want == "" && s.labels[x].kind == lType || want != "" && strings.Contains(s.describe(x), want) {
 			l = x
 			break

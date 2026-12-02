@@ -334,6 +334,19 @@ func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
 
 func opt(n int32) int64 { return int64(n) + 1 }
 
+// resultClass returns the flowsum result class of type t.
+func resultClass(t *types.Type) uint64 {
+	switch {
+	case t.IsString():
+		return flowsum.ResString
+	case !t.HasPointers():
+		return flowsum.ResNone
+	case t.IsInterface() && t.Sym() != nil && t.Sym().Name == "Type" && t.Sym().Pkg != nil && isReflPkg(t.Sym().Pkg.Path):
+		return flowsum.ResReflType
+	}
+	return flowsum.ResAny
+}
+
 func (s *fsum) finish() *obj.LSym {
 	var b []byte
 	b = binary.AppendUvarint(b, flowsum.Version)
@@ -349,6 +362,9 @@ func (s *fsum) finish() *obj.LSym {
 	b = binary.AppendUvarint(b, uint64(len(s.byrefs)))
 	for _, i := range s.byrefs {
 		b = binary.AppendUvarint(b, uint64(i))
+	}
+	for _, f := range s.fn.Type().Results() {
+		b = binary.AppendUvarint(b, resultClass(f.Type))
 	}
 	b = binary.AppendUvarint(b, uint64(len(s.strs)))
 	for _, v := range s.strs {
