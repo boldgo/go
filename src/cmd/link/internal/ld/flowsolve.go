@@ -2673,7 +2673,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				return
 			case scalarKind(s.kind(t)):
 				return
-			case s.kind(t) != abi.Interface && !s.funcKind(t):
+			case t != 0 && s.kind(t) != abi.Interface && !s.funcKind(t):
 				// What of R has type t: R's values of it.
 				if l == s.rl || s.hasMethods(t, s.labels[l].sym) {
 					s.subR(ci, t)
