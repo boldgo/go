@@ -239,6 +239,8 @@ type flowSolver struct {
 	hsig       map[int32]uint32  // per root that holdCont, the kinds of its type
 	hasRl      []bool            // per root: it has R's label
 	hub        []bool            // per root: its edges carry a reference to it
+	refL       []int32           // per root: the label of a reference to it, or 0
+	hubOther   map[int32][]int32 // per hub: its labels that are not bulk
 	hubRefs    map[int32][]int32 // per root: the hubs it holds references to
 	subs       map[[2]int32]bool // a constraint and a hub it applies to the labels of
 	refEdges   map[[2]int32]bool // a hub and a root that takes no references it has an edge to
@@ -319,6 +321,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.errorT = s.ldr.Lookup("type:error", 0)
 	s.onRA = map[[2]int32]bool{}
 	s.hubRefs = map[int32][]int32{}
+	s.hubOther = map[int32][]int32{}
 	s.subs = map[[2]int32]bool{}
 	s.refEdges = map[[2]int32]bool{}
 	s.hsig = map[int32]uint32{}
@@ -352,6 +355,7 @@ func (s *flowSolver) newNode() int32 {
 	s.holds = append(s.holds, holdAny)
 	s.hasRl = append(s.hasRl, false)
 	s.hub = append(s.hub, false)
+	s.refL = append(s.refL, 0)
 	return n
 }
 
@@ -519,7 +523,7 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if r != s.R && s.subsumed(r, l) || s.refSubsumed(r, l) {
 		return
 	}
-	if !s.wRsum && s.wR != nil && r == s.find(s.wR.c) && (l == s.rl || s.cnt[r] >= wRsumAt) {
+	if !s.wRsum && s.wR != nil && r == s.find(s.wR.c) && (l == s.rl || s.size(r) >= wRsumAt) {
 		s.wRsum = true
 	}
 	if s.origins != nil && !s.passing && (l == s.rl || s.labels[l].kind == lTop) {
@@ -539,6 +543,9 @@ func (s *flowSolver) addLabel(n, l int32) {
 		s.hasRl[r] = true
 	case s.labels[l].kind == lRef:
 		s.hubRefs[r] = append(s.hubRefs[r], s.labels[l].node)
+	}
+	if s.hub[r] && !s.byRef(l) {
+		s.hubOther[r] = append(s.hubOther[r], l)
 	}
 	s.pts[r] = append(s.pts[r], l)
 	s.cnt[r]++
@@ -565,25 +572,37 @@ func (s *flowSolver) addLabel(n, l int32) {
 // which has R's too. wR writes into what R holds by its labels, R's being
 // what it writes itself.
 func (s *flowSolver) subsumed(r, l int32) bool {
+	if !s.bulk(l) || !s.hasRl[r] || s.wR != nil && (r == s.find(s.wR.deep) || r == s.find(s.wR.w)) {
+		return false
+	}
+	return s.has(s.R, l)
+}
+
+// bulk reports whether label l is of the kinds that come by the thousand:
+// those R's label can stand for, and a hub passes by reference.
+func (s *flowSolver) bulk(l int32) bool {
 	switch s.labels[l].kind {
 	case lType, lObj, lBox, lFunc, lMethod, lIMethod:
-		if !s.hasRl[r] || s.wR != nil && (r == s.find(s.wR.deep) || r == s.find(s.wR.w)) {
-			return false
-		}
-		return s.has(s.R, l)
+		return true
 	}
 	return false
 }
 
 // A hub is a root whose edges carry a reference to it, an lRef label,
-// instead of its labels: a root that holds the reference holds all the hub
-// holds, and its constraints apply to the hub's labels. Values of
+// instead of its bulk labels: a root that holds the reference holds all
+// the hub holds, and its constraints apply to the hub's labels. Values of
 // interface type merge in a few roots with thousands of labels, whose
-// edges would copy them into many thousands of roots.
-const hubAt = 256
+// edges would copy them into many thousands of roots. The other labels,
+// R's among them, go along the edges as they are.
+const hubAt = 2048
 
 // refLabel returns the label of a reference to the root h.
-func (s *flowSolver) refLabel(h int32) int32 { return s.label(flabel{kind: lRef, node: h}) }
+func (s *flowSolver) refLabel(h int32) int32 {
+	if s.refL[h] == 0 {
+		s.refL[h] = s.label(flabel{kind: lRef, node: h})
+	}
+	return s.refL[h]
+}
 
 // takesRef reports whether the root r can hold a reference: it takes
 // every label it is given, and is not R, which handles each.
@@ -594,20 +613,41 @@ func (s *flowSolver) takesRef(r int32) bool {
 // refSubsumed reports whether a hub the root r references has label l,
 // one that R's could stand for.
 func (s *flowSolver) refSubsumed(r, l int32) bool {
-	switch s.labels[l].kind {
-	case lType, lObj, lBox, lFunc, lMethod, lIMethod:
-		for _, h := range s.hubRefs[r] {
-			if s.has(s.find(h), l) {
-				return true
-			}
+	if !s.byRef(l) {
+		return false
+	}
+	for _, h := range s.hubRefs[r] {
+		if s.has(s.find(h), l) {
+			return true
 		}
 	}
 	return false
 }
 
+// byRef reports whether a hub passes label l by reference: bulk labels,
+// and references to other hubs, which the reference to it leads to.
+func (s *flowSolver) byRef(l int32) bool {
+	return s.bulk(l) || s.labels[l].kind == lRef
+}
+
+// size returns how many labels the root r holds, itself and through the
+// hubs it references, some maybe more than once.
+func (s *flowSolver) size(r int32) int32 {
+	n := s.cnt[r]
+	for _, h := range s.hubRefs[r] {
+		n += s.cnt[s.find(h)]
+	}
+	return n
+}
+
 // makeHub makes the root r a hub.
 func (s *flowSolver) makeHub(r int32) {
 	s.hub[r] = true
+	for _, l := range s.labelsOf(r) {
+		if !s.byRef(l) {
+			s.hubOther[r] = append(s.hubOther[r], l)
+		}
+	}
 	ref := s.refLabel(r)
 	for _, a := range s.adj[r] {
 		if a >= 0 {
@@ -772,6 +812,9 @@ func (s *flowSolver) edge(a, b int32) {
 	}
 	if s.hub[ra] && s.takesRef(rb) {
 		s.passLabel(rb, s.refLabel(ra))
+		for i := 0; i < len(s.hubOther[ra]); i++ {
+			s.passLabel(rb, s.hubOther[ra][i])
+		}
 		return
 	}
 	if b := s.bits[ra]; b != nil {
@@ -828,6 +871,7 @@ func (s *flowSolver) union(a, b int32) {
 	}
 	hub := s.hub[ra] || s.hub[rb]
 	s.hub[rb] = false
+	delete(s.hubOther, rb)
 	if hub && !s.hub[ra] {
 		s.makeHub(ra)
 	} else if hub {
@@ -844,7 +888,7 @@ func (s *flowSolver) union(a, b int32) {
 			switch {
 			case a < 0:
 				s.apply(ra, ^a, l)
-			case !hub || !s.takesRef(s.find(a)):
+			case !hub || !s.byRef(l) || !s.takesRef(s.find(a)):
 				s.passLabel(a, l)
 			}
 		}
@@ -2759,6 +2803,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.subscribe(ci, s.labels[l].node)
 		return
 	}
+	if s.onR[ci] && n != s.R && s.bulk(l) && s.has(s.R, l) {
+		// R applies it.
+		return
+	}
 	c := s.cons[ci]
 	if l == s.rl || s.labels[l].kind == lRA {
 		// The parts of the containers in R and what passes an assertion
@@ -3172,7 +3220,7 @@ func (s *flowSolver) solve() {
 					}
 				}
 			}
-			hub := s.hub[n] && s.labels[l].kind != lRef
+			hub := s.hub[n] && s.byRef(l)
 			for j := 0; j < len(s.adj[n]); j++ {
 				switch a := s.adj[n][j]; {
 				case a < 0:
@@ -3785,17 +3833,16 @@ func isInitFunc(name string) bool {
 
 // anyValue reports whether the root r can hold any value, or any string.
 func (s *flowSolver) anyValue(r int32) bool {
-	ls := s.expand(r)
-	if slices.Contains(ls, s.rl) || slices.Contains(ls, s.top) || slices.Contains(ls, s.topStr) {
+	if s.has(r, s.rl) || s.has(r, s.top) || s.has(r, s.topStr) {
 		return true
 	}
 	for _, l := range s.raLabels {
-		if slices.Contains(ls, l) {
+		if s.has(r, l) {
 			return true
 		}
 	}
 	if *flagFlowWhy {
-		for _, l := range ls {
+		for _, l := range s.labelsOf(r) {
 			if s.labels[l].kind == lTop {
 				return true
 			}

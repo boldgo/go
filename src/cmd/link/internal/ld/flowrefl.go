@@ -373,7 +373,7 @@ func (s *flowSolver) ifaceLabel(rd *ifaceRead, l int32) {
 		s.addLabel(rd.c, s.rl)
 		return
 	}
-	if s.cnt[s.find(rd.rv)] >= ifaceSumAt {
+	if s.size(s.find(rd.rv)) >= ifaceSumAt {
 		rd.sum = true
 		s.addLabel(rd.c, s.rl)
 		return
