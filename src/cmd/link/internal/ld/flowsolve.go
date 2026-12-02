@@ -164,6 +164,8 @@ type flowSolver struct {
 	kinds     map[loader.Sym]uint8
 	ltrack    map[loader.Sym]bool
 	locT      map[loader.Sym]bool
+	reflDedup map[reflConKey]bool
+	boxJoins  map[int32]*boxJoin
 
 	tmplCalls  []tmplCall
 	later      []flowLater

@@ -264,11 +264,22 @@ type reflCon struct {
 	flag int32
 }
 
+type reflConKey struct {
+	n  int32
+	rc reflCon
+}
+
+// A boxJoin is what the constraint rValOf has met of the interface it is
+// on: the types that stand for their pointees, and the pointees.
+type boxJoin struct {
+	types []loader.Sym
+	boxes []int32
+}
+
 // Constraint ops.
 const (
 	rOp       uint8 = iota // the model of site on the Values the node holds
 	rValOf                 // dst := Values of the dynamic values the interface holds
-	rBox                   // dst := Values of type t of the pointees the interface holds
 	rPart                  // dst := Values of type t of part of the containers the node holds
 	rWrite                 // what the Values the node holds refer to is written to n, of type t
 	rObjWrite              // the Values at site's args are written to the parts of the containers the node holds
@@ -297,6 +308,8 @@ func (s *flowSolver) reflInit() {
 	s.kinds = map[loader.Sym]uint8{}
 	s.ltrack = map[loader.Sym]bool{}
 	s.locT = map[loader.Sym]bool{}
+	s.reflDedup = map[reflConKey]bool{}
+	s.boxJoins = map[int32]*boxJoin{}
 	for _, name := range []string{"type:*reflect.rtype", "type:internal/reflectlite.rtype"} {
 		if t := s.ldr.Lookup(name, 0); t != 0 {
 			s.addTo(s.R, s.label(flabel{kind: lType, sym: t}))
@@ -381,6 +394,11 @@ func (s *flowSolver) reflCons1(n int32, rc reflCon) {
 	if n < 0 {
 		return
 	}
+	key := reflConKey{s.find(n), rc}
+	if s.reflDedup[key] {
+		return
+	}
+	s.reflDedup[key] = true
 	ci := int32(len(s.reflCons))
 	s.reflCons = append(s.reflCons, rc)
 	s.addCons(n, fcons{kind: cRefl, a: ci})
@@ -649,6 +667,15 @@ func (s *flowSolver) sameStruct(t, u loader.Sym) bool {
 	return true
 }
 
+func (s *flowSolver) boxJoin(ci int32) *boxJoin {
+	j := s.boxJoins[ci]
+	if j == nil {
+		j = &boxJoin{}
+		s.boxJoins[ci] = j
+	}
+	return j
+}
+
 // reflApply applies the cRefl constraint ci of node n to its label l.
 func (s *flowSolver) reflApply(n, ci, l int32) {
 	rc := s.reflCons[ci]
@@ -661,20 +688,28 @@ func (s *flowSolver) reflApply(n, ci, l int32) {
 			s.typeOp(rc.site, lab.sym)
 		}
 	case rValOf:
+		// A pointer that stands for its pointee is in the interface as
+		// its type and a box of the pointee.
 		switch lab.kind {
 		case lType:
-			switch t := lab.sym; {
-			case s.kind(t) == abi.Pointer && s.byref(t):
-				s.reflCons1(n, reflCon{op: rBox, dst: rc.dst, t: t})
-			default:
+			t := lab.sym
+			if s.kind(t) != abi.Pointer || !s.byref(t) {
 				s.addTo(rc.dst, s.val(s.at(n, t), t, 0))
+				break
+			}
+			j := s.boxJoin(ci)
+			j.types = append(j.types, t)
+			for _, b := range j.boxes {
+				s.addTo(rc.dst, s.val(b, t, 0))
+			}
+		case lBox:
+			j := s.boxJoin(ci)
+			j.boxes = append(j.boxes, lab.node)
+			for _, t := range j.types {
+				s.addTo(rc.dst, s.val(lab.node, t, 0))
 			}
 		case lR, lTop:
 			s.addTo(rc.dst, s.rl)
-		}
-	case rBox:
-		if lab.kind == lBox {
-			s.addTo(rc.dst, s.val(lab.node, rc.t, 0))
 		}
 	case rPart:
 		switch lab.kind {
@@ -881,10 +916,11 @@ func (s *flowSolver) valueOp(site *reflCallSite, l, n int32, t loader.Sym, flag 
 			s.addTo(r0, s.label(flabel{kind: lRType, sym: t}))
 		}
 	case mSlice:
-		switch k {
-		case abi.Slice, abi.String:
+		// Slice panics on the other kinds.
+		switch {
+		case k == abi.Slice || k == abi.String:
 			s.addTo(r0, l)
-		default:
+		case k == abi.Array || t == 0:
 			s.joinR(n)
 			s.addTo(r0, s.rl)
 		}
@@ -897,7 +933,7 @@ func (s *flowSolver) valueOp(site *reflCallSite, l, n int32, t loader.Sym, flag 
 			s.edge(a1, n)
 		}
 	case mSetPointer:
-		if n != s.empty {
+		if n != s.empty && s.all && (k == abi.UnsafePointer || t == 0) {
 			s.joinR(n)
 		}
 	case mAppend, mAppendSlice:
