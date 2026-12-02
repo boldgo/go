@@ -203,7 +203,7 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 		// Call and CallSlice keep none of what they are given: they
 		// pass the Values on.
 		if a >= 0 && vop != vcCall && vop != vcCallSlice && !s.typeArg(fn, i) {
-			s.edge(a, s.R)
+			s.edge(a, s.O)
 		}
 	}
 	src := int32(-1)
@@ -280,7 +280,7 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			s.ifaceRead(args[1], v)
 			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: v})
 		case j > 0 || op == reflRead || op == reflWrite || op == reflSetStr || op == reflSetNum || op == reflSetKey || op == reflSetElem || op == reflReset:
-			s.reflResult(fn, j, r)
+			s.reflResult(fn, j, r, args)
 		case op == reflZero:
 			s.addLabel(r, s.opaqueL)
 		case op == reflIface && src >= 0:
@@ -368,11 +368,12 @@ func (s *flowSolver) typeArg(fn loader.Sym, i int) bool {
 // result that is: errors.New's, of no value they are given.
 var madeErrs = map[string]int{"Value.FieldByIndexErr": 1}
 
-// reflResult gives r, result j of fn, a function of reflect, what of R
-// its type can hold: any string for a string, nothing for a value
-// without pointers, and for a Type the type of reflection's descriptors,
-// the only one that implements it.
-func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32) {
+// reflResult gives r, result j of fn, a function of reflect given args,
+// what of R its type can hold: any string for a string, nothing for a
+// value without pointers, for a Type the type of reflection's
+// descriptors, the only one that implements it, and else R's label, which
+// what it is given is then in unless it only reads that.
+func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32, args []int32) {
 	name := s.reflName(fn)
 	if m, ok := strings.CutPrefix(name, "(*"); ok {
 		name = strings.Replace(m, ").", ".", 1)
@@ -402,6 +403,17 @@ func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32) {
 			s.addLabel(r, s.rl)
 		}
 	default:
+		// What only reads its args gives what describes types or what
+		// it made.
+		to := s.R
+		if s.reflOpOf(fn) == reflRead {
+			to = s.O
+		}
+		for _, a := range args {
+			if a >= 0 {
+				s.edge(a, to)
+			}
+		}
 		s.addLabel(r, s.rl)
 	}
 }
@@ -438,6 +450,7 @@ type valCall struct {
 	in, out int32
 	slice   bool // CallSlice: the last arg is the variadic slice
 	any     bool
+	made    bool               // MakeFunc: what it makes gives back what its func returns
 	sites   map[[3]int32]int32 // by args, results and variadic type, the site that calls a func
 }
 
@@ -520,7 +533,7 @@ func (s *flowSolver) callVal(c int32, op int, args, results []int32) bool {
 		if len(args) < 2 || args[1] < 0 {
 			return false
 		}
-		vc.any = true
+		vc.any, vc.made = true, true
 		fv = args[1]
 	case vcArgs:
 		vc.any = true
@@ -563,6 +576,11 @@ func (s *flowSolver) iterClosures(fn loader.Sym) []loader.Sym {
 				continue
 			}
 			if p, ok := closureOf(name); ok {
+				if strings.Contains(name[len(p)+len(".func"):], ".") {
+					// A closure within one, such as the func MakeFunc
+					// wraps to yield, is reflection's own.
+					continue
+				}
 				if strings.HasPrefix(p, "reflect.rangeNum[") {
 					p = "reflect.rangeNum"
 				}
@@ -626,7 +644,7 @@ func (s *flowSolver) valCallLabel(vc *valCall, c fcons, l int32) {
 // valCallFn makes vc call fn, with recv, if not -1, as its receiver.
 func (s *flowSolver) valCallFn(vc *valCall, fn loader.Sym, recv int32) {
 	if vc.any {
-		s.bindR(fn, recv)
+		s.bindR(fn, recv, !vc.made)
 		return
 	}
 	if !s.ldr.AttrReachable(fn) {
@@ -875,7 +893,7 @@ type wset struct {
 	w, deep int32
 	reader       // rv is -1 until a call gives a Value
 	all     bool // gives c to wR
-	toR     bool // gives c to R, as wR writes for it
+	toR     bool // gives c to R: it writes into what reflection made
 	wT      map[loader.Sym]uint8
 }
 
@@ -918,11 +936,14 @@ func (s *flowSolver) ifaceLabel(rd *ifaceRead, l int32) {
 	case lDeref, lDeep:
 		return
 	case lNew, lOpaque:
+		// What reflection made of a type the model does not know.
+		s.addLabel(s.R, l)
 		s.addLabel(rd.c, s.rl)
 		return
 	}
 	if s.cnt[s.find(rd.rv)] >= ifaceSumAt {
 		rd.sum = true
+		s.edge(rd.rv, s.R)
 		s.addLabel(rd.c, s.rl)
 		return
 	}
@@ -1014,21 +1035,8 @@ func (s *flowSolver) writeLabel(w *wset, node, l int32) {
 			s.addLabel(w.c, l)
 		}
 	}
-	if s.wRsum && w != s.wR {
-		// wR writes any value R holds into all R reaches: what any other
-		// wset writes, and where once what it is given is R's.
-		if !w.toR {
-			w.toR = true
-			s.edge(w.c, s.R)
-		}
-		return
-	}
 	if node == wsRead {
 		s.readLabel(&w.reader, l)
-		return
-	}
-	if w.all && w != s.wR {
-		// wR writes deep all R holds, and what w writes through R holds.
 		return
 	}
 	deep := node == wsDeep
@@ -1071,7 +1079,7 @@ func (s *flowSolver) writeLabel(w *wset, node, l int32) {
 
 // writeAt makes node n writable by w.
 func (s *flowSolver) writeAt(w *wset, n int32, deep bool) {
-	s.edge(n, s.R)
+	s.edge(n, s.O)
 	if w == s.wR {
 		s.edge(s.wRout, n)
 	} else {

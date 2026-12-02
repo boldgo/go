@@ -13,9 +13,11 @@ package ld
 // Each function has one copy of its nodes. Functions meet at calls,
 // struct fields (one node per field of a struct type), globals, and the
 // parts of container objects. Values that stand for what they point to
-// are unified. Reflection is one node, R: what flows into it is visible to
-// reflection, and what reflection can give back is the label lR, which
-// stands for everything in R. Unsafe pointer conversions join R.
+// are unified. Reflection is two nodes. O is what it observes: what flows
+// into it is visible to reflection. R, in O, is what reflection can give
+// back as the label lR, which stands for everything in R: what code gets
+// from it with no type the model knows, and what code stores through what
+// it gets. Unsafe pointer conversions join R.
 
 import (
 	"encoding/binary"
@@ -170,13 +172,13 @@ type flowSolver struct {
 	topNames  map[topName]bool // calls of a method of any value
 	dictRel   map[loader.Sym]map[int32]loader.Sym
 	reflT     map[loader.Sym]bool
-	reflF     map[loader.Sym]bool
+	reflF     map[loader.Sym]uint8 // reflBound and reflGives
 	unsafeT   map[loader.Sym]bool
 	topCalls  map[int32]bool
 	wCalls    map[int32]bool
 	derived   map[[2]int32]int32
 
-	R, panics       int32
+	R, O, panics    int32
 	origins         map[[2]int32]string // with $FLOWWHY_ORIGIN, the code that gave a node R or a top
 	originSeq       map[[2]int32]int
 	edgeBy          map[string]int // with $FLOWWHY_EDGES, the edges by the code that made them
@@ -277,6 +279,7 @@ type flowLater struct {
 	c, recv int32
 	fn      loader.Sym
 	vc      int32 // if not 0, valCalls[vc-1] calls fn
+	obs     bool  // with c -1, reflection only observes fn's results
 }
 
 type fmethod struct {
@@ -317,12 +320,14 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		imeths: map[loader.Sym][]fmethod{}, impl: map[loader.Sym]*implBits{}, data: map[int32]int32{},
 		partNames: map[[2]int32]int32{},
 		dictRel:   map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
-		reflF: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
+		reflF: map[loader.Sym]uint8{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, wCalls: map[int32]bool{}, topNames: map[topName]bool{}, derived: map[[2]int32]int32{},
 		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
 		tmplAPIs: map[loader.Sym]string{}, rsTyped: map[[2]int32]int32{}, rsOpen: map[int32][]int32{},
 	}
 	s.R = s.newNode()
+	s.O = s.newNode()
+	s.edge(s.R, s.O)
 	s.Rs = s.newNode()
 	s.edge(s.Rs, s.R)
 	s.panics = s.newNode()
@@ -563,10 +568,10 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if l = s.descAt(r, l); l < 0 {
 		return
 	}
-	if l == s.rl && r == s.R || s.has(r, l) {
+	if l == s.rl && (r == s.R || r == s.O) || s.has(r, l) {
 		return
 	}
-	if s.labels[l].kind == lRA && (r == s.R || s.hasRl[r]) {
+	if s.labels[l].kind == lRA && (r == s.R || r == s.O || s.hasRl[r]) {
 		return
 	}
 	if r != s.R && s.subsumed(r, l) {
@@ -763,6 +768,12 @@ func (s *flowSolver) union(a, b int32) {
 		s.joinR(ra)
 		return
 	}
+	if ra == s.O || rb == s.O {
+		// O stays a node of its own.
+		s.edge(ra, rb)
+		s.edge(rb, ra)
+		return
+	}
 	if s.holds[ra] != s.holds[rb] || s.holds[ra] == holdCont && (s.hsig[ra] != s.hsig[rb] || s.hcanon[ra] != s.hcanon[rb]) {
 		// Of nodes that hold different labels, as what aliases a typed
 		// part can be that of other types too in shaped code, each takes
@@ -844,11 +855,14 @@ func (s *flowSolver) field(key, i int32) int32 {
 	s.setCanon(n, s.fieldType(k, i))
 	switch {
 	case s.descField(k, i):
-		s.edge(n, s.R)
-	case s.unsafeKeys[k] || s.reflKey(k):
+		s.edge(n, s.O)
+	case s.unsafeKeys[k]:
 		s.joinR(n)
+	case s.reflKey(k):
+		s.edge(n, s.O)
+		s.addLabel(n, s.rl)
 	case s.reflField(k, i):
-		s.edge(n, s.R)
+		s.edge(n, s.O)
 	}
 	return n
 }
@@ -894,7 +908,7 @@ func (s *flowSolver) fieldType(k, i int32) loader.Sym {
 }
 
 // reflField reports whether reflection can read field i of the struct
-// type of key k: k's type is in R and the field is exported.
+// type of key k: k's type is in O and the field is exported.
 func (s *flowSolver) reflField(k, i int32) bool {
 	t, ok := s.reflKeys[k]
 	return ok && exported(decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, int(i)))
@@ -935,7 +949,7 @@ func (s *flowSolver) structConv(a, b int32) {
 		s.reflKeys[ra] = t
 		for _, i := range s.keyFields[ra] {
 			if s.reflField(ra, i) {
-				s.edge(s.fields[[2]int32{ra, i}], s.R)
+				s.edge(s.fields[[2]int32{ra, i}], s.O)
 			}
 		}
 	}
@@ -1062,14 +1076,14 @@ func (s *flowSolver) typeKey(t loader.Sym) int32 {
 	return s.intern(name)
 }
 
-// reflLabel models what reflection can do with label l in R. The funcs it
-// holds it calls only where it is given them: see callVal.
+// reflLabel models what code can do with label l in R. The funcs it holds
+// reflection calls only where it is given them: see callVal.
 func (s *flowSolver) reflLabel(l int32) {
 	lab := s.labels[l]
 	switch lab.kind {
 	case lObj:
-		// Reflection reads what the containers it holds hold, and code
-		// stores into them through the pointers it gives. It writes only
+		// Code reads what the containers it gets hold, and stores into
+		// them through the pointers it gets. Reflection writes only
 		// those it makes and what a wset makes writable.
 		for p := int32(0); p < 3; p++ {
 			n := s.part(l, int(p))
@@ -1096,6 +1110,20 @@ func (s *flowSolver) reflLabel(l int32) {
 	case lBox:
 		s.edge(lab.node, s.R)
 		s.edge(s.Rs, lab.node)
+	}
+}
+
+// obsLabel models what reflection can do with label l in O: read what
+// the containers it observes hold, and use the types of its values.
+func (s *flowSolver) obsLabel(l int32) {
+	lab := s.labels[l]
+	switch lab.kind {
+	case lObj:
+		for p := int32(0); p < 3; p++ {
+			s.edge(s.part(l, int(p)), s.O)
+		}
+	case lBox:
+		s.edge(lab.node, s.O)
 	case lType:
 		s.reflType(lab.sym)
 		if s.reflNames != nil {
@@ -1210,11 +1238,19 @@ func (s *flowSolver) pathSeg(n, lab int32) (string, int32) {
 	return strings.Join(path, " -> "), end
 }
 
+// How reflection calls a func: with R's args, and giving back what it
+// returns.
+const (
+	reflBound uint8 = 1 << iota
+	reflGives
+)
+
 // bindR lets reflection call fn: its params get R and its results flow
-// into it. recv, if not -1, is the receiver of a method value.
-func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
+// into it, or with obs, where reflection uses them but does not give them
+// back, into O. recv, if not -1, is the receiver of a method value.
+func (s *flowSolver) bindR(fn loader.Sym, recv int32, obs bool) {
 	if !s.ldr.AttrReachable(fn) {
-		s.wait(flowLater{c: -1, fn: fn, recv: recv})
+		s.wait(flowLater{c: -1, fn: fn, recv: recv, obs: obs})
 		return
 	}
 	f := s.fn(fn)
@@ -1225,10 +1261,19 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 	if recv >= 0 && f.sum.NParam > 0 && f.used[0] {
 		s.edge(recv, f.base)
 	}
-	if s.reflF[fn] {
+	nin := int32(f.sum.NParam - f.sum.NResult)
+	if !obs && s.reflF[fn]&reflGives == 0 {
+		s.reflF[fn] |= reflGives
+		for i := nin; i < int32(f.sum.NParam); i++ {
+			if f.used[i] {
+				s.edge(f.base+i, s.R)
+			}
+		}
+	}
+	if s.reflF[fn]&reflBound != 0 {
 		return
 	}
-	s.reflF[fn] = true
+	s.reflF[fn] |= reflBound
 	if s.reflFn(fn) {
 		if s.isCallSlice(fn) {
 			s.sliceCall(0)
@@ -1247,7 +1292,6 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 	case s.tmplFuncs == "" && api == "(*Template).Funcs":
 		s.tmplFuncs = s.ldr.SymName(fn)
 	}
-	nin := int32(f.sum.NParam - f.sum.NResult)
 	var vt loader.Sym
 	if !s.callSlice && !s.sliceFns[fn] {
 		vt = s.variadicType(fn, nin)
@@ -1270,7 +1314,7 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32) {
 	}
 	for i := nin; i < int32(f.sum.NParam); i++ {
 		if f.used[i] {
-			s.edge(f.base+i, s.R)
+			s.edge(f.base+i, s.O)
 		}
 	}
 }
@@ -1368,7 +1412,7 @@ func (s *flowSolver) reflType(t loader.Sym) {
 				continue
 			}
 			if f, ok := s.fields[[2]int32{k, int32(i)}]; ok {
-				s.edge(f, s.R)
+				s.edge(f, s.O)
 			}
 		}
 	}
@@ -1753,7 +1797,7 @@ func (s *flowSolver) bindTop(c topName) {
 		if f := s.fn(fn); c.nargs >= 0 && f != nil && (f.sum.NParam-f.sum.NResult != 1+c.nargs || f.sum.NResult != c.nres) {
 			continue
 		}
-		s.bindR(fn, -1)
+		s.bindR(fn, -1, false)
 	}
 }
 
@@ -2567,7 +2611,7 @@ func (s *flowSolver) update() {
 		case w.vc > 0:
 			s.valCallFn(s.valCalls[w.vc-1], w.fn, w.recv)
 		case w.c < 0:
-			s.bindR(w.fn, w.recv)
+			s.bindR(w.fn, w.recv, w.obs)
 		default:
 			s.bind(w.c, w.fn, w.recv, 0)
 		}
@@ -3225,6 +3269,9 @@ func (s *flowSolver) solve() {
 				l = s.pts[n][s.done[n]]
 				s.done[n]++
 			}
+			if n == s.O {
+				s.obsLabel(l)
+			}
 			if n == s.R {
 				s.reflLabel(l)
 				for _, t := range s.rsubT {
@@ -3545,7 +3592,7 @@ func (s *flowSolver) namer() func(int32) string {
 		}
 	}
 	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
-	special := map[int32]string{s.R: "R", s.panics: "panics", s.Rs: "Rs"}
+	special := map[int32]string{s.R: "R", s.O: "O", s.panics: "panics", s.Rs: "Rs"}
 	for k, n := range s.rsTyped {
 		special[n] = fmt.Sprintf("Rs part %d of %s", k[0], s.nameStr[k[1]])
 	}
@@ -4855,7 +4902,7 @@ func (s *flowSolver) callsReflectMethods(names, withArgs map[string]bool) string
 	if len(cands) == 0 {
 		return ""
 	}
-	for _, l := range s.labelsOf(s.find(s.R)) {
+	for _, l := range s.labelsOf(s.find(s.O)) {
 		lab := s.labels[l]
 		switch lab.kind {
 		case lTop:
@@ -4878,7 +4925,7 @@ func (s *flowSolver) callsReflectMethods(names, withArgs map[string]bool) string
 }
 
 // reflectNames lets reflection call the methods named names of the types
-// in R, as the template evaluator does for the names its texts look up.
+// in O, as the template evaluator does for the names its texts look up.
 func (s *flowSolver) reflectNames(names []string) {
 	if s.reflNames == nil {
 		s.reflNames = map[int32]bool{}
@@ -4890,7 +4937,7 @@ func (s *flowSolver) reflectNames(names []string) {
 			add = append(add, id)
 		}
 	}
-	for _, l := range s.labelsOf(s.find(s.R)) {
+	for _, l := range s.labelsOf(s.find(s.O)) {
 		if lab := s.labels[l]; lab.kind == lType {
 			s.reflMethods(lab.sym, add)
 		}
@@ -4920,7 +4967,7 @@ func (s *flowSolver) reflectTypes(ts []loader.Sym) {
 			}
 			for _, fn := range []loader.Sym{m.ifn, m.tfn} {
 				if fn != 0 {
-					s.bindR(fn, -1)
+					s.bindR(fn, -1, false)
 				}
 			}
 		}
@@ -4943,7 +4990,7 @@ func (s *flowSolver) reflMethods(t loader.Sym, names []int32) {
 		}
 		for _, fn := range []loader.Sym{m.ifn, m.tfn} {
 			if fn != 0 {
-				s.bindR(fn, -1)
+				s.bindR(fn, -1, false)
 			}
 		}
 	}
