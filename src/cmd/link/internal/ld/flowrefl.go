@@ -68,6 +68,10 @@ const (
 	reflConv                  // gives a Value derived from its receiver, of what it does not hold
 )
 
+// contWrites are the functions of reflect that write into the container
+// their first arg refers to, not where it is.
+var contWrites = map[string]bool{"Value.SetMapIndex": true, "Value.Send": true, "Value.TrySend": true, "Copy": true}
+
 // reflOps are the functions of reflect and internal/reflectlite by what
 // they do, by name without the package. Any other writes. The raw
 // pointers a Value gives are read: code that writes through one converts
@@ -111,8 +115,9 @@ var reflOps = map[string]reflOp{
 	"StructField.IsExported": reflRead,
 }
 
-// reflOpOf returns what fn, a function of reflect, does.
-func (s *flowSolver) reflOpOf(fn loader.Sym) reflOp {
+// reflName returns the name of fn, a function of reflect, without the
+// package.
+func (s *flowSolver) reflName(fn loader.Sym) string {
 	name := s.ldr.SymName(fn)
 	name = name[len(symPkg(name))+1:]
 	// The wrapper of a method promoted from an embedded field of reflect's
@@ -122,6 +127,12 @@ func (s *flowSolver) reflOpOf(fn loader.Sym) reflOp {
 			name = name[i+len(p):]
 		}
 	}
+	return name
+}
+
+// reflOpOf returns what fn, a function of reflect, does.
+func (s *flowSolver) reflOpOf(fn loader.Sym) reflOp {
+	name := s.reflName(fn)
 	if op, ok := reflOps[name]; ok {
 		return op
 	}
@@ -210,6 +221,11 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 		}
 		w := s.wsetFor(call.caller)
 		s.edge(src, w.w)
+		if op == reflAppend || contWrites[s.reflName(fn)] {
+			// It writes into the container the Value refers to: of a
+			// pointer that stands for what it points to, what that holds.
+			s.addCons(src, fcons{kind: cUnbox, a: w.w})
+		}
 		s.writers = append(s.writers, [2]int32{src, int32(fn)})
 		switch op {
 		case reflSetStr:
@@ -633,7 +649,10 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 		for i := range args {
 			args[i] = s.newNode()
 			if i < nargs-1 || vt == 0 {
+				// A param that stands for what it points to gets what
+				// the box of the pointer it is given points to.
 				s.edge(vc.in, args[i])
+				s.addCons(args[i], fcons{kind: cUnbox, a: args[i]})
 				continue
 			}
 			// Call makes the variadic slice.
@@ -929,10 +948,15 @@ func (s *flowSolver) writeLabel(w *wset, node, l int32) {
 		// What is written is what the Values given hold: not how they
 		// were derived; of what reflection made, what its fresh label
 		// stands for; of a Value its labels do not say, any of R's.
-		switch s.labels[l].kind {
+		switch lab := s.labels[l]; lab.kind {
 		case lDerived, lDeref, lDeep, lNew:
 		case lOpaque:
 			s.addLabel(w.c, s.rl)
+		case lBox:
+			// And where what it is written to stands for what it points
+			// to, what it points to.
+			s.addLabel(w.c, l)
+			s.edge(lab.node, w.c)
 		default:
 			s.addLabel(w.c, l)
 		}

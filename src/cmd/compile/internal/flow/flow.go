@@ -595,6 +595,8 @@ func (s *fsum) conv(dst, src int32, st, dt *types.Type) {
 		s.op(flowsum.OpStrConv, int64(dst), int64(src))
 	case s.byref(dt):
 		s.op(flowsum.OpAlias, int64(dst), int64(src))
+	case dt.IsInterface() && st != nil && !st.IsInterface() && s.byref(st):
+		// Only its box: what it stands for is what the box points to.
 	default:
 		s.op(flowsum.OpCopy, int64(dst), int64(src))
 	}
@@ -652,11 +654,23 @@ func (s *fsum) dictType(n ir.Node) int32 {
 // assert returns a node for the interface x asserted to type t, which
 // holds only the dynamic types that pass the assertion.
 func (s *fsum) assert(x int32, t *types.Type) int32 {
-	if x < 0 || t.HasShape() || s.byref(t) {
+	if x < 0 {
 		return x
+	}
+	if t.HasShape() || s.byref(t) {
+		return s.unbox(x)
 	}
 	d := s.temp()
 	s.op(flowsum.OpAssert, int64(d), int64(x), s.sym(typeSym(t)))
+	return d
+}
+
+// unbox returns a node aliasing the interface x that holds what the
+// pointers its boxes hold point to, as a value that stands for what it
+// points to does.
+func (s *fsum) unbox(x int32) int32 {
+	d := s.temp()
+	s.op(flowsum.OpUnbox, int64(d), int64(x))
 	return d
 }
 
@@ -992,8 +1006,11 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		if !tracked {
 			return -1
 		}
-		if x < 0 || rt < 0 {
+		if x < 0 {
 			return x
+		}
+		if rt < 0 {
+			return s.unbox(x)
 		}
 		d := s.temp()
 		s.op(flowsum.OpAssertDyn, int64(d), int64(x), int64(rt))
@@ -1109,10 +1126,11 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		n := n.(*ir.ConvExpr)
 		x := s.expr(n.X)
 		t := s.temp()
-		switch {
+		switch xt := n.X.Type(); {
 		case x < 0:
-		case n.X.Type().IsString():
+		case xt.IsString():
 			s.op(flowsum.OpStrConv, int64(t), int64(x))
+		case !xt.IsInterface() && s.byref(xt):
 		default:
 			s.op(flowsum.OpCopy, int64(t), int64(x))
 		}

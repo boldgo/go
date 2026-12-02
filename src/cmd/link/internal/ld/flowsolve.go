@@ -82,6 +82,7 @@ const (
 	cCallFunc          // call site a with the node as the func
 	cDictSlot          // a := slot b of the dictionary
 	cAssertDyn         // a := b asserted to the type, of a dictionary's slot
+	cUnbox             // a gets what the node's boxes point to
 	cAssert            // the node asserted to type b flows into a
 	cDeref             // a is a Value derived through a pointer from the node
 	cStr               // a is the node, a string, converted to an interface
@@ -2190,6 +2191,9 @@ func (s *flowSolver) ops(f *flowFunc) {
 			}
 		case flowsum.OpAssertDyn:
 			s.addCons(node(a[2]), fcons{kind: cAssertDyn, a: node(a[0]), b: node(a[1])})
+		case flowsum.OpUnbox:
+			s.union(node(a[0]), node(a[1]))
+			s.addCons(node(a[1]), fcons{kind: cUnbox, a: node(a[0])})
 		case flowsum.OpConcat:
 			parts, _ := op.Lists()
 			s.concats = append(s.concats, fconcat{dst: node(a[0]), parts: list(parts)})
@@ -2532,6 +2536,10 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 	s.wake(f)
 	if recv >= 0 && f.used[0] {
 		s.edge(recv, f.base)
+		if f.byref[0] {
+			// A receiver from an interface or a Value is its box.
+			s.addCons(recv, fcons{kind: cUnbox, a: f.base})
+		}
 	}
 	for i, a := range call.args {
 		if a < 0 || !f.used[off+i] {
@@ -2582,6 +2590,8 @@ func (s *flowSolver) unknownWrites(c int32, fn loader.Sym, top int32) {
 	for _, a := range call.args {
 		if a >= 0 {
 			s.edge(a, w.w)
+			// And into what what a box points to holds.
+			s.addCons(a, fcons{kind: cUnbox, a: w.w})
 			s.writers = append(s.writers, [2]int32{a, -1 - top})
 		}
 	}
@@ -2711,6 +2721,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			return
 		case cAssertDyn:
 			s.edge(c.b, c.a)
+			s.addCons(c.b, fcons{kind: cUnbox, a: c.a})
+			return
+		case cUnbox:
+			// R holds what its boxes point to.
 			return
 		case cWrite:
 			s.writeLabel(s.wsets[c.a], c.b, l)
@@ -2845,6 +2859,11 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			s.addCons(c.b, fcons{kind: cAssert, a: c.a, b: int32(lab.sym)})
 		case lTop:
 			s.edge(c.b, c.a)
+			s.addCons(c.b, fcons{kind: cUnbox, a: c.a})
+		}
+	case cUnbox:
+		if lab.kind == lBox {
+			s.edge(lab.node, c.a)
 		}
 	case cAssert:
 		switch t := loader.Sym(c.b); {
@@ -2859,6 +2878,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case scalarKind(s.kind(t)):
 		case s.asserts(t, l):
 			s.addLabel(c.a, l)
+			if lab.kind == lBox && (t == 0 || s.byref(t)) {
+				// A value that stands for what it points to.
+				s.edge(lab.node, c.a)
+			}
 		}
 	case cDeref:
 		if l == s.derefL {
