@@ -480,6 +480,7 @@ func deadcode(ctxt *Link) {
 
 	if *flagReflectNames && !ctxt.DynlinkingGo() {
 		d.flow = newFlowSolver(ctxt, *flagReflectNames2)
+		d.flow.siteObjs = true
 		d.reflNames = map[string]bool{}
 		d.reflTypes = map[loader.Sym]bool{}
 		defer solverGC()()

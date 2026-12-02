@@ -163,6 +163,7 @@ type flowSolver struct {
 	mbn       []mbnSite
 	kinds     map[loader.Sym]uint8
 	ltrack    map[loader.Sym]bool
+	siteObjs  bool // a label per site for the containers of interfaces and funcs
 	locT      map[loader.Sym]bool
 	reflDedup map[reflConKey]bool
 	boxJoins  map[int32]*boxJoin
@@ -1426,13 +1427,18 @@ type fconcat struct {
 // containers of a type are one label, apart from the one reflection makes
 // and the one the template packages make (tmpl), which hold FuncMaps and
 // reach no reflection: a label per site makes the sets too big to solve,
-// and a callee merges the containers of its callers anyway.
+// and a callee merges the containers of its callers anyway. With
+// siteObjs, the containers that hold interfaces or funcs have a label per
+// site: they are where templates find values, and one label of []any
+// makes every variadic call's args those of all.
 func (s *flowSolver) obj(t loader.Sym, site int32, tmpl bool) int32 {
 	switch {
 	case t == 0:
 		return s.label(flabel{kind: lObj, node: site})
 	case tmpl:
 		return s.label(flabel{kind: lObj, sym: t, node: -3})
+	case s.siteObjs && s.tmplLoc(t):
+		return s.label(flabel{kind: lObj, sym: t, node: site})
 	}
 	return s.label(flabel{kind: lObj, sym: t, node: -2})
 }
