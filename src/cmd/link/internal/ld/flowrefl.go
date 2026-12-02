@@ -323,11 +323,25 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 	}
 }
 
+// madeErrs gives, of the functions of reflect that return an error, the
+// result that is: errors.New's, of no value they are given.
+var madeErrs = map[string]int{"Value.FieldByIndexErr": 1}
+
 // reflResult gives r, result j of fn, a function of reflect, what of R
 // its type can hold: any string for a string, nothing for a value
 // without pointers, and for a Type the type of reflection's descriptors,
 // the only one that implements it.
 func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32) {
+	name := s.reflName(fn)
+	if m, ok := strings.CutPrefix(name, "(*"); ok {
+		name = strings.Replace(m, ").", ".", 1)
+	}
+	if e, ok := madeErrs[name]; ok && j == e {
+		if t := s.ldr.Lookup("type:*errors.errorString", 0); t != 0 {
+			s.addLabel(r, s.label(flabel{kind: lType, sym: t}))
+			return
+		}
+	}
 	cl := uint8(flowsum.ResAny)
 	if f := s.fn(fn); f != nil && j < len(f.sum.Results) {
 		cl = f.sum.Results[j]
