@@ -138,21 +138,28 @@ func TestFlowReflectNames(t *testing.T) {
 	}
 }
 
-func TestFlowReflectNamesOwnZero(t *testing.T) {
-	// Setting a Value to a new value of its own type writes nothing, even
-	// through a Value of what is not known: no wset writes all R holds.
+func TestFlowReflectNamesNoWriteAll(t *testing.T) {
+	// No wset writes all R holds: setting a Value to a new value of its
+	// own type writes nothing, even through a Value of what is not known
+	// (ownzero), and a struct that wraps a Value is tracked as the Value
+	// (wrapper).
 	testenv.MustHaveGoBuild(t)
 	t.Parallel()
 
-	exe := filepath.Join(t.TempDir(), "ownzero.exe")
-	src := filepath.Join("testdata", "flowtmpl", "ownzero.go")
-	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames -flowsolve=1", "-o", exe, src)
-	b, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
-	}
-	if !strings.Contains(string(b), " wsets, 0 write all R holds ") {
-		t.Errorf("a wset writes all R holds:\n%s", b)
+	tmpdir := t.TempDir()
+	for _, name := range []string{"ownzero", "wrapper"} {
+		t.Run(name, func(t *testing.T) {
+			exe := filepath.Join(tmpdir, name+".exe")
+			src := filepath.Join("testdata", "flowtmpl", name+".go")
+			cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames -flowsolve=1", "-o", exe, src)
+			b, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+			}
+			if !strings.Contains(string(b), " wsets, 0 write all R holds ") {
+				t.Errorf("a wset writes all R holds:\n%s", b)
+			}
+		})
 	}
 }
 

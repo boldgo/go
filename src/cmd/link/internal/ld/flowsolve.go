@@ -225,6 +225,7 @@ type flowSolver struct {
 	empty           int32 // a node that never holds a label
 	kinds           map[loader.Sym]uint8
 	ltrack          map[loader.Sym]bool
+	handles         map[loader.Sym]bool
 	siteObjs        bool // a label per site for the containers of interfaces and funcs
 	locT            map[loader.Sym]bool
 
@@ -325,6 +326,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.empty = s.newNode()
 	s.kinds = map[loader.Sym]uint8{}
 	s.ltrack = map[loader.Sym]bool{}
+	s.handles = map[loader.Sym]bool{}
 	s.locT = map[loader.Sym]bool{}
 	s.top = s.label(flabel{kind: lTop})
 	s.topStr = s.label(flabel{kind: lTopStr})
@@ -4718,8 +4720,17 @@ func (s *flowSolver) tracked(t loader.Sym) bool {
 // whose labels are what it refers to: a reflect.Value, a reflect.MapIter
 // or an internal/reflectlite.Value, or a type defined as one of the
 // Values, or reflection's descriptor type, whose labels are the
-// descriptors.
+// descriptors; or a wrapper of one.
 func (s *flowSolver) handle(t loader.Sym) bool {
+	if r, ok := s.handles[t]; ok {
+		return r
+	}
+	r := s.valueHandle(t) || s.wrapField(t) >= 0
+	s.handles[t] = r
+	return r
+}
+
+func (s *flowSolver) valueHandle(t loader.Sym) bool {
 	switch s.ldr.SymName(t) {
 	case "type:reflect.Value", "type:reflect.MapIter", "type:internal/reflectlite.Value", "type:reflect.rtype", "type:internal/reflectlite.rtype":
 		return true
@@ -4733,6 +4744,32 @@ func (s *flowSolver) handle(t loader.Sym) bool {
 		return true
 	}
 	return false
+}
+
+// wrapField returns, as the summaries decide it, the index of the field
+// of the struct type t that is a handle and t's only field with pointers,
+// which makes t a wrapper of it, tracked as it is; or -1.
+func (s *flowSolver) wrapField(t loader.Sym) int {
+	ldr, arch := s.ldr, s.ctxt.Arch
+	if s.kind(t) != abi.Struct || s.valueHandle(t) {
+		return -1
+	}
+	switch symPkg(strings.TrimPrefix(ldr.SymName(t), "type:")) {
+	case "reflect", "internal/reflectlite":
+		return -1
+	}
+	w := -1
+	for i := range decodetypeStructFieldCount(ldr, arch, t) {
+		ft := decodetypeStructFieldType(s.ctxt, arch, t, i)
+		if p := ldr.Data(ft); len(p) > 0 && decodetypePtrdata(arch, p) == 0 {
+			continue
+		}
+		if w >= 0 || !s.handle(ft) {
+			return -1
+		}
+		w = i
+	}
+	return w
 }
 
 // byref reports whether a value of type t stands for what it points to.

@@ -183,10 +183,10 @@ func (s *fsum) tracked(t *types.Type) bool {
 	case types.TSTRING:
 		r = Mode() >= 2
 	case types.TSTRUCT:
-		r = reflHandle(t)
+		r = handle(t)
 	case types.TPTR:
 		e := t.Elem()
-		r = isTemplate(t) || (e.Kind() != types.TSTRUCT || reflHandle(e)) && s.tracked(e) || e.IsShape() && e.HasPointers()
+		r = isTemplate(t) || (e.Kind() != types.TSTRUCT || handle(e)) && s.tracked(e) || e.IsShape() && e.HasPointers()
 	case types.TSLICE, types.TARRAY, types.TCHAN:
 		r = s.tracked(t.Elem())
 	case types.TMAP:
@@ -222,6 +222,46 @@ func reflHandle(t *types.Type) bool {
 	}
 	f := fs[2].Type.Sym()
 	return f != nil && f.Name == "flag" && f.Pkg != nil && isReflPkg(f.Pkg.Path)
+}
+
+// handle reports whether a value of the struct type t is tracked as a
+// handle: a reflHandle, or a wrapper of one.
+func handle(t *types.Type) bool {
+	return reflHandle(t) || wrapField(t) >= 0
+}
+
+// wrapField returns the index of the field of the struct type t that is a
+// handle and t's only field with pointers, which makes t a wrapper of it,
+// tracked as it is; or -1. The field's key holds what it does as well, for
+// reflection and unsafe code, which read it there.
+func wrapField(t *types.Type) int {
+	if t.Kind() != types.TSTRUCT || isReflPkg(base.Ctxt.Pkgpath) || reflHandle(t) {
+		return -1
+	}
+	if sym := t.Sym(); sym != nil && sym.Pkg != nil && isReflPkg(sym.Pkg.Path) {
+		return -1
+	}
+	w := -1
+	for i, f := range t.Fields() {
+		if !f.Type.HasPointers() {
+			continue
+		}
+		if w >= 0 || !handle(f.Type) {
+			return -1
+		}
+		w = i
+	}
+	return w
+}
+
+// wrapSel reports whether sel selects the handle a wrapper is tracked as.
+func wrapSel(sel *ir.SelectorExpr) bool {
+	t := sel.X.Type()
+	if t.IsPtr() {
+		t = t.Elem()
+	}
+	i := wrapField(t)
+	return i >= 0 && t.Field(i) == sel.Selection
 }
 
 // isTemplate reports whether t is *text/template.Template or
@@ -720,16 +760,33 @@ func (s *fsum) store(lhs ir.Node, src int32, st *types.Type) {
 		s.assignNode(lhs.(*ir.Name), src, st)
 	case ir.ODOT, ir.ODOTPTR:
 		lhs := lhs.(*ir.SelectorExpr)
-		s.discardSkipInit(lhs.X)
+		wrap := wrapSel(lhs)
+		if !wrap {
+			s.discardSkipInit(lhs.X)
+		}
 		if !s.tracked(lhs.Type()) {
 			return
 		}
 		key, i, ok := s.field(lhs)
 		if !ok {
 			s.escape(src)
+		} else {
+			s.storeField(key, i, src, st, lhs.Type())
+		}
+		if !wrap {
 			return
 		}
-		s.storeField(key, i, src, st, lhs.Type())
+		// A store to the handle a wrapper is tracked as is one to the
+		// wrapper.
+		if lhs.Op() == ir.ODOT {
+			s.store(lhs.X, src, st)
+			return
+		}
+		if p := s.expr(lhs.X); p >= 0 {
+			s.conv(p, src, st, lhs.Type())
+		} else {
+			s.escape(src)
+		}
 	case ir.OINDEX:
 		lhs := lhs.(*ir.IndexExpr)
 		s.discard(lhs.Index)
@@ -973,7 +1030,15 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		return p
 	case ir.ODOT, ir.ODOTPTR:
 		n := n.(*ir.SelectorExpr)
-		s.discard(n.X)
+		if wrapSel(n) {
+			// The handle a wrapper is tracked as is the wrapper, or what
+			// a pointer to it stands for.
+			if x := s.expr(n.X); x >= 0 {
+				return x
+			}
+		} else {
+			s.discard(n.X)
+		}
 		if !tracked {
 			return -1
 		}
@@ -1330,12 +1395,18 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 	case ir.OSTRUCTLIT:
 		n := n.(*ir.CompLitExpr)
 		key, ok := s.fieldKey(n.Type())
+		w := wrapField(n.Type())
+		var t int32 = -1
 		for _, elt := range n.List {
 			sk := elt.(*ir.StructKeyExpr)
 			x := s.expr(sk.Value)
 			f := sk.Field
 			if !s.tracked(f.Type) {
 				continue
+			}
+			if w >= 0 && f == n.Type().Field(w) && x >= 0 {
+				t = s.temp()
+				s.conv(t, x, sk.Value.Type(), f.Type)
 			}
 			if !ok {
 				s.escape(x)
@@ -1348,7 +1419,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 				}
 			}
 		}
-		return -1
+		return t
 	case ir.OMAPLIT:
 		n := n.(*ir.CompLitExpr)
 		var t int32 = -1
@@ -1462,11 +1533,29 @@ func (s *fsum) addr(x ir.Node) int32 {
 		return s.node(x)
 	case ir.ODOT, ir.ODOTPTR:
 		x := x.(*ir.SelectorExpr)
-		s.discard(x.X)
+		key, i, ok := s.field(x)
+		if wrapSel(x) {
+			// The address of the handle a wrapper is tracked as is the
+			// wrapper's, and what is written through it the field's key
+			// holds too.
+			var p int32
+			if x.Op() == ir.ODOT {
+				p = s.addr(x.X)
+			} else {
+				p = s.expr(x.X)
+			}
+			if p >= 0 {
+				if ok {
+					s.storeField(key, i, p, x.Type(), x.Type())
+				}
+				return p
+			}
+		} else {
+			s.discard(x.X)
+		}
 		if !tracked {
 			return -1
 		}
-		key, i, ok := s.field(x)
 		t := s.temp()
 		if !ok {
 			s.op(flowsum.OpUnsafe, opt(t), 0)
