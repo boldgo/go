@@ -89,6 +89,7 @@ const (
 	cCallSlice         // the node is a Value whose func CallSlice calls
 	cReflAssert        // the node is TypeAssert's dictionary: a := the Value b asserted to its type
 	cIface             // what the Values ifaceReads[a] is given hold
+	cDesc              // descriptor op b with a and t: see dTypeOf and the like
 )
 
 type fcons struct {
@@ -192,6 +193,11 @@ type flowSolver struct {
 	wRwhy           [][3]int32           // the wsets that give wR what they are given: wset, node, label
 	writers         [][2]int32           // calls that write: the Value and the function, or -1-top
 	fresh           map[int32]int32      // by call site, the label of what a New or Make call makes
+	freshN          map[int32]int32      // by call site, the node of what a New or Make call makes
+	rtypes          [2]loader.Sym        // reflection's descriptor types: *reflect.rtype, internal/reflectlite.rtype
+	sfType          [2]int32             // StructField's Type: its field key and index
+	valTypes        []*valType
+	compT           map[loader.Sym][]loader.Sym // by type, what compTypes returns
 	derivedL        int32
 	derefL, deepL   int32
 	newL            int32
@@ -326,6 +332,8 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		s.applyAt = -1
 	}
 	s.fresh = map[int32]int32{}
+	s.freshN = map[int32]int32{}
+	s.descSetup()
 	s.reflInit()
 	return s
 }
@@ -763,6 +771,8 @@ func (s *flowSolver) field(key, i int32) int32 {
 	h, sig := s.fieldHolds(k, i)
 	s.setHolds(n, h, sig)
 	switch {
+	case s.descField(k, i) && !s.unsafeKeys[k]:
+		s.edge(n, s.R)
 	case s.unsafeKeys[k] || s.reflKey(k):
 		s.joinR(n)
 	case s.reflField(k, i):
@@ -2009,9 +2019,20 @@ func (s *flowSolver) ops(f *flowFunc) {
 		case flowsum.OpLoadField:
 			s.edge(s.field(s.intern(sum.Strs[a[1]]), int32(a[2])), node(a[0]))
 		case flowsum.OpStoreField:
-			s.edge(node(a[2]), s.field(s.intern(sum.Strs[a[0]]), int32(a[1])))
+			k := s.intern(sum.Strs[a[0]])
+			if inReflect && s.descField(k, int32(a[1])) {
+				// The Types reflection's code stores there are its
+				// own: the Type methods that give them give their
+				// descriptors.
+				break
+			}
+			s.edge(node(a[2]), s.field(k, int32(a[1])))
 		case flowsum.OpAliasField:
-			s.union(node(a[0]), s.field(s.intern(sum.Strs[a[1]]), int32(a[2])))
+			k := s.intern(sum.Strs[a[1]])
+			if inReflect && s.descField(k, int32(a[2])) {
+				break
+			}
+			s.union(node(a[0]), s.field(k, int32(a[2])))
 		case flowsum.OpLoadGlobal:
 			if g := sym(a[1]); g != 0 {
 				s.edge(s.global(g), node(a[0]))
@@ -2725,9 +2746,15 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		call := s.calls[c.a]
 		switch lab.kind {
 		case lType:
+			// A Type's methods take the Type, which holds its
+			// descriptors.
+			recv := c.b
+			if lab.sym != s.rtypes[0] && lab.sym != s.rtypes[1] {
+				recv = s.dataOf(c.b)
+			}
 			for _, m := range s.methodsOf(lab.sym) {
 				if m.name == call.name && m.ifn != 0 {
-					s.call(c.a, m.ifn, s.dataOf(c.b))
+					s.call(c.a, m.ifn, recv)
 				}
 			}
 		case lTop:
@@ -2791,6 +2818,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.writeLabel(s.wsets[c.a], c.b, l)
 	case cIface:
 		s.ifaceLabel(s.ifaceReads[c.a], l)
+	case cDesc:
+		s.descLabel(c, l)
 	case cReflAssert:
 		switch lab.kind {
 		case lDict:

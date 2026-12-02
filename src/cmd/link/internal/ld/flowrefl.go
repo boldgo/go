@@ -211,7 +211,7 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 	}
 	assert := strings.Contains(s.ldr.SymName(fn), ".TypeAssert[") && len(args) > 1 && args[0] >= 0 && args[1] >= 0
 	for j, r := range call.results {
-		if r < 0 {
+		if r < 0 || j == 0 && s.descCall(c, fn, args, r) {
 			continue
 		}
 		switch {
@@ -282,15 +282,19 @@ func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32) {
 // makes: a box for New, a container of a type that is not known for the
 // others.
 func (s *flowSolver) freshLabel(c int32, fn loader.Sym) int32 {
+	return s.freshAt(c, strings.HasSuffix(s.ldr.SymName(fn), ".New"))
+}
+
+// freshAt returns the label of what the call at site c makes: a box if
+// box, else a container of a type that is not known.
+func (s *flowSolver) freshAt(c int32, box bool) int32 {
 	if l, ok := s.fresh[c]; ok {
 		return l
 	}
-	n := s.newNode()
-	var l int32
-	if strings.HasSuffix(s.ldr.SymName(fn), ".New") {
+	n := s.freshNode(c)
+	l := s.label(flabel{kind: lObj, node: n})
+	if box {
 		l = s.label(flabel{kind: lBox, node: n})
-	} else {
-		l = s.label(flabel{kind: lObj, node: n})
 	}
 	s.fresh[c] = l
 	return l
