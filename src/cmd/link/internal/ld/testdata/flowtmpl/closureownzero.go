@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 // A pointer reflection sets to a new value of its own type points to a
-// value whose methods a template can call.
+// value whose methods a template can call, and so does a clone of what
+// holds it.
 
 package main
 
@@ -39,12 +40,18 @@ func alloc(v reflect.Value) {
 	}
 }
 
+func clone(v reflect.Value) reflect.Value {
+	c := reflect.New(v.Type()).Elem()
+	c.Set(v)
+	return c
+}
+
 func main() {
 	var d D
 	alloc(reflect.ValueOf(&d).Elem())
 	*d.Q = append(*d.Q, U{})
 	t := template.Must(template.New("a").Parse(os.Args[1]))
-	if err := t.Execute(os.Stdout, &d); err != nil {
+	if err := t.Execute(os.Stdout, clone(reflect.ValueOf(d)).Interface()); err != nil {
 		os.Stdout.WriteString(err.Error())
 		os.Exit(1)
 	}

@@ -1655,14 +1655,17 @@ func reflAssert(name string) bool {
 
 // setsOwnZero reports whether callee called with args is reflect's
 // v.Set(x) where x is Zero(v.Type()), New(v.Type()).Elem() or
-// New(v.Type().Elem()). The last is assignable only where v is a pointer,
-// and a pointer carries nothing or stands for what it points to: none of
-// them writes anything a label says.
+// New(v.Type().Elem()), or v is a clone of x (see cloneOf). The third is
+// assignable only where v is a pointer, and a pointer carries nothing or
+// stands for what it points to: none of them writes anything a label says.
 func setsOwnZero(callee *ir.Name, args []ir.Node) bool {
 	if isReflPkg(base.Ctxt.Pkgpath) || len(args) != 2 || callee.Linksym().Name != "reflect.Value.Set" {
 		return false
 	}
 	v := args[0]
+	if x := cloneOf(ir.StaticValue(v)); x != nil && sameRead(x, args[1]) {
+		return true
+	}
 	name, a := reflCallOf(args[1])
 	if len(a) != 1 {
 		return false
@@ -1676,6 +1679,36 @@ func setsOwnZero(callee *ir.Name, args []ir.Node) bool {
 	case "New":
 		name, a = reflCallOf(a[0])
 		return name == "Type.Elem" && len(a) == 1 && typeOf(a[0], v)
+	}
+	return false
+}
+
+// cloneOf returns x if n is reflect.New(x.Type()).Elem() and x a read of a
+// variable or of a field of one, or nil. Of x's type and holding nothing,
+// the new value is summarized as x, which stands for all values its
+// variable has: what is written to the new value is then in what they
+// refer to, and setting it to x writes nothing they do not hold.
+func cloneOf(n ir.Node) ir.Node {
+	name, a := reflCallOf(n)
+	if name != "Value.Elem" || len(a) != 1 {
+		return nil
+	}
+	if name, a = reflCallOf(a[0]); name != "New" || len(a) != 1 {
+		return nil
+	}
+	if name, a = reflCallOf(a[0]); name != "Value.Type" || len(a) != 1 || !pureRead(a[0]) {
+		return nil
+	}
+	return a[0]
+}
+
+// pureRead reports whether n reads a variable or a field of one.
+func pureRead(n ir.Node) bool {
+	switch n = skipConvNop(n); n.Op() {
+	case ir.ONAME:
+		return true
+	case ir.ODOT, ir.ODOTPTR:
+		return pureRead(n.(*ir.SelectorExpr).X)
 	}
 	return false
 }
@@ -1798,6 +1831,11 @@ func (s *fsum) reflFuncResults(res []int32, sig *types.Type) {
 // callSkipInit evaluates the call n and returns the nodes of its results
 // (-1 for results that carry no label).
 func (s *fsum) callSkipInit(n ir.Node) []int32 {
+	if !isReflPkg(base.Ctxt.Pkgpath) {
+		if x := cloneOf(n); x != nil {
+			return []int32{s.expr(x)}
+		}
+	}
 	switch n.Op() {
 	case ir.OINLCALL:
 		n := n.(*ir.InlinedCallExpr)
