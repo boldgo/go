@@ -222,7 +222,13 @@ func (s *flowSolver) descLabel(c fcons, l int32) {
 		switch lab.kind {
 		case lType:
 			s.addLabel(c.a, s.desc(rt, lab.sym))
-		case lTop, lRA, lNew, lOpaque:
+		case lRA:
+			var t loader.Sym
+			if s.kind(lab.sym) != abi.Interface {
+				t = lab.sym
+			}
+			s.addLabel(c.a, s.desc(rt, t))
+		case lTop, lNew, lOpaque:
 			s.addLabel(c.a, s.desc(rt, 0))
 		}
 		return
@@ -350,7 +356,11 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 				s.valTypeLabel(vt, m)
 			}
 		}
-	case lType:
+	case lType, lRA:
+		if lab.kind == lRA && s.kind(lab.sym) == abi.Interface {
+			s.addLabel(vt.out, s.desc(s.rtypes[0], 0))
+			return
+		}
 		anyD := s.anyDesc[0]
 		if s.has(s.find(vt.out), anyD) {
 			return
@@ -365,7 +375,7 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 			}
 			s.addLabel(vt.out, d)
 		}
-	case lTop, lRA, lNew, lOpaque:
+	case lTop, lNew, lOpaque:
 		s.addLabel(vt.out, s.desc(s.rtypes[0], 0))
 	}
 }

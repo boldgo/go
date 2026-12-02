@@ -58,7 +58,7 @@ const (
 	lDeref                // the same, through a pointer
 	lDeep                 // the same, through more than one pointer
 	lNew                  // a Value of what reflection makes, of a type that is not known
-	lRA                   // what of R passes an assertion to the interface type sym
+	lRA                   // what of R passes an assertion to the interface type sym, or has the type sym
 	lOpaque               // a Value of what its labels do not say
 	nKinds
 )
@@ -252,11 +252,13 @@ type flowSolver struct {
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool
 	stats      struct{ mismatch, nosum, unions, cycles int }
-	nedges     int              // edges added
-	collapseAt int              // nedges at which to collapse cycles next
-	holds      []uint8          // per root: holdAny, or what of its labels the type of what it stands for keeps
-	hsig       map[int32]uint32 // per root that holdCont, the kinds of its type
-	hasRl      []bool           // per root: it has R's label
+	nedges     int                  // edges added
+	collapseAt int                  // nedges at which to collapse cycles next
+	holds      []uint8              // per root: holdAny, or what of its labels the type of what it stands for keeps
+	hsig       map[int32]uint32     // per root that holdCont, the kinds of its type
+	hcanon     map[int32]loader.Sym // per root that holdCont, its type if its values hold only strings and scalars
+	canons     map[loader.Sym]int32 // by type, the label typedR gives
+	hasRl      []bool               // per root: it has R's label
 	payloads   map[loader.Sym]*payload
 	payloadTs  []loader.Sym // the types with methods, once needed
 
@@ -335,6 +337,8 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.errorT = s.ldr.Lookup("type:error", 0)
 	s.onRA = map[[2]int32]bool{}
 	s.hsig = map[int32]uint32{}
+	s.hcanon = map[int32]loader.Sym{}
+	s.canons = map[loader.Sym]int32{}
 	s.payloads = map[loader.Sym]*payload{}
 	s.rsubs = map[loader.Sym][]int32{}
 	s.wsetOf = map[loader.Sym]*wset{}
@@ -413,6 +417,10 @@ func (s *flowSolver) held(r int32, h uint8, l int32) int32 {
 			}
 		case lType, lFunc, lMethod, lIMethod, lBox, lStr, lTopStr, lTmpl, lDict:
 			return -1
+		case lR, lRA:
+			if t := s.hcanon[r]; t != 0 {
+				return s.typedR(t)
+			}
 		}
 		return l
 	case holdFunc:
@@ -469,6 +477,44 @@ func (s *flowSolver) setHolds(n int32, h uint8, sig uint32) {
 	if h == holdCont {
 		s.hsig[n] = sig
 	}
+}
+
+// setCanon makes node n, of type t, a container that holds only strings
+// and scalars, hold typedR(t) for R's label: of R's values, only those of
+// its type can be there.
+func (s *flowSolver) setCanon(n int32, t loader.Sym) {
+	if t == 0 || s.holds[n] != holdCont || !s.stringsOnly(t) {
+		return
+	}
+	s.hcanon[n] = t
+}
+
+// stringsOnly reports whether container type t holds only strings and
+// scalars.
+func (s *flowSolver) stringsOnly(t loader.Sym) bool {
+	ok := func(e loader.Sym) bool {
+		k := s.kind(e)
+		return k == abi.String || scalarKind(k)
+	}
+	switch s.kind(t) {
+	case abi.Map:
+		return ok(s.keyOf(t)) && ok(s.elemOf(t))
+	case abi.Slice, abi.Chan:
+		return ok(s.elemOf(t))
+	}
+	return false
+}
+
+// typedR returns the label that stands for R's values of type t, which
+// is not an interface type: constraints apply to each of R's labels that
+// passes an assertion to t, as for R's label they do to all.
+func (s *flowSolver) typedR(t loader.Sym) int32 {
+	if l, ok := s.canons[t]; ok {
+		return l
+	}
+	l := s.label(flabel{kind: lRA, sym: t})
+	s.canons[t] = l
+	return l
 }
 
 func (s *flowSolver) find(n int32) int32 {
@@ -644,8 +690,10 @@ func (s *flowSolver) part(o int32, p int) int32 {
 		s.newNode()
 		if t := s.labels[o].sym; t != 0 {
 			for i := range int32(3) {
-				h, sig := s.typeHolds(s.partType(t, i))
+				pt := s.partType(t, i)
+				h, sig := s.typeHolds(pt)
 				s.setHolds(s.parts[o]+i, h, sig)
+				s.setCanon(s.parts[o]+i, pt)
 			}
 		}
 	}
@@ -710,7 +758,7 @@ func (s *flowSolver) union(a, b int32) {
 		s.joinR(ra)
 		return
 	}
-	if s.holds[ra] != s.holds[rb] || s.holds[ra] == holdCont && s.hsig[ra] != s.hsig[rb] {
+	if s.holds[ra] != s.holds[rb] || s.holds[ra] == holdCont && (s.hsig[ra] != s.hsig[rb] || s.hcanon[ra] != s.hcanon[rb]) {
 		// Of nodes that hold different labels, as what aliases a typed
 		// part can be that of other types too in shaped code, each takes
 		// what it can of the other's.
@@ -788,6 +836,7 @@ func (s *flowSolver) field(key, i int32) int32 {
 	s.keyFields[k] = append(s.keyFields[k], i)
 	h, sig := s.fieldHolds(k, i)
 	s.setHolds(n, h, sig)
+	s.setCanon(n, s.fieldType(k, i))
 	switch {
 	case s.descField(k, i):
 		s.edge(n, s.R)
@@ -819,6 +868,24 @@ func (s *flowSolver) fieldHolds(k, i int32) (uint8, uint32) {
 		}
 	}
 	return h, sig
+}
+
+// fieldType returns the type of field i of the struct types of key k, or
+// 0 if they differ.
+func (s *flowSolver) fieldType(k, i int32) loader.Sym {
+	var ft loader.Sym
+	for j, t := range s.keyTypes(k) {
+		if s.kind(t) != abi.Struct || int(i) >= decodetypeStructFieldCount(s.ldr, s.ctxt.Arch, t) {
+			return 0
+		}
+		switch f := decodetypeStructFieldType(s.ctxt, s.ctxt.Arch, t, int(i)); {
+		case j == 0:
+			ft = f
+		case f != ft:
+			return 0
+		}
+	}
+	return ft
 }
 
 // reflField reports whether reflection can read field i of the struct
@@ -2679,6 +2746,11 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	}
 	c := s.cons[ci]
 	if l == s.rl || s.labels[l].kind == lRA {
+		if t := s.labels[l].sym; l != s.rl && s.kind(t) != abi.Interface {
+			// R's values of a type: each of R's of it.
+			s.subR(ci, t)
+			return
+		}
 		// The parts of the containers in R and what passes an assertion
 		// from R are in R: what they hold is R's.
 		switch c.kind {
@@ -2976,7 +3048,7 @@ func (s *flowSolver) collapse() {
 					continue
 				}
 				w := s.find(a)
-				if s.holds[w] != s.holds[v] || s.holds[w] == holdCont && s.hsig[w] != s.hsig[v] {
+				if s.holds[w] != s.holds[v] || s.holds[w] == holdCont && (s.hsig[w] != s.hsig[v] || s.hcanon[w] != s.hcanon[v]) {
 					// Nodes that hold different labels are not one.
 					continue
 				}
@@ -4313,7 +4385,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 		ls := s.labelsOf(s.find(n))
 		for _, l := range ls {
-			if k := s.labels[l].kind; k == lTop || k == lR || k == lRA && !ra {
+			if k := s.labels[l].kind; k == lTop || k == lR || k == lRA && !ra && s.kind(s.labels[l].sym) == abi.Interface {
 				return nil, false
 			}
 		}
@@ -4329,7 +4401,9 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		for _, l := range ls {
 			// What of R passes an assertion to an interface type is of
 			// the types that have its methods.
-			if lab := s.labels[l]; lab.kind == lRA {
+			if lab := s.labels[l]; lab.kind == lRA && s.kind(lab.sym) != abi.Interface {
+				add(lab.sym, -1)
+			} else if lab.kind == lRA {
 				for _, u := range s.ifaceTypes() {
 					if s.kind(u) != abi.Interface && s.hasMethods(u, lab.sym) {
 						add(u, -1)
