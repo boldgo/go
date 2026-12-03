@@ -273,8 +273,8 @@ type flowSolver struct {
 	concats    []fconcat
 	strSeeds   [][2]int32 // node and string label of each string source
 	jsonOuts   []jsonOut
-	jsonV      map[bool]int32 // the JSON values decoding stores, by whether they hold json.Number
-	jsonLabels map[int32]bool // jsonV's labels
+	jsonLabels map[int32]bool  // the labels of the JSON values decoding stores
+	jsonObjs   map[int32]int32 // of them the containers, with the jsonVal they hold
 	json       jsonInfo
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool

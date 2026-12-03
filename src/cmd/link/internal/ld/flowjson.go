@@ -14,12 +14,13 @@ import (
 // Decoding JSON into an empty interface that is nil stores a JSON value
 // in it: a bool, float64, string, a json.Number for a Decoder that
 // UseNumber set, or a []any or map[string]any of JSON values. Into one
-// that holds a JSON value it merges, which gives JSON values too. Bound to the decoder's summary,
-// the interface would hold what any decoding writes anywhere, so a call
-// whose out arg points only at empty interfaces that hold only JSON
-// values is not bound for that arg: the interfaces get jsonVal's labels.
-// Given anything else, the arg is bound. Unmarshalers given as options
-// can store anything: once one can be made, every call is bound.
+// that holds a JSON value it merges, which gives JSON values too. Bound
+// to the decoder's summary, the interface would hold what any decoding
+// writes anywhere, so a call whose out arg points only at empty
+// interfaces that hold only JSON values is not bound for that arg: the
+// interfaces get the JSON values of the call, jsonVal. Given anything
+// else, the arg is bound. Unmarshalers given as options can store
+// anything: once one can be made, every call is bound.
 
 // jsonDecodes are the functions that decode JSON into their param 1.
 var jsonDecodes = map[string]bool{
@@ -31,6 +32,7 @@ var jsonDecodes = map[string]bool{
 // is bound to once it holds something else.
 type jsonOut struct {
 	arg, param int32
+	j          int32 // its jsonVal, or -1
 	byref      bool
 	number     bool
 	bound      bool
@@ -78,7 +80,7 @@ func (s *flowSolver) jsonNumber(fn, caller loader.Sym) bool {
 }
 
 func (s *flowSolver) jsonBind(arg, param int32, byref, number bool) {
-	s.jsonOuts = append(s.jsonOuts, jsonOut{arg: arg, param: param, byref: byref, number: number})
+	s.jsonOuts = append(s.jsonOuts, jsonOut{arg: arg, param: param, j: -1, byref: byref, number: number})
 	s.addCons(arg, fcons{kind: cJSONOut, a: int32(len(s.jsonOuts) - 1)})
 }
 
@@ -94,10 +96,13 @@ func (s *flowSolver) jsonOutLabel(c fcons, l int32) {
 	case c.kind == cJSONOut && lab.kind == lType && s.anyPtr(lab.sym):
 		return
 	case c.kind == cJSONOut && lab.kind == lBox:
-		s.edge(s.jsonVal(o.number), lab.node)
+		s.edge(s.jsonVal(c.a), lab.node)
 		s.addCons(lab.node, fcons{kind: cJSONIn, a: c.a})
 		return
 	case c.kind == cJSONIn && s.jsonLabels[l]:
+		if j, ok := s.jsonObjs[l]; ok && j != o.j {
+			s.edge(o.j, s.part(l, jsonPart(s.kind(lab.sym))))
+		}
 		return
 	}
 	o.bound = true
@@ -117,21 +122,22 @@ func (s *flowSolver) anyPtr(t loader.Sym) bool {
 	return s.kind(e) == abi.Interface && len(s.imethods(e)) == 0
 }
 
-// jsonVal returns the node of the JSON values decoding stores, with
-// json.Number if number.
-func (s *flowSolver) jsonVal(number bool) int32 {
-	if j, ok := s.jsonV[number]; ok {
+// jsonVal returns the node of the JSON values the decoding of jsonOuts[i]
+// stores. Its containers are its own, but where it merges into those of
+// another (jsonOutLabel).
+func (s *flowSolver) jsonVal(i int32) int32 {
+	if j := s.jsonOuts[i].j; j >= 0 {
 		return j
 	}
 	j := s.newNode()
-	if s.jsonV == nil {
-		s.jsonV = map[bool]int32{}
+	s.jsonOuts[i].j = j
+	if s.jsonLabels == nil {
 		s.jsonLabels = map[int32]bool{}
+		s.jsonObjs = map[int32]int32{}
 	}
-	s.jsonV[number] = j
 	s.strSeeds = append(s.strSeeds, [2]int32{j, s.topStr})
 	names := []string{"bool", "float64", "string", "[]interface {}", "map[string]interface {}"}
-	if number {
+	if s.jsonOuts[i].number {
 		names = append(names, "encoding/json.Number")
 	}
 	for _, name := range names {
@@ -142,23 +148,29 @@ func (s *flowSolver) jsonVal(number bool) int32 {
 		l := s.typeLabel(t)
 		s.jsonLabels[l] = true
 		s.addLabel(j, l)
-		p := flowsum.PartElem
-		switch s.kind(t) {
-		case abi.Slice:
-		case abi.Map:
-			p = flowsum.PartVal
-		default:
+		k := s.kind(t)
+		if k != abi.Slice && k != abi.Map {
 			continue
 		}
 		o := s.obj(t, j, false)
 		s.jsonLabels[o] = true
+		s.jsonObjs[o] = j
 		s.addLabel(j, o)
-		s.edge(j, s.part(o, p))
-		if p == flowsum.PartVal {
+		s.edge(j, s.part(o, jsonPart(k)))
+		if k == abi.Map {
 			s.strSeeds = append(s.strSeeds, [2]int32{s.part(o, flowsum.PartKey), s.topStr})
 		}
 	}
 	return j
+}
+
+// jsonPart returns the part of a JSON container of kind k that holds its
+// values.
+func jsonPart(k abi.Kind) int {
+	if k == abi.Map {
+		return flowsum.PartVal
+	}
+	return flowsum.PartElem
 }
 
 // inlined returns which of fns are inlined in a reachable function.
