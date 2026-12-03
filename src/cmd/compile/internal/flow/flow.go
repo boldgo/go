@@ -531,6 +531,17 @@ func (s *fsum) stmt(n ir.Node) {
 		s.assign(n.X, n.Y)
 	case ir.OASOP:
 		n := n.(*ir.AssignOpStmt)
+		if n.AsOp == ir.OADD && n.X.Type().IsString() {
+			x, y := s.expr(n.X), s.expr(n.Y)
+			lits := uint64(0)
+			if n.Y.Op() == ir.OLITERAL {
+				lits = 2
+			}
+			t := s.temp()
+			s.op(flowsum.OpConcat, int64(t), int64(lits), 2, opt(x), opt(y))
+			s.store(n.X, t, n.X.Type())
+			break
+		}
 		s.discard(n.Y)
 		if s.tracked(n.X.Type()) {
 			s.store(n.X, s.unknown(n.X.Type()), n.X.Type())
