@@ -3407,6 +3407,34 @@ func (ctxt *Link) flowSolve(mode int) {
 	}
 	fmt.Printf("flowsolve: %d reachable Go functions without a summary: %s\n", nmissing, strings.Join(missing, " "))
 	s.solve()
+	// As deadcode does, let reflection call the methods the texts look up,
+	// and all of those of the types the sets whose texts are not known see,
+	// until they stop growing.
+	for !s.stop {
+		tr := s.templates()
+		if tr.dynamic != "" {
+			break
+		}
+		var add []string
+		for n := range tr.names {
+			if id, ok := s.names[n]; !ok || !s.reflNames[id] {
+				add = append(add, n)
+			}
+		}
+		var addT []loader.Sym
+		for _, t := range tr.types {
+			if !s.reflAll[t] {
+				addT = append(addT, t)
+			}
+		}
+		if len(add) == 0 && len(addT) == 0 {
+			break
+		}
+		slices.Sort(add)
+		s.reflectNames(add)
+		s.reflectTypes(addT)
+		s.solve()
+	}
 	if *memprofile != "" {
 		// The solver's memory is gone by the time the link's profile is written.
 		if f, err := os.Create(*memprofile + ".flow"); err == nil {
