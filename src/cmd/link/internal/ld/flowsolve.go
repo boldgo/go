@@ -3452,8 +3452,11 @@ func (ctxt *Link) flowSolve(mode int) {
 				addT = append(addT, t)
 			}
 		}
-		all := s.tmplAll(tr.setTypes)
-		if len(add) == 0 && len(addT) == 0 && !all {
+		more := s.tmplAll(tr.setTypes)
+		if s.tm != nil && s.tmplUnset() {
+			more = true
+		}
+		if len(add) == 0 && len(addT) == 0 && !more {
 			break
 		}
 		slices.Sort(add)

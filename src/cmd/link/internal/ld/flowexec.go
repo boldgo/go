@@ -43,6 +43,7 @@ type tmplModel struct {
 	setOf   map[int32]*tmplSet  // by set label, with -1 for a set that is not known
 	printed map[loader.Sym]bool // the types whose fields P has
 	recvs   map[[2]int32]int32  // by node and type, what of the node a method of the type gets
+	unset   map[int]bool        // the tmplCalls whose receivers tmplUnset found with no set
 	why     string              // what the model cannot follow
 }
 
@@ -127,7 +128,7 @@ func (s *flowSolver) tmplModel(caller loader.Sym) *tmplModel {
 		return s.tm
 	}
 	m := &tmplModel{E: s.newNode(), W: s.newNode(), P: s.newNode(), Pf: s.newNode(), caller: caller,
-		setOf: map[int32]*tmplSet{}, printed: map[loader.Sym]bool{}, recvs: map[[2]int32]int32{}}
+		setOf: map[int32]*tmplSet{}, printed: map[loader.Sym]bool{}, recvs: map[[2]int32]int32{}, unset: map[int]bool{}}
 	s.tm = m
 	// Format is given the printer.
 	pp := s.newNode()
@@ -179,8 +180,16 @@ func (s *flowSolver) tmplSet(l int32) *tmplSet {
 // tmplCall models the call tc if it executes its receiver, a template,
 // or adds funcs to its set.
 func (s *flowSolver) tmplCall(tc tmplCall) {
+	if c, ok := s.tmplSetCons(tc); ok {
+		s.addCons(tc.args[0], c)
+	}
+}
+
+// tmplSetCons returns the constraint on the receiver of tc if tc executes
+// it or adds funcs to its set.
+func (s *flowSolver) tmplSetCons(tc tmplCall) (fcons, bool) {
 	if s.tm == nil || len(tc.args) == 0 || tc.args[0] < 0 {
-		return
+		return fcons{}, false
 	}
 	a, funcs := int32(-1), int32(0)
 	switch s.tmplAPIOf(tc.callee) {
@@ -191,9 +200,24 @@ func (s *flowSolver) tmplCall(tc tmplCall) {
 			a, funcs = tc.args[1], 1
 		}
 	}
-	if a >= 0 {
-		s.addCons(tc.args[0], fcons{kind: cTmplSet, a: a, b: funcs})
+	return fcons{kind: cTmplSet, a: a, b: funcs}, a >= 0
+}
+
+// tmplUnset gives the set that is not known what the calls on templates
+// with no set label give, as templates counts those of that set. It
+// reports whether that adds any.
+func (s *flowSolver) tmplUnset() bool {
+	added := false
+	for i, tc := range s.tmplCalls {
+		c, ok := s.tmplSetCons(tc)
+		if !ok || s.tm.unset[i] || slices.ContainsFunc(s.labelsOf(s.find(tc.args[0])), func(l int32) bool { return s.labels[l].kind == lTmpl }) {
+			continue
+		}
+		s.tm.unset[i] = true
+		s.tmplSetLabel(c, s.top)
+		added = true
 	}
+	return added
 }
 
 // tmplSetLabel handles label l reaching the receiver of a call that
