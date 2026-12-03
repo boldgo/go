@@ -101,6 +101,8 @@ const (
 	cTmpl              // the node is what templates reach: see tmplModel
 	cPrint             // the node is what templates print: see tmplPrint
 	cTmplSet           // the node is the receiver of a call that executes or adds funcs: see tmplSetLabel
+	cJSONOut           // the node is the out arg of jsonOuts[a]: see jsonOutLabel
+	cJSONIn            // the node is an interface the out arg of jsonOuts[a] points to
 )
 
 type fcons struct {
@@ -266,7 +268,11 @@ type flowSolver struct {
 	nosums     []string
 	unknownOps map[string]int // OpUnknown ops by package
 	concats    []fconcat
-	strSeeds   [][2]int32     // node and string label of each string source
+	strSeeds   [][2]int32 // node and string label of each string source
+	jsonOuts   []jsonOut
+	jsonV      int32          // the JSON values decoding stores, once jsonLabels is not nil
+	jsonLabels map[int32]bool // jsonV's labels
+	jsonUnm    uint8          // 0 not known yet, 1 if no Unmarshalers can be given, 2 if they can
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool
 	stats      struct{ mismatch, nosum, unions, cycles int }
@@ -2733,9 +2739,12 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 			continue
 		}
 		p := f.base + int32(off+i)
-		if f.byref[off+i] {
+		switch {
+		case f.byref[off+i]:
 			s.union(a, p)
-		} else {
+		case s.jsonDecode(fn, off+i):
+			s.jsonBind(a, p)
+		default:
 			s.edge(a, p)
 		}
 	}
@@ -2982,6 +2991,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case cTmplSet:
 			s.tmplSetLabel(c, l)
 			return
+		case cJSONOut, cJSONIn:
+			s.jsonOutLabel(c, l)
+			return
 		case cCopyFrom:
 			if l == s.rl {
 				s.copyToR(c.a)
@@ -3161,6 +3173,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.tmplPrint(l)
 	case cTmplSet:
 		s.tmplSetLabel(c, l)
+	case cJSONOut, cJSONIn:
+		s.jsonOutLabel(c, l)
 	case cMethName:
 		switch lab.kind {
 		case lStr:

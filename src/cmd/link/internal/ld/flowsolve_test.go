@@ -41,6 +41,8 @@ func TestFlowTemplates(t *testing.T) {
 		{"closuregetter", false, nil, []string{"main.U", "main.W"}},
 		{"setsfuncs", false, nil, []string{"main.T"}},
 		{"textslice", false, []string{"Name", "Other", "Version"}, nil},
+		{"setsjson", false, nil, []string{"map[string]interface {}", "[]interface {}", "float64", "bool"}},
+		{"setsjsonptr", true, nil, nil},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
