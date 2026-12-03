@@ -99,7 +99,7 @@ const (
 	cMethOf            // the node has the types of methCalls[a]
 	cMethName          // the node has the names methCalls[a] looks up
 	cTmpl              // the node is what templates reach: see tmplModel
-	cPrint             // the node is what templates print: see tmplPrint
+	cPrint             // the node is what fmt prints: see printLabel
 	cTmplSet           // the node is the receiver of a call that executes or adds funcs: see tmplSetLabel
 	cJSONOut           // the node is the out arg of jsonOuts[a]: see jsonOutLabel
 	cJSONIn            // the node is an interface the out arg of jsonOuts[a] points to
@@ -253,6 +253,9 @@ type flowSolver struct {
 	tmplRefl   string                    // a template text entry or Execute reflection can call
 	tmplFuncs  string                    // a Funcs reflection can call
 	tm         *tmplModel                // the template evaluator's model, once a template can run
+	pm         *printModel               // fmt's print model, once fmt can print
+	printFns   map[loader.Sym]int        // see printArgs
+	recvs      map[[2]int32]int32        // by node and type, what of the node a method of the type gets
 	reflAll    map[loader.Sym]bool       // types reflection calls all exported methods of
 	funcType   map[loader.Sym]loader.Sym // a func's type, where it is converted to an interface
 	mtypOf     map[loader.Sym]loader.Sym // a method's type, without the receiver
@@ -2740,6 +2743,8 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		}
 		p := f.base + int32(off+i)
 		switch {
+		case s.printArgs(c, fn, off+i):
+			s.printCall(fn, a, p)
 		case s.jsonDecode(fn, off+i):
 			s.jsonBind(a, p, f.byref[off+i], s.jsonNumber(fn, call.caller))
 		case f.byref[off+i]:
@@ -2986,7 +2991,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			// bounds.
 			return
 		case cPrint:
-			s.addLabel(s.tm.Pf, l)
+			s.addLabel(s.pm.Pf, l)
 			return
 		case cTmplSet:
 			s.tmplSetLabel(c, l)
@@ -3170,7 +3175,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	case cTmpl:
 		s.tmplLabel(s.tm.sets[c.a], l)
 	case cPrint:
-		s.tmplPrint(l)
+		s.printLabel(l)
 	case cTmplSet:
 		s.tmplSetLabel(c, l)
 	case cJSONOut, cJSONIn:
@@ -3756,8 +3761,11 @@ func (s *flowSolver) namer() func(int32) string {
 	}
 	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
 	special := map[int32]string{s.R: "R", s.O: "O", s.panics: "panics", s.Rs: "Rs"}
+	if s.pm != nil {
+		special[s.pm.P] = "print P"
+	}
 	if m := s.tm; m != nil {
-		special[m.E], special[m.W], special[m.P] = "template E", "template W", "template P"
+		special[m.E], special[m.W] = "template E", "template W"
 		for _, st := range m.sets {
 			special[st.T], special[st.F] = fmt.Sprintf("template T %d", st.i), fmt.Sprintf("template F %d", st.i)
 		}
@@ -3958,7 +3966,7 @@ func (s *flowSolver) describe(l int32) string {
 // all hold it. The label is the first whose description contains the
 // text after @, or the first type. With "func:node/part@label", it traces
 // that part of the first container the node holds; "R@label" traces R,
-// and "P@label" what templates print, as E and W the template model's
+// and "P@label" what fmt prints, as E and W the template model's
 // errors.
 func (s *flowSolver) trace(spec string) {
 	want := ""
@@ -3973,8 +3981,10 @@ func (s *flowSolver) trace(spec string) {
 	r := s.find(s.R)
 	if n, err := strconv.Atoi(strings.TrimPrefix(spec, "#")); err == nil && spec[0] == '#' {
 		r = s.find(int32(n))
-	} else if m := s.tm; m != nil && len(spec) == 1 && strings.Contains("PEW", spec) {
-		r = s.find(map[string]int32{"P": m.P, "E": m.E, "W": m.W}[spec])
+	} else if spec == "P" && s.pm != nil {
+		r = s.find(s.pm.P)
+	} else if m := s.tm; m != nil && len(spec) == 1 && strings.Contains("EW", spec) {
+		r = s.find(map[string]int32{"E": m.E, "W": m.W}[spec])
 	} else if spec != "R" {
 		i := strings.LastIndexByte(spec, ':')
 		k, err := strconv.Atoi(spec[i+1:])
