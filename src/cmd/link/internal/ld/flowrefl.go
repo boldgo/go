@@ -487,6 +487,7 @@ type valCall struct {
 	iter    bool
 	ik      uint8      // with iter, what it yields
 	sig     loader.Sym // if not 0, the type of the funcs it calls
+	tmpl    bool       // the template model's: a second result is an error, which stops the execution
 
 	yield int32              // with iter, the valCall of the yield func
 	ysite int32              // with iter, the site that calls the yield func an lIter is given, or -1
@@ -1103,6 +1104,10 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 		res := make([]int32, nres)
 		for i := range res {
 			res[i] = s.newNode()
+			if vc.tmpl && i == 1 {
+				s.edge(res[i], s.tm.E)
+				continue
+			}
 			s.edge(res[i], vc.out)
 		}
 		call := s.calls[vc.c]
@@ -1110,7 +1115,7 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 		vc.sites[key] = d
 	}
 	s.call(d, fn, recv)
-	s.resultTypes(fn, vc.out)
+	s.resultTypes(fn, vc.out, vc.tmpl)
 }
 
 // paramHolds returns what param i of fn, which has nin params, can hold
@@ -1150,8 +1155,10 @@ func (s *flowSolver) paramType(fn loader.Sym, nin, i int32) (t loader.Sym, recv 
 }
 
 // resultTypes gives n the types of fn's results that are not interfaces:
-// the Values of them reflection gives have them.
-func (s *flowSolver) resultTypes(fn loader.Sym, n int32) {
+// the Values of them reflection gives have them. With tmpl, those of the
+// template evaluator's calls: it takes a Value result for what it holds,
+// and does not get an error.
+func (s *flowSolver) resultTypes(fn loader.Sym, n int32, tmpl bool) {
 	t, ok := s.funcType[fn]
 	if !ok {
 		t = s.mtypOf[fn]
@@ -1162,7 +1169,11 @@ func (s *flowSolver) resultTypes(fn loader.Sym, n int32) {
 	ldr, arch := s.ldr, s.ctxt.Arch
 	relocs := ldr.Relocs(t)
 	for i := 0; i < decodetypeFuncOutCount(arch, ldr.Data(t)); i++ {
-		if rt := decodetypeFuncOutType(ldr, arch, t, &relocs, i); rt != 0 && s.kind(rt) != abi.Interface {
+		rt := decodetypeFuncOutType(ldr, arch, t, &relocs, i)
+		if tmpl && (i == 1 || rt == s.valueT[0]) {
+			continue
+		}
+		if rt != 0 && s.kind(rt) != abi.Interface {
 			s.addLabel(n, s.typeLabel(rt))
 		}
 	}

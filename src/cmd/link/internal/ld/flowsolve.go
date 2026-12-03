@@ -98,6 +98,7 @@ const (
 	cValCall           // valCalls[a] calls the funcs of the node, or if b is not -1 the methods named b of the values at t
 	cMethOf            // the node has the types of methCalls[a]
 	cMethName          // the node has the names methCalls[a] looks up
+	cTmpl              // the node is what templates reach: see tmplModel
 )
 
 type fcons struct {
@@ -246,6 +247,7 @@ type flowSolver struct {
 	indirect   string                    // a template text entry used as a func value
 	tmplRefl   string                    // a template text entry or Execute reflection can call
 	tmplFuncs  string                    // a Funcs reflection can call
+	tm         *tmplModel                // the template evaluator's model, once a template can run
 	reflAll    map[loader.Sym]bool       // types reflection calls all exported methods of
 	funcType   map[loader.Sym]loader.Sym // a func's type, where it is converted to an interface
 	mtypOf     map[loader.Sym]loader.Sym // a method's type, without the receiver
@@ -2106,6 +2108,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 	}
 	sum := f.sum
 	node := func(a int64) int32 { return f.base + f.subst[a] }
+	if name := ldr.SymName(f.sym); tmplEval(name) {
+		if name == "text/template.(*Template).execute" {
+			s.tmplExecute(f, node)
+		}
+		return
+	}
 	sym := func(a int64) loader.Sym {
 		if a < 0 || int(a) >= len(f.syms) {
 			return 0
@@ -2942,6 +2950,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case cMethOf:
 			s.methAnyType(s.methCalls[c.a])
 			return
+		case cTmpl:
+			s.tm.dynamic("a template can see what reflection holds")
+			return
 		case cCopyFrom:
 			if l == s.rl {
 				s.copyToR(c.a)
@@ -3115,6 +3126,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.valCallLabel(s.valCalls[c.a], c, l)
 	case cMethOf:
 		s.methType(s.methCalls[c.a], l)
+	case cTmpl:
+		s.tmplLabel(l)
 	case cMethName:
 		switch lab.kind {
 		case lStr:
@@ -4418,6 +4431,9 @@ func (s *flowSolver) templates() (tr tmplReach) {
 				types[t] = true
 			}
 		}
+		if why == "" && s.tm != nil {
+			why = s.tm.why
+		}
 		if why != "" {
 			tr.dynamic = st.dynamic + " (" + why + ")"
 		}
@@ -4433,6 +4449,9 @@ func (s *flowSolver) templates() (tr tmplReach) {
 	}
 	if s.indirect != "" {
 		tr.dynamic = s.indirect
+	}
+	if s.tm != nil && s.tm.iter != "" {
+		tr.dynamic = s.tm.iter
 	}
 	texts := tr.texts
 	slices.Sort(texts)
