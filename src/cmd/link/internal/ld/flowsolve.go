@@ -99,6 +99,7 @@ const (
 	cMethOf            // the node has the types of methCalls[a]
 	cMethName          // the node has the names methCalls[a] looks up
 	cTmpl              // the node is what templates reach: see tmplModel
+	cPrint             // the node is what templates print: see tmplPrint
 )
 
 type fcons struct {
@@ -2961,6 +2962,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			// What templates see of R the closure of what they can see
 			// bounds.
 			return
+		case cPrint:
+			s.addLabel(s.tm.Pf, l)
+			return
 		case cCopyFrom:
 			if l == s.rl {
 				s.copyToR(c.a)
@@ -3136,6 +3140,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		s.methType(s.methCalls[c.a], l)
 	case cTmpl:
 		s.tmplLabel(l)
+	case cPrint:
+		s.tmplPrint(l)
 	case cMethName:
 		switch lab.kind {
 		case lStr:

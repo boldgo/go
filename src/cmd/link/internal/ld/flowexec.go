@@ -24,8 +24,8 @@ import (
 // that run code, and the funcs T holds. A call gets its args from T and
 // gives T its results, but for the error of a (value, error) call, which
 // stops the execution: that goes to E, and from there into the ExecError
-// the execution returns, as the writer's errors go to W. Printing is a
-// call of fmt.Fprint with the writer and what T holds.
+// the execution returns, as the writer's errors go to W. What templates
+// print, by the builtins or by the text, is P: see tmplPrint.
 //
 // The fields templates read and the methods they call are those of the
 // names their texts look up, or for the sets whose texts are not known,
@@ -33,10 +33,12 @@ import (
 // reflectTypes add them as the names and the closure grow.
 type tmplModel struct {
 	T, F, E, W int32
-	vc         *valCall
-	types      map[loader.Sym]bool  // the types whose fields T has
-	recvs      map[loader.Sym]int32 // by type, what of T a method of it gets
-	why        string               // what the model cannot follow
+	P, Pf      int32 // what templates print, and of it what fmt.Fprint prints
+	vc, pc     *valCall
+	types      map[loader.Sym]bool // the types whose fields T has
+	printed    map[loader.Sym]bool // the types whose fields P has
+	recvs      map[[2]int32]int32  // by node and type, what of the node a method of the type gets
+	why        string              // what the model cannot follow
 }
 
 // tmplEvalFuncs are the functions of text/template, besides the methods
@@ -88,7 +90,7 @@ func (s *flowSolver) tmplExecute(f *flowFunc, node func(int64) int32) {
 		m.why = "no fmt.Fprint, fmt.Errorf or ExecError"
 		return
 	}
-	d := s.site([]int32{node(1), slice(m.T)}, []int32{-1, m.W}, -1, false, f.sym)
+	d := s.site([]int32{node(1), slice(m.Pf)}, []int32{-1, m.W}, -1, false, f.sym)
 	s.call(d, fprint, -1)
 
 	// What fails is an ExecError, whose Err fmt.Errorf makes of the
@@ -112,10 +114,20 @@ func (s *flowSolver) tmplModel(caller loader.Sym) *tmplModel {
 	if s.tm != nil {
 		return s.tm
 	}
-	m := &tmplModel{T: s.newNode(), F: s.newNode(), E: s.newNode(), W: s.newNode(), types: map[loader.Sym]bool{}, recvs: map[loader.Sym]int32{}}
+	m := &tmplModel{T: s.newNode(), F: s.newNode(), E: s.newNode(), W: s.newNode(), P: s.newNode(), Pf: s.newNode(),
+		types: map[loader.Sym]bool{}, printed: map[loader.Sym]bool{}, recvs: map[[2]int32]int32{}}
 	s.tm = m
 	m.vc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: m.T, out: m.T, tmpl: true, ysite: -1, sites: map[[5]int32]int32{}}
 	s.valCalls = append(s.valCalls, m.vc)
+	// Format is given the printer.
+	pp := s.newNode()
+	if t := s.ldr.Lookup("type:*fmt.pp", 0); t != 0 {
+		s.addLabel(pp, s.typeLabel(t))
+	}
+	m.pc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: pp, out: s.newNode(), ysite: -1, sites: map[[5]int32]int32{}}
+	s.valCalls = append(s.valCalls, m.pc)
+	s.edge(m.T, m.P)
+	s.addCons(m.P, fcons{kind: cPrint})
 	s.addCons(m.F, fcons{kind: cValCall, a: m.vc.i, b: -1, t: -1})
 	s.addLabel(m.T, s.topStr)
 	s.addCons(m.T, fcons{kind: cTmpl})
@@ -136,14 +148,8 @@ func (s *flowSolver) tmplModel(caller loader.Sym) *tmplModel {
 	if !funcs {
 		m.why = "no execFuncs in text/template.common"
 	}
-	// The builtins that run code: printing, and the escapers, which
-	// print too. The others give back what T holds, or call the funcs it
-	// holds.
-	for _, name := range []string{"fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "text/template.HTMLEscaper", "text/template.JSEscaper", "text/template.URLQueryEscaper"} {
-		if fn := s.ldr.Lookup(name, abiInternalVer); fn != 0 {
-			s.addLabel(m.F, s.label(flabel{kind: lFunc, sym: fn}))
-		}
-	}
+	// The builtins print, or give back what T holds, or call the funcs
+	// it holds.
 	return m
 }
 
@@ -251,19 +257,97 @@ func (s *flowSolver) tmplMethods(t loader.Sym, names []int32, all bool) {
 			ok = slices.Contains(names, md.name)
 		}
 		if md.ifn != 0 && ok && exported(s.nameStr[md.name]) {
-			s.valCallFn(s.tm.vc, md.ifn, s.tmplRecv(t))
+			s.valCallFn(s.tm.vc, md.ifn, s.tmplRecv(s.tm.T, t))
 		}
 	}
 }
 
-// tmplRecv returns the node of what of T a method of type t gets.
-func (s *flowSolver) tmplRecv(t loader.Sym) int32 {
+// tmplRecv returns the node of what of node n a method of type t gets.
+func (s *flowSolver) tmplRecv(n int32, t loader.Sym) int32 {
 	m := s.tm
-	if r, ok := m.recvs[t]; ok {
+	k := [2]int32{n, int32(t)}
+	if r, ok := m.recvs[k]; ok {
 		return r
 	}
 	r := s.newNode()
-	m.recvs[t] = r
-	s.addCons(m.T, fcons{kind: cAssert, a: r, b: int32(t)})
+	m.recvs[k] = r
+	s.addCons(n, fcons{kind: cAssert, a: r, b: int32(t)})
 	return r
+}
+
+// printSigs are the methods fmt calls on what it prints, with their
+// types.
+var printSigs = map[string]string{
+	"Error":    "type:func() string",
+	"String":   "type:func() string",
+	"GoString": "type:func() string",
+	"Format":   "type:func(fmt.State, int32)",
+}
+
+// tmplPrint handles label l reaching P. fmt reads what it prints, and
+// calls the methods of printSigs of what it reads, but for what it reads
+// through an unexported field. What the model does not follow, fmt.Fprint
+// prints.
+func (s *flowSolver) tmplPrint(l int32) {
+	m := s.tm
+	lab := s.labels[l]
+	switch lab.kind {
+	case lObj:
+		for p := int32(0); p < 3; p++ {
+			if s.partName(lab.sym, p) != noPart {
+				s.edge(s.part(l, int(p)), m.P)
+			}
+		}
+		s.printType(lab.sym)
+	case lType:
+		s.printType(lab.sym)
+	case lBox:
+		s.edge(lab.node, m.P)
+	case lFunc, lMethod, lIMethod, lMade, lDict, lStr, lTopStr:
+	default:
+		s.addLabel(m.Pf, l)
+	}
+}
+
+// printType gives P what fmt reads in a value of type t: its exported
+// fields, its elements and what it points to, and calls the methods of
+// printSigs of t.
+func (s *flowSolver) printType(t loader.Sym) {
+	m := s.tm
+	if t == 0 || m.printed[t] {
+		return
+	}
+	m.printed[t] = true
+	if s.reflHandle(t) {
+		s.addLabel(m.Pf, s.typeLabel(t))
+		return
+	}
+	for _, md := range s.methodsOf(t) {
+		if sig, ok := printSigs[s.nameStr[md.name]]; ok && md.ifn != 0 && s.ldr.SymName(md.mtyp) == sig {
+			s.valCallFn(m.pc, md.ifn, s.tmplRecv(m.P, t))
+		}
+	}
+	ldr, arch := s.ldr, s.ctxt.Arch
+	switch s.kind(t) {
+	case abi.Struct:
+		key := s.typeKey(t)
+		for i := range decodetypeStructFieldCount(ldr, arch, t) {
+			if exported(decodetypeStructFieldName(ldr, arch, t, i)) {
+				s.edge(s.field(key, int32(i)), m.P)
+				s.printVal(decodetypeStructFieldType(s.ctxt, arch, t, i))
+			}
+		}
+	case abi.Slice, abi.Array, abi.Pointer:
+		s.printVal(s.elemOf(t))
+	case abi.Map:
+		s.printVal(s.keyOf(t))
+		s.printVal(s.elemOf(t))
+	}
+}
+
+// printVal gives P a value of type t.
+func (s *flowSolver) printVal(t loader.Sym) {
+	if k := s.kind(t); k != abi.Invalid && k != abi.Interface {
+		s.addLabel(s.tm.P, s.typeLabel(t))
+	}
 }
