@@ -5,6 +5,7 @@
 package ld
 
 import (
+	"fmt"
 	"internal/testenv"
 	"maps"
 	"os"
@@ -39,8 +40,6 @@ func TestFlowTemplates(t *testing.T) {
 		{"closuregeneric", false, nil, []string{"main.T"}},
 		{"closurerefl", false, nil, []string{"main.U", "main.W"}},
 		{"closuregetter", false, nil, []string{"main.U", "main.W"}},
-		{"setsprint", false, nil, []string{"main.T"}},
-		{"setsfuncs", false, nil, []string{"main.T"}},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -78,6 +77,44 @@ func TestFlowTemplates(t *testing.T) {
 				if !slices.Contains(types, typ) {
 					t.Errorf("types %q lack %q", types, typ)
 				}
+			}
+		})
+	}
+}
+
+func TestFlowTemplatesSummarized(t *testing.T) {
+	// The programs print more values than ifaceSumAt with fmt, whose reads
+	// of them R then holds.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	var many strings.Builder
+	for i := range ifaceSumAt + 100 {
+		fmt.Fprintf(&many, "\t\t[]int{%d},\n", i)
+	}
+	for _, name := range []string{"setsprint", "setsfuncs"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, err := os.ReadFile(filepath.Join("testdata", "flowtmpl", name+".go"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := filepath.Join(tmpdir, name+".go")
+			if err := os.WriteFile(src, []byte(strings.Replace(string(b), "\t\t// many\n", many.String(), 1)), 0o666); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(tmpdir, name+".names")
+			cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-flowsolve=1 -flownames="+out, "-o", filepath.Join(tmpdir, name+".exe"), src)
+			if b, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+			}
+			b, err = os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(b), "# dynamic") || !strings.Contains(string(b), "# type: main.T\n") {
+				t.Errorf("names:\n%s", b)
 			}
 		})
 	}
