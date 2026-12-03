@@ -903,38 +903,91 @@ func (s *flowSolver) iterOf(vc *valCall, src int32) {
 // derived from its Value, and what the funcs that Value holds yield; or
 // for the other iterators, what iterOf gives.
 func (s *flowSolver) iterCall(yield int32, vc *valCall) {
-	if vc.ysite < 0 {
-		v := s.newNode()
-		s.edge(vc.in, v)
-		s.addLabel(v, s.derivedL)
-		s.edge(s.valCalls[vc.yield].in, v)
-		var args []int32
-		switch vc.ik {
-		case ikSeq:
-			args = []int32{v}
-		case ikSeq2:
-			args = []int32{v, v}
-		case ikVFields:
-			args = []int32{s.newNode(), v}
-		case ikVMethods:
-			args = []int32{s.newNode(), vc.out}
-		case ikTFields, ikTMethods:
-			args = []int32{s.newNode()}
-		default:
-			args = []int32{vc.out}
-		}
-		call := s.calls[vc.c]
-		vc.ysite = s.site(args, []int32{-1}, -1, call.refl, call.caller)
+	if s.yields == nil {
+		s.yields = map[[2]int32]bool{}
+		s.yieldN = map[int32]int32{}
+		s.iterSums = map[[2]int32]*iterSum{}
 	}
 	k := [2]int32{yield, vc.i}
 	if s.yields[k] {
 		return
 	}
-	if s.yields == nil {
-		s.yields = map[[2]int32]bool{}
-	}
 	s.yields[k] = true
+	if s.yieldN[yield]++; s.yieldN[yield] > iterSumAt {
+		site := s.iterSumOf(vc)
+		if k := [2]int32{yield, -1 - site}; !s.yields[k] {
+			s.yields[k] = true
+			s.addCons(yield, fcons{kind: cCallFunc, a: site})
+		}
+		return
+	}
+	if vc.ysite < 0 {
+		v := s.newNode()
+		s.edge(vc.in, v)
+		s.addLabel(v, s.derivedL)
+		s.edge(s.valCalls[vc.yield].in, v)
+		call := s.calls[vc.c]
+		vc.ysite = s.site(s.yieldArgs(vc.ik, v, vc.out), []int32{-1}, -1, call.refl, call.caller)
+	}
 	s.addCons(yield, fcons{kind: cCallFunc, a: vc.ysite})
+}
+
+// iterSumAt is how many iterators can call a yield func each through a
+// site of its own; past it, the yield func gets what all iterators of a
+// kind yield. Many call one where iterators reach a func value that many
+// get, and a site for each would bind each yield func once per iterator.
+const iterSumAt = 8
+
+// An iterSum is the site that calls a yield func with what all iterators
+// of a kind yield: the Values derived from what they are given, v, and
+// what their funcs yield, out; fed by the valCalls in fed.
+type iterSum struct {
+	site, v, out int32
+	fed          map[int32]bool
+}
+
+// iterSumOf returns the site that calls a yield func with what all the
+// iterators of the kind of vc yield, which vc then feeds.
+func (s *flowSolver) iterSumOf(vc *valCall) int32 {
+	call := s.calls[vc.c]
+	k := [2]int32{int32(vc.ik), 0}
+	if call.refl {
+		k[1] = 1
+	}
+	g, ok := s.iterSums[k]
+	if !ok {
+		g = &iterSum{v: s.newNode(), out: s.newNode(), fed: map[int32]bool{}}
+		s.addLabel(g.v, s.derivedL)
+		g.site = s.site(s.yieldArgs(vc.ik, g.v, g.out), []int32{-1}, -1, call.refl, call.caller)
+		s.iterSums[k] = g
+	}
+	if !g.fed[vc.i] {
+		g.fed[vc.i] = true
+		s.edge(vc.in, g.v)
+		s.edge(s.valCalls[vc.yield].in, g.v)
+		s.edge(vc.out, g.out)
+	}
+	return g.site
+}
+
+// yieldArgs returns the args an iterator of kind ik calls its yield func
+// with: v, the Values derived from what it is given, for each Value it
+// yields, out, what the funcs it is given yield, and nothing known for
+// the others.
+func (s *flowSolver) yieldArgs(ik uint8, v, out int32) []int32 {
+	switch ik {
+	case ikSeq:
+		return []int32{v}
+	case ikSeq2:
+		return []int32{v, v}
+	case ikVFields:
+		return []int32{s.newNode(), v}
+	case ikVMethods:
+		return []int32{s.newNode(), out}
+	case ikTFields, ikTMethods:
+		return []int32{s.newNode()}
+	}
+	return []int32{out}
 }
 
 // A reflValKey is a function of reflect called through Values: with a

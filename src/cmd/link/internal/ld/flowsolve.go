@@ -213,7 +213,9 @@ type flowSolver struct {
 	valTypes        []*valType
 	mapOfs          []*mapOf
 	valCalls        []*valCall
-	yields          map[[2]int32]bool // the nodes of yield funcs each iterator is called with, by node and valCall
+	yields          map[[2]int32]bool     // the nodes of yield funcs each iterator is called with, by node and valCall or summary site
+	yieldN          map[int32]int32       // by the node of a yield func, how many iterators call it
+	iterSums        map[[2]int32]*iterSum // by iterator kind and refl, the site that calls yield funcs with what all of them yield
 	reflVals        map[reflValKey]*reflVal
 	reflRecv        map[[2]int32]int32 // by site and func of reflect, the receiver of its calls
 	methCalls       []*methCall
@@ -3035,8 +3037,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case lMade:
 			s.madeCall(c.a, s.valCalls[lab.node])
 		case lIter:
-			if args := s.calls[c.a].args; len(args) > 0 && args[0] >= 0 {
-				s.iterCall(args[0], s.valCalls[lab.node])
+			// An iterator takes the yield func and gives nothing.
+			if call := s.calls[c.a]; len(call.args) == 1 && call.args[0] >= 0 && len(call.results) == 0 {
+				s.iterCall(call.args[0], s.valCalls[lab.node])
 			}
 		case lIMethod:
 			key := [2]int32{c.a, l}
