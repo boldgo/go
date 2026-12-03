@@ -494,7 +494,7 @@ type valCall struct {
 
 	yield int32              // with iter, the valCall of the yield func
 	ysite int32              // with iter, the site that calls the yield func an lIter is given, or -1
-	sites map[[4]int32]int32 // by args, results, variadic type and what the args hold, the site that calls a func
+	sites map[[5]int32]int32 // by args, results, variadic type and what the args and results hold, the site that calls a func
 }
 
 // The functions of reflect that call the funcs they are given.
@@ -597,7 +597,7 @@ func closureOf(name string) (string, bool) {
 // calls a func it is given or gives an iterator, op, and reports whether
 // it gave its first result.
 func (s *flowSolver) callVal(c int32, fn loader.Sym, op int, args, results []int32) bool {
-	vc := &valCall{i: int32(len(s.valCalls)), c: c, ysite: -1, sites: map[[4]int32]int32{}}
+	vc := &valCall{i: int32(len(s.valCalls)), c: c, ysite: -1, sites: map[[5]int32]int32{}}
 	var fv int32
 	switch op {
 	case vcCall, vcCallSlice:
@@ -626,7 +626,7 @@ func (s *flowSolver) callVal(c int32, fn loader.Sym, op int, args, results []int
 		}
 		vc.in, vc.out = s.newNode(), s.newNode()
 		s.edge(args[0], vc.in)
-		y := &valCall{i: vc.i + 1, c: c, made: true, in: s.newNode(), out: s.newNode(), ysite: -1, sites: map[[4]int32]int32{}}
+		y := &valCall{i: vc.i + 1, c: c, made: true, in: s.newNode(), out: s.newNode(), ysite: -1, sites: map[[5]int32]int32{}}
 		vc.yield = y.i
 		s.valCalls = append(s.valCalls, vc, y)
 		s.addLabel(results[0], s.label(flabel{kind: lIter, node: vc.i}))
@@ -661,7 +661,7 @@ func (s *flowSolver) callVal(c int32, fn loader.Sym, op int, args, results []int
 			case recv || pt != 0 && !s.funcKind(pt):
 				continue
 			case pt != 0:
-				pv := &valCall{i: int32(len(s.valCalls)), c: c, any: true, sig: pt, ysite: -1, sites: map[[4]int32]int32{}}
+				pv := &valCall{i: int32(len(s.valCalls)), c: c, any: true, sig: pt, ysite: -1, sites: map[[5]int32]int32{}}
 				s.valCalls = append(s.valCalls, pv)
 				s.addCons(a, fcons{kind: cValCall, a: pv.i, b: -1, t: -1})
 				continue
@@ -843,7 +843,7 @@ func (s *flowSolver) madeSite(vc *valCall, fn loader.Sym, recv int32) {
 // madeSiteOf returns the site that calls the func of what MakeFunc made
 // at vc.
 func (s *flowSolver) madeSiteOf(vc *valCall) int32 {
-	key := [4]int32{-1}
+	key := [5]int32{-1}
 	d, ok := vc.sites[key]
 	if !ok {
 		in := s.newNode()
@@ -872,7 +872,7 @@ func (s *flowSolver) iterSite(vc *valCall, fn loader.Sym, recv int32) {
 // iterSiteOf returns the site that calls the funcs of the Value of
 // Value.Seq or Seq2 at vc as iterators.
 func (s *flowSolver) iterSiteOf(vc *valCall) int32 {
-	key := [4]int32{-2}
+	key := [5]int32{-2}
 	d, ok := vc.sites[key]
 	if !ok {
 		y := s.newNode()
@@ -1033,7 +1033,7 @@ func (s *flowSolver) reflValCall(vc *valCall, fn loader.Sym, recv int32) {
 	}
 	sv, ok := s.reflVals[k]
 	if !ok {
-		sv = &reflVal{valCall{i: -1, c: vc.c, in: s.newNode(), out: s.newNode(), slice: vc.slice, sites: map[[4]int32]int32{}}, -1}
+		sv = &reflVal{valCall{i: -1, c: vc.c, in: s.newNode(), out: s.newNode(), slice: vc.slice, sites: map[[5]int32]int32{}}, -1}
 		if recv >= 0 {
 			sv.recv = s.newNode()
 		}
@@ -1081,7 +1081,14 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 	for i, h := range holds[:min(len(holds), 15)] {
 		hk |= int32(h) << (2 * i)
 	}
-	key := [4]int32{int32(nargs), int32(nres), int32(vt), hk}
+	// A result of its declared type holds only what one can, whatever
+	// the callee's node of it is one with.
+	rholds := s.resultHolds(fn, nres)
+	rk := int32(0)
+	for i, h := range rholds[:min(len(rholds), 10)] {
+		rk |= int32(h) << (3 * i)
+	}
+	key := [5]int32{int32(nargs), int32(nres), int32(vt), hk, rk}
 	d, ok := vc.sites[key]
 	if !ok {
 		// A node for each arg and result, as the callee's can be one
@@ -1107,6 +1114,9 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 		res := make([]int32, nres)
 		for i := range res {
 			res[i] = s.newNode()
+			if i < 10 && i < len(rholds) && rholds[i] != holdAny {
+				s.setHolds(res[i], rholds[i], 0)
+			}
 			if vc.tmpl && i == 1 {
 				s.edge(res[i], s.tm.E)
 				continue
@@ -1119,6 +1129,31 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 	}
 	s.call(d, fn, recv)
 	s.resultTypes(fn, vc.out, vc.tmpl)
+}
+
+// resultHolds returns what each of the nres results of fn can hold by its
+// type: holdStr, holdNone or holdFunc, or else holdAny.
+func (s *flowSolver) resultHolds(fn loader.Sym, nres int) []uint8 {
+	t, ok := s.funcType[fn]
+	if !ok {
+		t = s.mtypOf[fn]
+	}
+	if t == 0 || s.kind(t) != abi.Func {
+		return nil
+	}
+	ldr, arch := s.ldr, s.ctxt.Arch
+	if decodetypeFuncOutCount(arch, ldr.Data(t)) != nres {
+		return nil
+	}
+	relocs := ldr.Relocs(t)
+	hs := make([]uint8, nres)
+	for i := range hs {
+		switch h, _ := s.typeHolds(decodetypeFuncOutType(ldr, arch, t, &relocs, i)); h {
+		case holdStr, holdNone, holdFunc:
+			hs[i] = h
+		}
+	}
+	return hs
 }
 
 // paramHolds returns what param i of fn, which has nin params, can hold

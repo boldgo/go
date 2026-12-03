@@ -114,7 +114,7 @@ func (s *flowSolver) tmplModel(caller loader.Sym) *tmplModel {
 	}
 	m := &tmplModel{T: s.newNode(), F: s.newNode(), E: s.newNode(), W: s.newNode(), types: map[loader.Sym]bool{}, recvs: map[loader.Sym]int32{}}
 	s.tm = m
-	m.vc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: m.T, out: m.T, tmpl: true, ysite: -1, sites: map[[4]int32]int32{}}
+	m.vc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: m.T, out: m.T, tmpl: true, ysite: -1, sites: map[[5]int32]int32{}}
 	s.valCalls = append(s.valCalls, m.vc)
 	s.addCons(m.F, fcons{kind: cValCall, a: m.vc.i, b: -1, t: -1})
 	s.addLabel(m.T, s.topStr)
