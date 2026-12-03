@@ -285,6 +285,9 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: v})
 		case j > 0 || op == reflRead || op == reflWrite || op == reflSetStr || op == reflSetNum || op == reflSetKey || op == reflSetElem || op == reflReset:
 			s.reflResult(fn, j, r, args)
+		case op == reflZero && s.reflName(fn) == "Zero" && len(args) > 0 && args[0] >= 0 && s.rtypes[0] != 0:
+			// Of the type its Type describes.
+			s.addCons(args[0], fcons{kind: cDesc, a: r, b: dZero})
 		case op == reflZero:
 			s.addLabel(r, s.opaqueL)
 		case op == reflIface && src >= 0:

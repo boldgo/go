@@ -3677,6 +3677,9 @@ func (s *flowSolver) namer() func(int32) string {
 	}
 	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
 	special := map[int32]string{s.R: "R", s.O: "O", s.panics: "panics", s.Rs: "Rs"}
+	if m := s.tm; m != nil {
+		special[m.T], special[m.F], special[m.E], special[m.W] = "template T", "template F", "template E", "template W"
+	}
 	for k, n := range s.rsTyped {
 		special[n] = fmt.Sprintf("Rs part %d of %s", k[0], s.nameStr[k[1]])
 	}
@@ -3872,7 +3875,8 @@ func (s *flowSolver) describe(l int32) string {
 // there: the chains of edges from where it entered, through nodes that
 // all hold it. The label is the first whose description contains the
 // text after @, or the first type. With "func:node/part@label", it traces
-// that part of the first container the node holds; "R@label" traces R.
+// that part of the first container the node holds; "R@label" traces R,
+// and "T@label" what templates reach.
 func (s *flowSolver) trace(spec string) {
 	want := ""
 	if i := strings.IndexByte(spec, '@'); i >= 0 {
@@ -3886,6 +3890,8 @@ func (s *flowSolver) trace(spec string) {
 	r := s.find(s.R)
 	if n, err := strconv.Atoi(strings.TrimPrefix(spec, "#")); err == nil && spec[0] == '#' {
 		r = s.find(int32(n))
+	} else if spec == "T" && s.tm != nil {
+		r = s.find(s.tm.T)
 	} else if spec != "R" {
 		i := strings.LastIndexByte(spec, ':')
 		k, err := strconv.Atoi(spec[i+1:])
