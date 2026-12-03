@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 // Data decoded from JSON into an any, for a text that is not known, while
-// other decoding writes a struct: the text sees only JSON values.
+// other decoding writes a struct: the text sees only JSON values, and no
+// json.Number, which only the Decoder that UseNumber set gives.
 
 package main
 
@@ -23,7 +24,9 @@ func main() {
 		panic(err)
 	}
 	var t T
-	json.NewDecoder(os.Stdin).Decode(&t)
+	d := json.NewDecoder(os.Stdin)
+	d.UseNumber()
+	d.Decode(&t)
 	template.Must(template.New("a").Parse(os.Args[1])).Execute(os.Stdout, data)
 	println(t.Hidden())
 }

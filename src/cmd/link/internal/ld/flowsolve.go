@@ -270,9 +270,9 @@ type flowSolver struct {
 	concats    []fconcat
 	strSeeds   [][2]int32 // node and string label of each string source
 	jsonOuts   []jsonOut
-	jsonV      int32          // the JSON values decoding stores, once jsonLabels is not nil
+	jsonV      map[bool]int32 // the JSON values decoding stores, by whether they hold json.Number
 	jsonLabels map[int32]bool // jsonV's labels
-	jsonUnm    uint8          // 0 not known yet, 1 if no Unmarshalers can be given, 2 if they can
+	json       jsonInfo
 	reflNames  map[int32]bool // names reflection calls methods by
 	waiting    map[flowLater]bool
 	stats      struct{ mismatch, nosum, unions, cycles int }
@@ -2741,7 +2741,7 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		p := f.base + int32(off+i)
 		switch {
 		case s.jsonDecode(fn, off+i):
-			s.jsonBind(a, p, f.byref[off+i])
+			s.jsonBind(a, p, f.byref[off+i], s.jsonNumber(fn, call.caller))
 		case f.byref[off+i]:
 			s.union(a, p)
 		default:

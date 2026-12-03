@@ -24,7 +24,7 @@ func TestFlowTemplates(t *testing.T) {
 		src     string
 		dynamic bool
 		names   []string // if not dynamic
-		types   []string // some of the types, if not dynamic
+		types   []string // some of the types, if not dynamic; with a "!", one it lacks
 	}{
 		{"sets", false, []string{"Run"}, nil},
 		{"setshtml", false, []string{"Run"}, nil},
@@ -41,7 +41,8 @@ func TestFlowTemplates(t *testing.T) {
 		{"closuregetter", false, nil, []string{"main.U", "main.W"}},
 		{"setsfuncs", false, nil, []string{"main.T"}},
 		{"textslice", false, []string{"Name", "Other", "Version"}, nil},
-		{"setsjson", false, nil, []string{"map[string]interface {}", "[]interface {}", "float64", "bool"}},
+		{"setsjson", false, nil, []string{"map[string]interface {}", "[]interface {}", "float64", "bool", "!encoding/json.Number"}},
+		{"setsjsonnum", false, nil, []string{"encoding/json.Number", "float64"}},
 		{"setsjsonptr", true, nil, nil},
 	}
 	for _, test := range tests {
@@ -77,6 +78,12 @@ func TestFlowTemplates(t *testing.T) {
 				t.Errorf("names %q, want %q", names, test.names)
 			}
 			for _, typ := range test.types {
+				if typ, ok := strings.CutPrefix(typ, "!"); ok {
+					if slices.Contains(types, typ) {
+						t.Errorf("types %q have %q", types, typ)
+					}
+					continue
+				}
 				if !slices.Contains(types, typ) {
 					t.Errorf("types %q lack %q", types, typ)
 				}

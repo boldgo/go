@@ -8,12 +8,13 @@ import (
 	"cmd/internal/flowsum"
 	"cmd/link/internal/loader"
 	"internal/abi"
+	"slices"
 )
 
 // Decoding JSON into an empty interface that is nil stores a JSON value
-// in it: a bool, float64, string, a json.Number if Decoder.UseNumber can
-// run, or a []any or map[string]any of JSON values. Into one that holds a JSON value it
-// merges, which gives JSON values too. Bound to the decoder's summary,
+// in it: a bool, float64, string, a json.Number for a Decoder that
+// UseNumber set, or a []any or map[string]any of JSON values. Into one
+// that holds a JSON value it merges, which gives JSON values too. Bound to the decoder's summary,
 // the interface would hold what any decoding writes anywhere, so a call
 // whose out arg points only at empty interfaces that hold only JSON
 // values is not bound for that arg: the interfaces get jsonVal's labels.
@@ -31,7 +32,15 @@ var jsonDecodes = map[string]bool{
 type jsonOut struct {
 	arg, param int32
 	byref      bool
+	number     bool
 	bound      bool
+}
+
+type jsonInfo struct {
+	known  bool
+	unm    bool       // Unmarshalers can be given as options
+	number uint8      // 0 if UseNumber cannot run, 1 if only dec's Decode can give a json.Number, 2 if any decoding can
+	dec    loader.Sym // encoding/json.(*Decoder).Decode
 }
 
 // jsonDecode reports whether param p of fn is the out arg of a decoding
@@ -40,17 +49,36 @@ func (s *flowSolver) jsonDecode(fn loader.Sym, p int) bool {
 	if p != 1 || !jsonDecodes[s.ldr.SymName(fn)] {
 		return false
 	}
-	if s.jsonUnm == 0 {
-		s.jsonUnm = 1
-		if t := s.ldr.Lookup("go:itab.*encoding/json/v2.unmarshalersOption,encoding/json/internal/jsonopts.Options", 0); t != 0 && s.ldr.AttrReachable(t) {
-			s.jsonUnm = 2
+	j := &s.json
+	if !j.known {
+		ldr := s.ldr
+		j.known = true
+		t := ldr.Lookup("go:itab.*encoding/json/v2.unmarshalersOption,encoding/json/internal/jsonopts.Options", 0)
+		j.unm = t != 0 && ldr.AttrReachable(t)
+		num := ldr.Lookup("encoding/json.(*Decoder).UseNumber", abiInternalVer)
+		j.dec = ldr.Lookup("encoding/json.(*Decoder).Decode", abiInternalVer)
+		in := s.inlined(num, j.dec)
+		switch {
+		case num == 0 || !ldr.AttrReachable(num) && !in[num]:
+		case in[j.dec]:
+			j.number = 2
+		default:
+			j.number = 1
 		}
 	}
-	return s.jsonUnm == 1
+	return !j.unm
 }
 
-func (s *flowSolver) jsonBind(arg, param int32, byref bool) {
-	s.jsonOuts = append(s.jsonOuts, jsonOut{arg: arg, param: param, byref: byref})
+// jsonNumber reports whether a decoding by fn called in caller can give a
+// json.Number: UseNumber sets it in the Decoder's options, which only its
+// Decode passes on.
+func (s *flowSolver) jsonNumber(fn, caller loader.Sym) bool {
+	j := &s.json
+	return j.number == 2 || j.number == 1 && (fn == j.dec || caller == j.dec || caller == 0)
+}
+
+func (s *flowSolver) jsonBind(arg, param int32, byref, number bool) {
+	s.jsonOuts = append(s.jsonOuts, jsonOut{arg: arg, param: param, byref: byref, number: number})
 	s.addCons(arg, fcons{kind: cJSONOut, a: int32(len(s.jsonOuts) - 1)})
 }
 
@@ -66,7 +94,7 @@ func (s *flowSolver) jsonOutLabel(c fcons, l int32) {
 	case c.kind == cJSONOut && lab.kind == lType && s.anyPtr(lab.sym):
 		return
 	case c.kind == cJSONOut && lab.kind == lBox:
-		s.edge(s.jsonVal(), lab.node)
+		s.edge(s.jsonVal(o.number), lab.node)
 		s.addCons(lab.node, fcons{kind: cJSONIn, a: c.a})
 		return
 	case c.kind == cJSONIn && s.jsonLabels[l]:
@@ -89,17 +117,21 @@ func (s *flowSolver) anyPtr(t loader.Sym) bool {
 	return s.kind(e) == abi.Interface && len(s.imethods(e)) == 0
 }
 
-// jsonVal returns the node of the JSON values decoding stores.
-func (s *flowSolver) jsonVal() int32 {
-	if s.jsonLabels != nil {
-		return s.jsonV
+// jsonVal returns the node of the JSON values decoding stores, with
+// json.Number if number.
+func (s *flowSolver) jsonVal(number bool) int32 {
+	if j, ok := s.jsonV[number]; ok {
+		return j
 	}
 	j := s.newNode()
-	s.jsonV = j
-	s.jsonLabels = map[int32]bool{}
+	if s.jsonV == nil {
+		s.jsonV = map[bool]int32{}
+		s.jsonLabels = map[int32]bool{}
+	}
+	s.jsonV[number] = j
 	s.strSeeds = append(s.strSeeds, [2]int32{j, s.topStr})
 	names := []string{"bool", "float64", "string", "[]interface {}", "map[string]interface {}"}
-	if s.callable("encoding/json.(*Decoder).UseNumber") {
+	if number {
 		names = append(names, "encoding/json.Number")
 	}
 	for _, name := range names {
@@ -129,17 +161,10 @@ func (s *flowSolver) jsonVal() int32 {
 	return j
 }
 
-// callable reports whether the function named name can run: it is
-// reachable, or inlined in a function that is.
-func (s *flowSolver) callable(name string) bool {
+// inlined returns which of fns are inlined in a reachable function.
+func (s *flowSolver) inlined(fns ...loader.Sym) map[loader.Sym]bool {
 	ldr := s.ldr
-	fn := ldr.Lookup(name, abiInternalVer)
-	if fn == 0 {
-		return false
-	}
-	if ldr.AttrReachable(fn) {
-		return true
-	}
+	in := map[loader.Sym]bool{}
 	for t := loader.Sym(1); t < loader.Sym(ldr.NSym()); t++ {
 		if !ldr.AttrReachable(t) || !ldr.SymType(t).IsText() {
 			continue
@@ -150,10 +175,10 @@ func (s *flowSolver) callable(name string) bool {
 		}
 		fi.Preload()
 		for i := range int(fi.NumInlTree()) {
-			if fi.InlTree(i).Func == fn {
-				return true
+			if f := fi.InlTree(i).Func; f != 0 && slices.Contains(fns, f) {
+				in[f] = true
 			}
 		}
 	}
-	return false
+	return in
 }
