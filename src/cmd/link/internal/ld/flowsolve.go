@@ -255,6 +255,7 @@ type flowSolver struct {
 	tm         *tmplModel                // the template evaluator's model, once a template can run
 	pm         *printModel               // fmt's print model, once fmt can print
 	printFns   map[loader.Sym]int        // see printArgs
+	copyFns    map[loader.Sym]bool       // see mapsCopy
 	recvs      map[[2]int32]int32        // by node and type, what of the node a method of the type gets
 	reflAll    map[loader.Sym]bool       // types reflection calls all exported methods of
 	funcType   map[loader.Sym]loader.Sym // a func's type, where it is converted to an interface
@@ -373,6 +374,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.canons = map[loader.Sym]int32{}
 	s.payloads = map[loader.Sym]*payload{}
 	s.shaped = map[loader.Sym]bool{}
+	s.copyFns = map[loader.Sym]bool{}
 	s.rsubs = map[loader.Sym][]int32{}
 	s.wsetOf = map[loader.Sym]*wset{}
 	if os.Getenv("FLOWWHY_EDGES") != "" {
@@ -2728,6 +2730,10 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		s.tmplCalls = append(s.tmplCalls, tc)
 		s.tmplCall(tc)
 	}
+	if s.mapsCopy(fn) && len(call.args) == 3 {
+		s.copyMap(call.args[1], call.args[2])
+		return
+	}
 	f := s.fn(fn)
 	if f == nil {
 		s.stats.nosum++
@@ -2793,6 +2799,30 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		} else {
 			s.edge(p, r)
 		}
+	}
+}
+
+// mapsCopy reports whether fn is an instance of maps.Copy. Its instances
+// of a shape are one function, which would give the maps every call
+// copies to what all copy from.
+func (s *flowSolver) mapsCopy(fn loader.Sym) bool {
+	r, ok := s.copyFns[fn]
+	if !ok {
+		r = strings.HasPrefix(s.ldr.SymName(fn), "maps.Copy[")
+		s.copyFns[fn] = r
+	}
+	return r
+}
+
+// copyMap gives the maps at dst the keys and values of those at src.
+func (s *flowSolver) copyMap(dst, src int32) {
+	if dst < 0 || src < 0 {
+		return
+	}
+	for _, p := range []int32{flowsum.PartKey, flowsum.PartVal} {
+		n := s.newNode()
+		s.addCons(src, fcons{kind: cLoad, a: n, b: p, t: -1})
+		s.addCons(dst, fcons{kind: cStore, a: n, b: p, t: -1})
 	}
 }
 
