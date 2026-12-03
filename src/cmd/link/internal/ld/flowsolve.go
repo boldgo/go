@@ -287,6 +287,7 @@ type flowSolver struct {
 	canons     map[loader.Sym]int32 // by type, the label typedR gives
 	hasRl      []bool               // per root: it has R's label
 	payloads   map[loader.Sym]*payload
+	shaped     map[loader.Sym]bool
 	payloadTs  []loader.Sym // the types with methods, once needed
 
 	start, deadline, report time.Time
@@ -371,6 +372,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.hcanon = map[int32]loader.Sym{}
 	s.canons = map[loader.Sym]int32{}
 	s.payloads = map[loader.Sym]*payload{}
+	s.shaped = map[loader.Sym]bool{}
 	s.rsubs = map[loader.Sym][]int32{}
 	s.wsetOf = map[loader.Sym]*wset{}
 	if os.Getenv("FLOWWHY_EDGES") != "" {
@@ -1665,17 +1667,25 @@ type payload struct {
 }
 
 // A contSig is the kind and the element and key types of a container
-// type, which converting it keeps. Shaped code makes containers of no
-// type.
+// type, which converting it keeps.
 type contSig struct {
 	k      abi.Kind
 	e, key loader.Sym
 }
 
-// contSig returns the sig of container type t, if it is known.
+// contSig returns the sig of container type t, if it is known: shaped
+// code makes containers of shape types, which stand for others.
 func (s *flowSolver) contSig(t loader.Sym) (contSig, bool) {
 	c := contSig{k: s.kind(t), e: s.elemOf(t), key: s.keyOf(t)}
-	return c, s.kind(c.e) != abi.Invalid && (c.k != abi.Map || s.kind(c.key) != abi.Invalid)
+	if s.kind(c.e) == abi.Invalid || c.k == abi.Map && s.kind(c.key) == abi.Invalid {
+		return c, false
+	}
+	shaped, ok := s.shaped[t]
+	if !ok {
+		shaped = strings.Contains(s.ldr.SymName(t), "go.shape.")
+		s.shaped[t] = shaped
+	}
+	return c, !shaped
 }
 
 // payloadFor returns the payload of what passes an assertion to type t:
@@ -1725,6 +1735,12 @@ func (s *flowSolver) payloadOf(t loader.Sym, p *payload, depth int) {
 		}
 	case abi.Struct:
 		if s.handle(t) {
+			p.all = true
+		}
+	case abi.Array:
+		if depth < 4 {
+			s.payloadOf(s.elemOf(t), p, depth+1)
+		} else {
 			p.all = true
 		}
 	case abi.Pointer:
