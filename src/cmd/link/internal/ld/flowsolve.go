@@ -219,6 +219,7 @@ type flowSolver struct {
 	methCalls       []*methCall
 	reflClos        map[string][]loader.Sym  // reflect's closures, by the function they are in
 	fnTypes         map[loader.Sym]bool      // holdsFunc of each type asked
+	nameTypes       map[int32]loader.Sym     // by the name of a type, its symbol, or 0
 	compT           map[compKey][]loader.Sym // by type and depth, what compTypes returns
 	compD           map[compKey][]int32      // by type and depth, what compDescs returns
 	derivedL        int32
@@ -324,7 +325,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		imeths: map[loader.Sym][]fmethod{}, impl: map[loader.Sym]*implBits{}, data: map[int32]int32{},
 		partNames: map[[2]int32]int32{},
 		dictRel:   map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
-		reflF: map[loader.Sym]uint8{}, fnTypes: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
+		reflF: map[loader.Sym]uint8{}, fnTypes: map[loader.Sym]bool{}, nameTypes: map[int32]loader.Sym{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, wCalls: map[int32]bool{}, topNames: map[topName]bool{}, derived: map[[2]int32]int32{},
 		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
 		tmplAPIs: map[loader.Sym]string{}, rsTyped: map[[2]int32]int32{}, rsOpen: map[int32][]int32{},
@@ -860,11 +861,12 @@ func (s *flowSolver) field(key, i int32) int32 {
 	switch {
 	case s.descField(k, i):
 		s.edge(n, s.O)
-	case s.unsafeKeys[k]:
-		s.joinR(n)
 	case s.reflKey(k):
+		// reflect's own memory, unsafe or not, is reflection's.
 		s.edge(n, s.O)
 		s.addLabel(n, s.rl)
+	case s.unsafeKeys[k]:
+		s.joinR(n)
 	case s.reflField(k, i):
 		s.edge(n, s.O)
 	}
@@ -938,7 +940,7 @@ func (s *flowSolver) structConv(a, b int32) {
 	delete(s.keyFields, rb)
 	if s.unsafeKeys[rb] && !s.unsafeKeys[ra] {
 		s.unsafeKey(ra)
-	} else if s.unsafeKeys[ra] {
+	} else if s.unsafeKeys[ra] && !s.reflKey(ra) {
 		for _, i := range s.keyFields[ra] {
 			if !s.descField(ra, i) {
 				s.joinR(s.fields[[2]int32{ra, i}])
@@ -1004,7 +1006,7 @@ func (s *flowSolver) unsafeKey(k int32) {
 	}
 	s.unsafeKeys[k] = true
 	for _, i := range s.keyFields[k] {
-		if !s.descField(k, i) {
+		if !s.descField(k, i) && !s.reflKey(k) {
 			s.joinR(s.fields[[2]int32{k, i}])
 		}
 	}
@@ -2303,7 +2305,14 @@ func (s *flowSolver) ops(f *flowFunc) {
 			if !unsafeR && a[2] == 0 {
 				continue
 			}
-			if a[0] != 0 {
+			if a[0] != 0 && inReflect {
+				// reflect's own memory: its code reads R's values from it
+				// and what it stores there reflection only observes; what
+				// it gives back is what the model of its API gives.
+				n := node(a[0] - 1)
+				s.edge(n, s.O)
+				s.addLabel(n, s.rl)
+			} else if a[0] != 0 {
 				s.joinR(node(a[0] - 1))
 			}
 			if a[1] != 0 {
@@ -2792,6 +2801,41 @@ func (s *flowSolver) assertR(l int32, t loader.Sym) int32 {
 	return ra
 }
 
+// typedLoad returns the label of what of R a load from R's containers
+// of the type named name gives: typedRl of the type.
+func (s *flowSolver) typedLoad(name int32) int32 {
+	if name < 0 {
+		return s.rl
+	}
+	t, ok := s.nameTypes[name]
+	if !ok {
+		t = s.ldr.Lookup("type:"+s.nameStr[name], 0)
+		s.nameTypes[name] = t
+	}
+	return s.typedRl(t)
+}
+
+// typedRl returns the label of what of R a value of type t can be, or -1
+// for nothing: any string for a string, nothing for a scalar, what passes
+// an assertion to an interface or R's values of any other type; R's label
+// for a func or a type that is not known.
+func (s *flowSolver) typedRl(t loader.Sym) int32 {
+	if t == 0 {
+		return s.rl
+	}
+	switch k := s.kind(t); {
+	case k == abi.String:
+		return s.topStr
+	case scalarKind(k):
+		return -1
+	case k == abi.Interface:
+		return s.assertR(s.rl, t)
+	case k == abi.Invalid || s.funcKind(t):
+		return s.rl
+	}
+	return s.typedR(t)
+}
+
 // subR applies constraint ci to what of R passes an assertion to type t.
 func (s *flowSolver) subR(ci int32, t loader.Sym) {
 	if s.onR[ci] || s.onRA[[2]int32{ci, int32(t)}] {
@@ -2852,7 +2896,13 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			}
 			// What passes an assertion to a func type: the funcs of R
 			// of its signature, below.
-		case cLoad, cReflAssert:
+		case cLoad:
+			// Of R's values, those of the type of what is loaded.
+			if l := s.typedLoad(c.t); l >= 0 {
+				s.addLabel(c.a, l)
+			}
+			return
+		case cReflAssert:
 			s.addLabel(c.a, s.rl)
 			return
 		case cIface:

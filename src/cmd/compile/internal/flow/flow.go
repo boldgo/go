@@ -210,7 +210,13 @@ func isReflPkg(path string) bool {
 // the descriptors. Outside the reflect packages, a value of such a type is
 // tracked as a handle: its labels are what it refers to.
 func reflHandle(t *types.Type) bool {
-	if t.Kind() != types.TSTRUCT || isReflPkg(base.Ctxt.Pkgpath) {
+	return !isReflPkg(base.Ctxt.Pkgpath) && reflHandleType(t)
+}
+
+// reflHandleType reports whether t is a type reflHandle reports outside
+// the reflect packages.
+func reflHandleType(t *types.Type) bool {
+	if t.Kind() != types.TSTRUCT {
 		return false
 	}
 	if sym := t.Sym(); sym != nil && sym.Pkg != nil && isReflPkg(sym.Pkg.Path) && (sym.Name == "Value" || sym.Name == "rtype" || sym.Name == "MapIter" && sym.Pkg.Path == "reflect") {
@@ -385,6 +391,9 @@ func resultClass(t *types.Type) uint64 {
 		return flowsum.ResNone
 	case t.IsInterface() && t.Sym() != nil && t.Sym().Name == "Type" && t.Sym().Pkg != nil && isReflPkg(t.Sym().Pkg.Path):
 		return flowsum.ResReflType
+	case t.IsStruct() && !t.HasShape() && !handle(t) && !reflHandleType(t):
+		// Its fields are its key's.
+		return flowsum.ResNone
 	}
 	return flowsum.ResAny
 }

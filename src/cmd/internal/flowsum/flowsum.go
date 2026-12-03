@@ -189,7 +189,7 @@ const FlagWrapper = 1 << 0
 const (
 	ResAny      = iota // any
 	ResString          // strings
-	ResNone            // none: it holds no pointers
+	ResNone            // none: it holds no pointers, or is a struct that is not a handle
 	ResReflType        // a reflect.Type: a type descriptor of reflection's own
 )
 
