@@ -382,6 +382,29 @@ func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
 
 func opt(n int32) int64 { return int64(n) + 1 }
 
+// substrBound encodes bound b of a slice of the string x as
+// flowsum.SubstrBound decodes it, or returns missing if there is no b.
+func substrBound(x, b ir.Node, missing int64) int64 {
+	if b == nil {
+		return missing
+	}
+	if ir.IsSmallIntConst(b) && ir.Int64Val(b) >= 0 {
+		return 2*ir.Int64Val(b) + 1
+	}
+	k := int64(0)
+	if b.Op() == ir.OSUB {
+		sub := b.(*ir.BinaryExpr)
+		if !ir.IsSmallIntConst(sub.Y) || ir.Int64Val(sub.Y) < 0 {
+			return 0
+		}
+		k, b = ir.Int64Val(sub.Y), sub.X
+	}
+	if b.Op() == ir.OLEN && ir.SameSafeExpr(b.(*ir.UnaryExpr).X, x) {
+		return 2*k + 2
+	}
+	return 0
+}
+
 // resultClass returns the flowsum result class of type t.
 func resultClass(t *types.Type) uint64 {
 	switch {
@@ -1140,7 +1163,9 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			return -1
 		}
 		if n.Op() == ir.OSLICESTR {
-			return s.unknown(n.Type())
+			t := s.temp()
+			s.op(flowsum.OpSubstr, int64(t), opt(x), substrBound(n.X, n.Low, 1), substrBound(n.X, n.High, 2))
+			return t
 		}
 		xt := n.X.Type()
 		if xt.IsPtr() && xt.Elem().IsArray() || xt.IsArray() {

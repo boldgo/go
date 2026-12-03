@@ -2360,6 +2360,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 		case flowsum.OpConcat:
 			parts, _ := op.Lists()
 			s.concats = append(s.concats, fconcat{dst: node(a[0]), lits: uint64(a[1]), parts: list(parts)})
+		case flowsum.OpSubstr:
+			if a[2] == 0 || a[3] == 0 {
+				s.strSeeds = append(s.strSeeds, [2]int32{node(a[0]), s.topStr})
+				break
+			}
+			s.concats = append(s.concats, fconcat{dst: node(a[0]), parts: list([]int32{int32(a[1]) - 1}), lo: a[2], hi: a[3]})
 		}
 	}
 }
@@ -2378,9 +2384,10 @@ func (s *flowSolver) str(v string) int32 {
 }
 
 type fconcat struct {
-	dst   int32
-	lits  uint64 // bit i set: part i is a constant
-	parts []int32
+	dst    int32
+	lits   uint64 // bit i set: part i is a constant
+	parts  []int32
+	lo, hi int64 // for a slice of the one part, its bounds as flowsum.SubstrBound takes them; else 0
 }
 
 // obj returns the label of the containers of type t made at site. The
@@ -4295,6 +4302,9 @@ func (f *strFlow) concat(c int32) {
 			}
 			vs = append(vs, s.nameStr[lab.name])
 		}
+		if cc.lo != 0 {
+			vs = substrs(vs, cc.lo, cc.hi)
+		}
 		seen := map[string]bool{}
 		var next []string
 		for _, o := range out {
@@ -4322,6 +4332,19 @@ func (f *strFlow) concat(c int32) {
 	for _, o := range out {
 		f.add(d, s.str(o))
 	}
+}
+
+// substrs returns the slices of vs from lo to hi; a slice out of range
+// panics.
+func substrs(vs []string, lo, hi int64) []string {
+	var out []string
+	for _, v := range vs {
+		i, j := flowsum.SubstrBound(lo, len(v)), flowsum.SubstrBound(hi, len(v))
+		if 0 <= i && i <= j && j <= len(v) {
+			out = append(out, v[i:j])
+		}
+	}
+	return out
 }
 
 // strs returns the strings n can hold, and whether it can hold any

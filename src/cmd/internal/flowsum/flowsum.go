@@ -28,7 +28,7 @@ import (
 	"strings"
 )
 
-const Version = 6
+const Version = 7
 
 // Ops; see Formats for their operands.
 const (
@@ -71,6 +71,7 @@ const (
 	OpStrConv                     // dst src: src, a string, as an interface or stored: only its strings
 	OpAssertDyn                   // dst src rtype: src asserted to the types at node rtype
 	OpUnbox                       // dst src: dst aliases src, an interface, and holds what its boxes point to
+	OpSubstr                      // dst src lo hi: a slice of the string src; see SubstrBound
 	NumOps
 )
 
@@ -126,6 +127,7 @@ var Formats = [NumOps]string{
 	OpStrConv:          "nn",
 	OpAssertDyn:        "nnn",
 	OpUnbox:            "nn",
+	OpSubstr:           "noii",
 }
 
 var names = [NumOps]string{
@@ -138,7 +140,7 @@ var names = [NumOps]string{
 	OpDict: "dict", OpDictSlot: "dictslot", OpAppend: "append", OpAppendSlice: "appendslice",
 	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
 	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box", OpConcat: "concat", OpAssert: "assert",
-	OpStrConv: "strconv", OpAssertDyn: "assertdyn", OpUnbox: "unbox",
+	OpStrConv: "strconv", OpAssertDyn: "assertdyn", OpUnbox: "unbox", OpSubstr: "substr",
 }
 
 // An Op is a decoded op. Args holds its operands as encoded, a list as
@@ -178,6 +180,15 @@ func (op Op) Lists() (args, results []int32) {
 		}
 	}
 	return args, results
+}
+
+// SubstrBound returns the index bound b of OpSubstr gives in a string of
+// length n. A bound is 2k+1 for k and 2k+2 for n-k, or 0 if not known.
+func SubstrBound(b int64, n int) int {
+	if b%2 == 1 {
+		return int(b / 2)
+	}
+	return n - int(b/2-1)
 }
 
 var errBad = errors.New("flowsum: malformed summary")
