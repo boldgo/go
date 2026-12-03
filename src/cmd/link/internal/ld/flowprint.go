@@ -13,24 +13,19 @@ import (
 // The solver does not analyze how fmt prints its args. It reads them
 // through reflect.Values that every print shares, and gives them back to
 // itself through Interface, which past ifaceSumAt makes all it prints R's.
-// The solver models a print instead: the args of fmt's print funcs go to P
-// (see printLabel), and fmt itself prints only what the model does not
-// follow (Pf) and the errors Errorf wraps.
+// The solver models a print instead: the args every print func passes to
+// the printer go to P (see printLabel), and fmt itself prints only what
+// the model does not follow, Pf.
 type printModel struct {
 	P, Pf   int32
 	pc      *valCall
 	printed map[loader.Sym]bool // the types whose fields P has
-	real    map[int32]bool      // the calls of fmt's print funcs the model leaves to fmt
-	errs    int32               // the args Errorf is given, or -1
 }
 
-// printFuncs are fmt's print funcs, by the param of their args.
+// printFuncs are the printer's methods that print args, by their param of
+// them; fmt's print funcs, often inlined, call them.
 var printFuncs = map[string]int{
-	"fmt.Print": 0, "fmt.Println": 0, "fmt.Printf": 1,
-	"fmt.Sprint": 0, "fmt.Sprintln": 0, "fmt.Sprintf": 1,
-	"fmt.Fprint": 1, "fmt.Fprintln": 1, "fmt.Fprintf": 2,
-	"fmt.Append": 1, "fmt.Appendln": 1, "fmt.Appendf": 2,
-	"fmt.Errorf": 1,
+	"fmt.(*pp).doPrint": 1, "fmt.(*pp).doPrintln": 1, "fmt.(*pp).doPrintf": 2,
 }
 
 // printer returns the model, made the first time.
@@ -38,7 +33,7 @@ func (s *flowSolver) printer() *printModel {
 	if s.pm != nil {
 		return s.pm
 	}
-	pm := &printModel{P: s.newNode(), Pf: s.newNode(), printed: map[loader.Sym]bool{}, real: map[int32]bool{}, errs: -1}
+	pm := &printModel{P: s.newNode(), Pf: s.newNode(), printed: map[loader.Sym]bool{}}
 	s.pm = pm
 	ldr := s.ldr
 	caller := ldr.Lookup("fmt.(*pp).handleMethods", abiInternalVer)
@@ -50,17 +45,14 @@ func (s *flowSolver) printer() *printModel {
 	pm.pc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: pp, out: s.newNode(), ysite: -1, sites: map[[5]int32]int32{}}
 	s.valCalls = append(s.valCalls, pm.pc)
 	s.addCons(pm.P, fcons{kind: cPrint})
-	if fprint := ldr.Lookup("fmt.Fprint", abiInternalVer); fprint != 0 {
-		d := s.site([]int32{s.newNode(), s.anySlice(pm.Pf)}, []int32{-1, -1}, -1, false, caller)
-		pm.real[d] = true
-		s.call(d, fprint, -1)
+	if pa := ldr.Lookup("fmt.(*pp).printArg", abiInternalVer); pa != 0 {
+		s.call(s.site([]int32{pp, pm.Pf, -1}, nil, -1, false, caller), pa, -1)
 	}
 	return pm
 }
 
-// printArgs reports whether param p of fn, called at c, is the args of a
-// print the model stands for.
-func (s *flowSolver) printArgs(c int32, fn loader.Sym, p int) bool {
+// printArgs reports whether param p of fn is the args of a print.
+func (s *flowSolver) printArgs(fn loader.Sym, p int) bool {
 	if s.printFns == nil {
 		s.printFns = map[loader.Sym]int{}
 		for name, k := range printFuncs {
@@ -70,28 +62,12 @@ func (s *flowSolver) printArgs(c int32, fn loader.Sym, p int) bool {
 		}
 	}
 	k, ok := s.printFns[fn]
-	return ok && k == p && (s.pm == nil || !s.pm.real[c])
+	return ok && k == p
 }
 
-// printCall gives P the args at a of a call of fn, whose param of them is
-// p. Errorf's p gets the errors among them, which it wraps.
-func (s *flowSolver) printCall(fn loader.Sym, a, p int32) {
-	pm := s.printer()
-	s.addCons(a, fcons{kind: cLoad, a: pm.P, b: flowsum.PartElem, t: -1})
-	if s.ldr.SymName(fn) != "fmt.Errorf" {
-		return
-	}
-	if pm.errs < 0 {
-		pm.errs = s.newNode()
-		e := s.newNode()
-		if s.errorT != 0 {
-			s.addCons(pm.errs, fcons{kind: cAssert, a: e, b: int32(s.errorT)})
-		} else {
-			s.edge(pm.errs, e)
-		}
-		s.edge(s.anySlice(e), p)
-	}
-	s.addCons(a, fcons{kind: cLoad, a: pm.errs, b: flowsum.PartElem, t: -1})
+// printCall gives P the args at a of a print.
+func (s *flowSolver) printCall(a int32) {
+	s.addCons(a, fcons{kind: cLoad, a: s.printer().P, b: flowsum.PartElem, t: -1})
 }
 
 // anySlice returns a node of a []any whose elements are what node of holds.

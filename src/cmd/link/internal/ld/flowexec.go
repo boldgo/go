@@ -91,9 +91,7 @@ func (s *flowSolver) tmplExecute(f *flowFunc, node func(int64) int32) {
 		m.why = "no fmt.Fprint, fmt.Errorf or ExecError"
 		return
 	}
-	pm := s.printer()
-	d := s.site([]int32{node(1), s.anySlice(pm.Pf)}, []int32{-1, m.W}, -1, false, f.sym)
-	pm.real[d] = true
+	d := s.site([]int32{node(1), s.anySlice(s.newNode())}, []int32{-1, m.W}, -1, false, f.sym)
 	s.call(d, fprint, -1)
 
 	// What fails is an ExecError, whose Err fmt.Errorf makes of the

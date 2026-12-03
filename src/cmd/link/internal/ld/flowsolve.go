@@ -2743,8 +2743,8 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		}
 		p := f.base + int32(off+i)
 		switch {
-		case s.printArgs(c, fn, off+i):
-			s.printCall(fn, a, p)
+		case s.printArgs(fn, off+i):
+			s.printCall(a)
 		case s.jsonDecode(fn, off+i):
 			s.jsonBind(a, p, f.byref[off+i], s.jsonNumber(fn, call.caller))
 		case f.byref[off+i]:
