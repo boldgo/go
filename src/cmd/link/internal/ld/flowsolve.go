@@ -975,8 +975,8 @@ func (s *flowSolver) global(g loader.Sym) int32 {
 	return n
 }
 
-// staticString labels the global string g with the string its data
-// holds, for strings the compiler writes as data (go:embed).
+// staticString labels the global string g with its initial value: what
+// -X sets it to, else the string its data holds, else "".
 func (s *flowSolver) staticString(g loader.Sym, n int32) {
 	ldr := s.ldr
 	t := ldr.SymGoType(g)
@@ -987,12 +987,18 @@ func (s *flowSolver) staticString(g loader.Sym, n int32) {
 	if len(p) == 0 || decodetypeKind(s.ctxt.Arch, p) != abi.String {
 		return
 	}
+	if v, ok := strdata[ldr.SymName(g)]; ok && ldr.SymVersion(g) == 0 {
+		s.strSeeds = append(s.strSeeds, [2]int32{n, s.str(v)})
+		return
+	}
+	v := ""
 	relocs := ldr.Relocs(g)
 	for i := 0; i < relocs.Count(); i++ {
 		if r := relocs.At(i); r.Off() == 0 && r.Sym() != 0 {
-			s.strSeeds = append(s.strSeeds, [2]int32{n, s.str(ldr.DataString(r.Sym()))})
+			v = ldr.DataString(r.Sym())
 		}
 	}
+	s.strSeeds = append(s.strSeeds, [2]int32{n, s.str(v)})
 }
 
 // R.
@@ -2347,7 +2353,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.addCons(node(a[1]), fcons{kind: cUnbox, a: node(a[0])})
 		case flowsum.OpConcat:
 			parts, _ := op.Lists()
-			s.concats = append(s.concats, fconcat{dst: node(a[0]), parts: list(parts)})
+			s.concats = append(s.concats, fconcat{dst: node(a[0]), lits: uint64(a[1]), parts: list(parts)})
 		}
 	}
 }
@@ -2367,6 +2373,7 @@ func (s *flowSolver) str(v string) int32 {
 
 type fconcat struct {
 	dst   int32
+	lits  uint64 // bit i set: part i is a constant
 	parts []int32
 }
 
@@ -4245,20 +4252,32 @@ func (f *strFlow) concat(c int32) {
 		return
 	}
 	out := []string{""}
-	for _, p := range cc.parts {
+	for i, p := range cc.parts {
 		if p < 0 || s.anyValue(s.find(p)) {
 			f.add(d, s.topStr)
 			return
 		}
-		var next []string
+		var vs []string
+		if i >= 64 || cc.lits>>i&1 == 0 {
+			// A variable can hold the zero string, which no op writes.
+			vs = append(vs, "")
+		}
 		for _, l := range f.pts[s.find(p)] {
 			lab := s.labels[l]
 			if lab.kind != lStr {
 				f.add(d, s.topStr)
 				return
 			}
-			for _, o := range out {
-				next = append(next, o+s.nameStr[lab.name])
+			vs = append(vs, s.nameStr[lab.name])
+		}
+		seen := map[string]bool{}
+		var next []string
+		for _, o := range out {
+			for _, v := range vs {
+				if w := o + v; !seen[w] {
+					seen[w] = true
+					next = append(next, w)
+				}
 			}
 			if len(next) > maxStrings {
 				f.add(d, s.topStr)

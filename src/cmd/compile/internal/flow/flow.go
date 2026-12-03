@@ -1460,14 +1460,18 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 	case ir.OADDSTR:
 		n := n.(*ir.AddStringExpr)
 		parts := make([]int64, 0, len(n.List))
-		for _, x := range n.List {
+		var lits uint64
+		for i, x := range n.List {
+			if x.Op() == ir.OLITERAL && i < 64 {
+				lits |= 1 << i
+			}
 			parts = append(parts, opt(s.expr(x)))
 		}
 		if !tracked {
 			return -1
 		}
 		t := s.temp()
-		s.op(flowsum.OpConcat, append([]int64{int64(t), int64(len(parts))}, parts...)...)
+		s.op(flowsum.OpConcat, append([]int64{int64(t), int64(lits), int64(len(parts))}, parts...)...)
 		return t
 	case ir.OMOVE2HEAP:
 		return s.expr(n.(*ir.MoveToHeapExpr).Slice)

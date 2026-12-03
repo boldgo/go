@@ -139,6 +139,38 @@ func TestFlowReflectNames(t *testing.T) {
 	}
 }
 
+func TestFlowReflectNamesText(t *testing.T) {
+	// A string global the program does not set holds "", or what -X
+	// sets it to, and a variable in a concatenation can hold "".
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	tests := []struct {
+		src, x string
+	}{
+		{"textzero", ""},
+		{"textx", " -X=main.text={{.Name}}"},
+		{"textvar", ""},
+	}
+	for _, test := range tests {
+		t.Run(test.src, func(t *testing.T) {
+			t.Parallel()
+			exe := filepath.Join(tmpdir, test.src+".exe")
+			src := filepath.Join("testdata", "flowtmpl", test.src+".go")
+			cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-reflectnames"+test.x, "-o", exe, src)
+			b, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+			}
+			out, err := testenv.Command(t, exe).CombinedOutput()
+			if err != nil || string(out) != "name" {
+				t.Errorf("got %q, %v; want %q\nlink: %s", out, err, "name", b)
+			}
+		})
+	}
+}
+
 func TestFlowReflectNamesNoWriteAll(t *testing.T) {
 	// No wset writes all R holds: setting a Value to a new value of its
 	// own type writes nothing, even through a Value of what is not known
