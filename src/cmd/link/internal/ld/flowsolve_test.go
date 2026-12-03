@@ -42,7 +42,7 @@ func TestFlowTemplates(t *testing.T) {
 		{"setsfuncs", false, nil, []string{"main.T"}},
 		{"textslice", false, []string{"Name", "Other", "Version"}, nil},
 		{"setsjson", false, nil, []string{"map[string]interface {}", "[]interface {}", "float64", "bool", "!encoding/json.Number"}},
-		{"setsjsonnum", false, nil, []string{"encoding/json.Number", "float64"}},
+		{"setsjsonnum", true, nil, nil},
 		{"setsjsonptr", true, nil, nil},
 	}
 	for _, test := range tests {

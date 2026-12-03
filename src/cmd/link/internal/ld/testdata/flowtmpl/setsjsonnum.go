@@ -2,7 +2,9 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-// Data a Decoder that UseNumber set decodes, for a text that is not known.
+// Data a Decoder that UseNumber set decodes, for a text that is not known:
+// it can hold a json.Number, whose MarshalJSONTo gives the errors of a
+// jsontext.Encoder, and through them those of any writer.
 
 package main
 
