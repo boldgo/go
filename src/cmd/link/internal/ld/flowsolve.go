@@ -2951,7 +2951,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			s.methAnyType(s.methCalls[c.a])
 			return
 		case cTmpl:
-			s.tm.dynamic("a template can see what reflection holds")
+			// What templates see of R the closure of what they can see
+			// bounds.
 			return
 		case cCopyFrom:
 			if l == s.rl {
@@ -4437,9 +4438,6 @@ func (s *flowSolver) templates() (tr tmplReach) {
 				types[t] = true
 			}
 		}
-		if why == "" && s.tm != nil {
-			why = s.tm.why
-		}
 		if why != "" {
 			tr.dynamic = st.dynamic + " (" + why + ")"
 		}
@@ -4456,8 +4454,8 @@ func (s *flowSolver) templates() (tr tmplReach) {
 	if s.indirect != "" {
 		tr.dynamic = s.indirect
 	}
-	if s.tm != nil && s.tm.iter != "" {
-		tr.dynamic = s.tm.iter
+	if s.tm != nil && s.tm.why != "" {
+		tr.dynamic = s.tm.why
 	}
 	texts := tr.texts
 	slices.Sort(texts)
@@ -5002,7 +5000,16 @@ func (s *flowSolver) callsReflectMethods(names, withArgs map[string]bool) string
 	if len(cands) == 0 {
 		return ""
 	}
-	for _, l := range s.labelsOf(s.find(s.O)) {
+	// What reflection observes, and what templates see.
+	ns := []int32{s.O}
+	if s.tm != nil {
+		ns = append(ns, s.tm.T)
+	}
+	var ls []int32
+	for _, n := range ns {
+		ls = append(ls, s.labelsOf(s.find(n))...)
+	}
+	for _, l := range ls {
 		lab := s.labels[l]
 		switch lab.kind {
 		case lTop:
@@ -5047,6 +5054,12 @@ func (s *flowSolver) reflectNames(names []string) {
 			s.reflMethods(t, add)
 		}
 	}
+	if s.tm != nil {
+		ts := slices.Sorted(maps.Keys(s.tm.types))
+		for _, t := range ts {
+			s.tmplMethods(t, add, false)
+		}
+	}
 }
 
 // reflectTypes lets reflection call every exported method of the types
@@ -5061,6 +5074,11 @@ func (s *flowSolver) reflectTypes(ts []loader.Sym) {
 		}
 		s.reflAll[t] = true
 		s.reflType(t)
+		if s.tm != nil {
+			// With what templates can pass them.
+			s.tmplMethods(t, nil, true)
+			continue
+		}
 		for _, m := range s.methodsOf(t) {
 			if !exported(s.nameStr[m.name]) {
 				continue
