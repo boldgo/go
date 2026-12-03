@@ -100,6 +100,7 @@ const (
 	cMethName          // the node has the names methCalls[a] looks up
 	cTmpl              // the node is what templates reach: see tmplModel
 	cPrint             // the node is what templates print: see tmplPrint
+	cTmplSet           // the node is the receiver of a call that executes or adds funcs: see tmplSetLabel
 )
 
 type fcons struct {
@@ -244,6 +245,7 @@ type flowSolver struct {
 	locT            map[loader.Sym]bool
 
 	tmplCalls  []tmplCall
+	tmplHTML   map[int32]bool // the call sites that make sets of html/template
 	later      []flowLater
 	indirect   string                    // a template text entry used as a func value
 	tmplRefl   string                    // a template text entry or Execute reflection can call
@@ -333,7 +335,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		reflF: map[loader.Sym]uint8{}, fnTypes: map[loader.Sym]bool{}, nameTypes: map[int32]loader.Sym{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, wCalls: map[int32]bool{}, topNames: map[topName]bool{}, derived: map[[2]int32]int32{},
 		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
-		tmplAPIs: map[loader.Sym]string{}, rsTyped: map[[2]int32]int32{}, rsOpen: map[int32][]int32{},
+		tmplAPIs: map[loader.Sym]string{}, tmplHTML: map[int32]bool{}, rsTyped: map[[2]int32]int32{}, rsOpen: map[int32][]int32{},
 	}
 	s.R = s.newNode()
 	s.O = s.newNode()
@@ -2093,6 +2095,7 @@ func (s *flowSolver) tmplResult(c int32, callee loader.Sym) {
 	switch tmplAPI(s.ldr.SymName(callee)) {
 	case "New", "ParseFiles", "ParseGlob", "ParseFS":
 		s.addLabel(r, s.label(flabel{kind: lTmpl, node: c}))
+		s.tmplHTML[c] = symPkg(s.ldr.SymName(callee)) == "html/template"
 	case "Must", "(*Template).New", "(*Template).Lookup", "(*Template).Option", "(*Template).Funcs",
 		"(*Template).Delims", "(*Template).Parse", "(*Template).Clone", "(*Template).AddParseTree",
 		"(*Template).ParseFiles", "(*Template).ParseGlob", "(*Template).ParseFS":
@@ -2228,7 +2231,9 @@ func (s *flowSolver) ops(f *flowFunc) {
 			c := s.site(list(args), list(results), -1, inReflect, f.sym)
 			s.calls[c].static = true
 			if p := symPkg(ldr.SymName(callee)); isTmplPkg(p) && !isTmplPkg(pkg) {
-				s.tmplCalls = append(s.tmplCalls, tmplCall{callee: callee, caller: f.sym, site: c, args: s.calls[c].args})
+				tc := tmplCall{callee: callee, caller: f.sym, site: c, args: s.calls[c].args}
+				s.tmplCalls = append(s.tmplCalls, tc)
+				s.tmplCall(tc)
 				s.tmplResult(c, callee)
 			}
 			if textPreserving[ldr.SymName(callee)] && len(args) == 1 && len(results) == 1 {
@@ -2673,7 +2678,9 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		if recv >= 0 {
 			args = append([]int32{recv}, args...)
 		}
-		s.tmplCalls = append(s.tmplCalls, tmplCall{callee: fn, site: -1, args: args})
+		tc := tmplCall{callee: fn, site: -1, args: args}
+		s.tmplCalls = append(s.tmplCalls, tc)
+		s.tmplCall(tc)
 	}
 	f := s.fn(fn)
 	if f == nil {
@@ -2965,6 +2972,9 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case cPrint:
 			s.addLabel(s.tm.Pf, l)
 			return
+		case cTmplSet:
+			s.tmplSetLabel(c, l)
+			return
 		case cCopyFrom:
 			if l == s.rl {
 				s.copyToR(c.a)
@@ -3139,9 +3149,11 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	case cMethOf:
 		s.methType(s.methCalls[c.a], l)
 	case cTmpl:
-		s.tmplLabel(l)
+		s.tmplLabel(s.tm.sets[c.a], l)
 	case cPrint:
 		s.tmplPrint(l)
+	case cTmplSet:
+		s.tmplSetLabel(c, l)
 	case cMethName:
 		switch lab.kind {
 		case lStr:
@@ -3440,7 +3452,8 @@ func (ctxt *Link) flowSolve(mode int) {
 				addT = append(addT, t)
 			}
 		}
-		if len(add) == 0 && len(addT) == 0 {
+		all := s.tmplAll(tr.setTypes)
+		if len(add) == 0 && len(addT) == 0 && !all {
 			break
 		}
 		slices.Sort(add)
@@ -3720,7 +3733,10 @@ func (s *flowSolver) namer() func(int32) string {
 	sort.Slice(owners, func(i, j int) bool { return owners[i].base < owners[j].base })
 	special := map[int32]string{s.R: "R", s.O: "O", s.panics: "panics", s.Rs: "Rs"}
 	if m := s.tm; m != nil {
-		special[m.T], special[m.F], special[m.E], special[m.W] = "template T", "template F", "template E", "template W"
+		special[m.E], special[m.W], special[m.P] = "template E", "template W", "template P"
+		for _, st := range m.sets {
+			special[st.T], special[st.F] = fmt.Sprintf("template T %d", st.i), fmt.Sprintf("template F %d", st.i)
+		}
 	}
 	for k, n := range s.rsTyped {
 		special[n] = fmt.Sprintf("Rs part %d of %s", k[0], s.nameStr[k[1]])
@@ -3918,8 +3934,8 @@ func (s *flowSolver) describe(l int32) string {
 // all hold it. The label is the first whose description contains the
 // text after @, or the first type. With "func:node/part@label", it traces
 // that part of the first container the node holds; "R@label" traces R,
-// and "T@label" what templates reach, as F, E and W the template model's
-// other nodes.
+// and "P@label" what templates print, as E and W the template model's
+// errors.
 func (s *flowSolver) trace(spec string) {
 	want := ""
 	if i := strings.IndexByte(spec, '@'); i >= 0 {
@@ -3933,8 +3949,8 @@ func (s *flowSolver) trace(spec string) {
 	r := s.find(s.R)
 	if n, err := strconv.Atoi(strings.TrimPrefix(spec, "#")); err == nil && spec[0] == '#' {
 		r = s.find(int32(n))
-	} else if m := s.tm; m != nil && len(spec) == 1 && strings.Contains("TFEW", spec) {
-		r = s.find(map[string]int32{"T": m.T, "F": m.F, "E": m.E, "W": m.W}[spec])
+	} else if m := s.tm; m != nil && len(spec) == 1 && strings.Contains("PEW", spec) {
+		r = s.find(map[string]int32{"P": m.P, "E": m.E, "W": m.W}[spec])
 	} else if spec != "R" {
 		i := strings.LastIndexByte(spec, ':')
 		k, err := strconv.Atoi(spec[i+1:])
@@ -4324,9 +4340,10 @@ func (f *strFlow) strs(n int32) (out []string, unknown bool) {
 // reflection.
 type tmplReach struct {
 	texts           []string
-	names, withArgs map[string]bool // what the texts look up, and call with arguments
-	types           []loader.Sym    // the types a template with unknown texts can see
-	dynamic         string          // why that is not known, or ""
+	names, withArgs map[string]bool        // what the texts look up, and call with arguments
+	types           []loader.Sym           // the types a template with unknown texts can see
+	setTypes        map[int32][]loader.Sym // by set, those of the sets with unknown texts
+	dynamic         string                 // why that is not known, or ""
 }
 
 // templates returns the texts the program adds to the templates it runs
@@ -4478,6 +4495,7 @@ func (s *flowSolver) templates() (tr tmplReach) {
 		return ns
 	}
 	types := map[loader.Sym]bool{}
+	setTypes := map[int32][]loader.Sym{}
 	for _, l := range ls {
 		st := sets[l]
 		if !runAll && !run[l] {
@@ -4496,6 +4514,7 @@ func (s *flowSolver) templates() (tr tmplReach) {
 			for _, t := range ts {
 				types[t] = true
 			}
+			setTypes[l] = ts
 		}
 		if why != "" {
 			tr.dynamic = st.dynamic + " (" + why + ")"
@@ -4506,6 +4525,7 @@ func (s *flowSolver) templates() (tr tmplReach) {
 			tr.types = append(tr.types, t)
 		}
 		slices.Sort(tr.types)
+		tr.setTypes = setTypes
 	}
 	if s.tmplRefl != "" {
 		tr.dynamic = "reflection can call " + s.tmplRefl
@@ -5063,7 +5083,10 @@ func (s *flowSolver) callsReflectMethods(names, withArgs map[string]bool) string
 	// reflection observes.
 	ns := []int32{s.O}
 	if s.tm != nil {
-		ns = []int32{s.tm.T}
+		ns = ns[:0]
+		for _, st := range s.tm.sets {
+			ns = append(ns, st.T)
+		}
 	}
 	var ls []int32
 	for _, n := range ns {
@@ -5115,10 +5138,11 @@ func (s *flowSolver) reflectNames(names []string) {
 		}
 	}
 	if s.tm != nil {
-		ts := slices.Sorted(maps.Keys(s.tm.types))
-		for _, t := range ts {
-			s.tmplMethods(t, add, false)
-			s.tmplFields(t, add, false)
+		for _, st := range s.tm.sets {
+			for _, t := range slices.Sorted(maps.Keys(st.types)) {
+				s.tmplMethods(st, t, add, false)
+				s.tmplFields(st, t, add, false)
+			}
 		}
 	}
 }
@@ -5136,13 +5160,7 @@ func (s *flowSolver) reflectTypes(ts []loader.Sym) {
 		s.reflAll[t] = true
 		s.reflType(t)
 		if s.tm != nil {
-			// With what templates can pass them.
-			s.tmplMethods(t, nil, true)
-			u := t
-			if s.kind(u) == abi.Pointer {
-				u = s.elemOf(u)
-			}
-			s.tmplFields(u, nil, true)
+			// The model calls them: see tmplAll.
 			continue
 		}
 		for _, m := range s.methodsOf(t) {

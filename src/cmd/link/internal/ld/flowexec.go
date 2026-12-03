@@ -8,6 +8,7 @@ import (
 	"cmd/internal/flowsum"
 	"cmd/link/internal/loader"
 	"internal/abi"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -17,28 +18,40 @@ import (
 // helpers it shares with fmt, so that every template would seem to reach
 // whatever any of them does. The solver models an execution instead.
 //
-// T holds the values templates can pass around: the data executions are
-// given, what they read through it, what the funcs and methods they call
-// give, and the strings of their texts. F holds what they can call: the
-// funcs Funcs adds (html/template's escapers among them), the builtins
-// that run code, and the funcs T holds. A call gets its args from T and
-// gives T its results, but for the error of a (value, error) call, which
-// stops the execution: that goes to E, and from there into the ExecError
-// the execution returns, as the writer's errors go to W. What templates
+// Each set of templates has a T and an F. T holds the values its
+// templates can pass around: the data the calls that execute them give,
+// what they read through it, what the funcs and methods they call give,
+// and the strings of their texts. F holds what they can call: the funcs
+// Funcs adds to the set (to one of html/template, its escapers too) and
+// the funcs T holds. What a call gives a template of a set that is not
+// known goes to every set. A call gets its args from T and gives T its
+// results, but for the error of a (value, error) call, which stops the
+// execution: that goes to E, and from there into the ExecError the
+// execution returns, as the writer's errors go to W. What templates
 // print, by the builtins or by the text, is P: see tmplPrint.
 //
 // The fields templates read and the methods they call are those of the
 // names their texts look up, or for the sets whose texts are not known,
-// the exported ones of the types those sets see: reflectNames and
-// reflectTypes add them as the names and the closure grow.
+// the exported ones of the types those sets see: reflectNames and tmplAll
+// add them as the names and the closure grow.
 type tmplModel struct {
-	T, F, E, W int32
-	P, Pf      int32 // what templates print, and of it what fmt.Fprint prints
-	vc, pc     *valCall
-	types      map[loader.Sym]bool // the types whose fields T has
-	printed    map[loader.Sym]bool // the types whose fields P has
-	recvs      map[[2]int32]int32  // by node and type, what of the node a method of the type gets
-	why        string              // what the model cannot follow
+	E, W    int32
+	P, Pf   int32 // what templates print, and of it what fmt.Fprint prints
+	pc      *valCall
+	caller  loader.Sym
+	sets    []*tmplSet
+	setOf   map[int32]*tmplSet  // by set label, with -1 for a set that is not known
+	printed map[loader.Sym]bool // the types whose fields P has
+	recvs   map[[2]int32]int32  // by node and type, what of the node a method of the type gets
+	why     string              // what the model cannot follow
+}
+
+type tmplSet struct {
+	i     int32
+	T, F  int32
+	vc    *valCall
+	types map[loader.Sym]bool // the types whose fields T has
+	all   map[loader.Sym]bool // the types whose exported fields and methods T has
 }
 
 // tmplEvalFuncs are the functions of text/template, besides the methods
@@ -63,15 +76,14 @@ func tmplEval(name string) bool {
 	return strings.HasPrefix(rest, "(*state).") || rest == "(*Template).execute" || tmplEvalFuncs[rest]
 }
 
-// tmplExecute models (*Template).execute, f, whose nodes node gives: its
-// data reaches T, and it returns what an execution can.
+// tmplExecute models (*Template).execute, f, whose nodes node gives: it
+// returns what an execution can.
 func (s *flowSolver) tmplExecute(f *flowFunc, node func(int64) int32) {
 	m := s.tmplModel(f.sym)
 	if f.sum.NParam != 4 || f.sum.NResult != 1 {
 		m.why = "an execute of an unknown shape"
 		return
 	}
-	s.edge(node(2), m.T)
 	res := node(3)
 	s.edge(m.W, res)
 	ldr := s.ldr
@@ -114,11 +126,9 @@ func (s *flowSolver) tmplModel(caller loader.Sym) *tmplModel {
 	if s.tm != nil {
 		return s.tm
 	}
-	m := &tmplModel{T: s.newNode(), F: s.newNode(), E: s.newNode(), W: s.newNode(), P: s.newNode(), Pf: s.newNode(),
-		types: map[loader.Sym]bool{}, printed: map[loader.Sym]bool{}, recvs: map[[2]int32]int32{}}
+	m := &tmplModel{E: s.newNode(), W: s.newNode(), P: s.newNode(), Pf: s.newNode(), caller: caller,
+		setOf: map[int32]*tmplSet{}, printed: map[loader.Sym]bool{}, recvs: map[[2]int32]int32{}}
 	s.tm = m
-	m.vc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: m.T, out: m.T, tmpl: true, ysite: -1, sites: map[[5]int32]int32{}}
-	s.valCalls = append(s.valCalls, m.vc)
 	// Format is given the printer.
 	pp := s.newNode()
 	if t := s.ldr.Lookup("type:*fmt.pp", 0); t != 0 {
@@ -126,94 +136,148 @@ func (s *flowSolver) tmplModel(caller loader.Sym) *tmplModel {
 	}
 	m.pc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, caller), in: pp, out: s.newNode(), ysite: -1, sites: map[[5]int32]int32{}}
 	s.valCalls = append(s.valCalls, m.pc)
-	s.edge(m.T, m.P)
 	s.addCons(m.P, fcons{kind: cPrint})
-	s.addCons(m.F, fcons{kind: cValCall, a: m.vc.i, b: -1, t: -1})
-	s.addLabel(m.T, s.topStr)
-	s.addCons(m.T, fcons{kind: cTmpl})
 	// A call that panics with an error fails with it.
 	if s.errorT != 0 {
 		s.addCons(s.panics, fcons{kind: cAssert, a: m.E, b: int32(s.errorT)})
 	}
-	// The funcs Funcs adds are Values in the maps of common's execFuncs.
-	funcs := false
-	if t := s.ldr.Lookup("type:text/template.common", 0); t != 0 {
-		for i := range decodetypeStructFieldCount(s.ldr, s.ctxt.Arch, t) {
-			if decodetypeStructFieldName(s.ldr, s.ctxt.Arch, t, i) == "execFuncs" {
-				s.addCons(s.field(s.typeKey(t), int32(i)), fcons{kind: cLoad, a: m.F, b: flowsum.PartVal, t: -1})
-				funcs = true
-			}
-		}
+	s.tmplSet(-1)
+	for _, tc := range s.tmplCalls {
+		s.tmplCall(tc)
 	}
-	if !funcs {
-		m.why = "no execFuncs in text/template.common"
-	}
-	// The builtins print, or give back what T holds, or call the funcs
-	// it holds.
 	return m
 }
 
-// tmplLabel handles label l reaching T.
-func (s *flowSolver) tmplLabel(l int32) {
+// tmplSet returns the model of the set of label l, or with l -1, of a set
+// that is not known.
+func (s *flowSolver) tmplSet(l int32) *tmplSet {
 	m := s.tm
+	if st := m.setOf[l]; st != nil {
+		return st
+	}
+	st := &tmplSet{i: int32(len(m.sets)), T: s.newNode(), F: s.newNode(), types: map[loader.Sym]bool{}, all: map[loader.Sym]bool{}}
+	m.sets = append(m.sets, st)
+	m.setOf[l] = st
+	st.vc = &valCall{i: int32(len(s.valCalls)), c: s.site(nil, nil, -1, false, m.caller), in: st.T, out: st.T, tmpl: true, ysite: -1, sites: map[[5]int32]int32{}}
+	s.valCalls = append(s.valCalls, st.vc)
+	s.addCons(st.F, fcons{kind: cValCall, a: st.vc.i, b: -1, t: -1})
+	s.addLabel(st.T, s.topStr)
+	s.addCons(st.T, fcons{kind: cTmpl, a: st.i})
+	s.edge(st.T, m.P)
+	if l < 0 {
+		return st
+	}
+	u := m.setOf[-1]
+	s.edge(u.T, st.T)
+	s.edge(u.F, st.F)
+	if g := s.ldr.Lookup("html/template.funcMap", 0); g != 0 && s.tmplHTML[s.labels[l].node] {
+		s.addCons(s.global(g), fcons{kind: cLoad, a: st.F, b: flowsum.PartVal, t: -1})
+	}
+	return st
+}
+
+// tmplCall models the call tc if it executes its receiver, a template,
+// or adds funcs to its set.
+func (s *flowSolver) tmplCall(tc tmplCall) {
+	if s.tm == nil || len(tc.args) == 0 || tc.args[0] < 0 {
+		return
+	}
+	a, funcs := int32(-1), int32(0)
+	switch s.tmplAPIOf(tc.callee) {
+	case "(*Template).Execute", "(*Template).ExecuteTemplate":
+		a = tc.args[len(tc.args)-1]
+	case "(*Template).Funcs":
+		if len(tc.args) > 1 {
+			a, funcs = tc.args[1], 1
+		}
+	}
+	if a >= 0 {
+		s.addCons(tc.args[0], fcons{kind: cTmplSet, a: a, b: funcs})
+	}
+}
+
+// tmplSetLabel handles label l reaching the receiver of a call that
+// executes it with the data at c.a, or with c.b 1, adds the FuncMap at
+// c.a to its set.
+func (s *flowSolver) tmplSetLabel(c fcons, l int32) {
+	k := int32(-1)
+	switch lab := s.labels[l]; lab.kind {
+	case lTmpl:
+		k = l
+	case lTop, lR, lRA:
+	case lType:
+		if n := typeName(s.ldr, lab.sym); n != "*text/template.Template" && n != "*html/template.Template" {
+			return
+		}
+	default:
+		return
+	}
+	st := s.tmplSet(k)
+	if c.b == 0 {
+		s.edge(c.a, st.T)
+	} else {
+		s.addCons(c.a, fcons{kind: cLoad, a: st.F, b: flowsum.PartVal, t: -1})
+	}
+}
+
+// tmplLabel handles label l reaching the T of st.
+func (s *flowSolver) tmplLabel(st *tmplSet, l int32) {
 	lab := s.labels[l]
 	switch lab.kind {
 	case lObj:
 		for p := int32(0); p < 3; p++ {
 			if s.partName(lab.sym, p) != noPart {
-				s.edge(s.part(l, int(p)), m.T)
+				s.edge(s.part(l, int(p)), st.T)
 			}
 		}
-		s.tmplType(lab.sym)
+		s.tmplType(st, lab.sym)
 	case lType:
-		s.tmplType(lab.sym)
+		s.tmplType(st, lab.sym)
 	case lBox:
-		s.edge(lab.node, m.T)
+		s.edge(lab.node, st.T)
 	case lFunc, lMethod, lIMethod, lMade:
-		s.addLabel(m.F, l)
+		s.addLabel(st.F, l)
 	}
 }
 
 // tmplType gives T what a template can read in a value of type t: its
 // elements, and the fields and methods of the names the texts look up.
-func (s *flowSolver) tmplType(t loader.Sym) {
-	m := s.tm
-	if t == 0 || m.types[t] {
+func (s *flowSolver) tmplType(st *tmplSet, t loader.Sym) {
+	if t == 0 || st.types[t] {
 		return
 	}
-	m.types[t] = true
+	st.types[t] = true
 	if s.reflNames != nil {
-		s.tmplMethods(t, nil, false)
+		s.tmplMethods(st, t, nil, false)
 	}
 	if s.reflHandle(t) {
 		// Reflection's own: what its fields lead to is not code's.
 		return
 	}
-	s.tmplFields(t, nil, false)
+	s.tmplFields(st, t, nil, false)
 	switch s.kind(t) {
 	case abi.Slice, abi.Array:
-		s.tmplVal(s.elemOf(t), true)
+		s.tmplVal(st, s.elemOf(t), true)
 	case abi.Chan, abi.Pointer:
-		s.tmplVal(s.elemOf(t), false)
+		s.tmplVal(st, s.elemOf(t), false)
 	case abi.Map:
-		s.tmplVal(s.keyOf(t), false)
-		s.tmplVal(s.elemOf(t), false)
+		s.tmplVal(st, s.keyOf(t), false)
+		s.tmplVal(st, s.elemOf(t), false)
 	}
 }
 
 // tmplVal gives T a value of type t: one of an interface type is of the
 // types its labels have. With addr, it is addressable, and its methods
 // with a pointer receiver can be called too.
-func (s *flowSolver) tmplVal(t loader.Sym, addr bool) {
-	m := s.tm
+func (s *flowSolver) tmplVal(st *tmplSet, t loader.Sym, addr bool) {
 	switch s.kind(t) {
 	case abi.Invalid, abi.Interface:
 	case abi.Pointer:
-		s.addLabel(m.T, s.typeLabel(t))
+		s.addLabel(st.T, s.typeLabel(t))
 	default:
-		s.addLabel(m.T, s.typeLabel(t))
+		s.addLabel(st.T, s.typeLabel(t))
 		if p := s.ptrTo(t); addr && p != 0 {
-			s.addLabel(m.T, s.typeLabel(p))
+			s.addLabel(st.T, s.typeLabel(p))
 		}
 	}
 }
@@ -221,7 +285,7 @@ func (s *flowSolver) tmplVal(t loader.Sym, addr bool) {
 // tmplFields gives T the fields of struct type t of the names in names,
 // or in s.reflNames if names is nil, or with all, every exported one.
 // What an embedded field promotes, templates read through its type.
-func (s *flowSolver) tmplFields(t loader.Sym, names []int32, all bool) {
+func (s *flowSolver) tmplFields(st *tmplSet, t loader.Sym, names []int32, all bool) {
 	if s.kind(t) != abi.Struct {
 		return
 	}
@@ -230,7 +294,7 @@ func (s *flowSolver) tmplFields(t loader.Sym, names []int32, all bool) {
 	for i := range decodetypeStructFieldCount(ldr, arch, t) {
 		ft := decodetypeStructFieldType(s.ctxt, arch, t, i)
 		if decodetypeStructFieldEmbedded(ldr, arch, t, i) {
-			s.tmplVal(ft, true)
+			s.tmplVal(st, ft, true)
 		}
 		name := decodetypeStructFieldName(ldr, arch, t, i)
 		if !exported(name) {
@@ -242,24 +306,51 @@ func (s *flowSolver) tmplFields(t loader.Sym, names []int32, all bool) {
 			ok = slices.Contains(names, id)
 		}
 		if ok {
-			s.edge(s.field(key, int32(i)), s.tm.T)
-			s.tmplVal(ft, true)
+			s.edge(s.field(key, int32(i)), st.T)
+			s.tmplVal(st, ft, true)
 		}
 	}
 }
 
 // tmplMethods makes templates call the methods of t named in names, or in
 // s.reflNames if names is nil, or with all, every exported one.
-func (s *flowSolver) tmplMethods(t loader.Sym, names []int32, all bool) {
+func (s *flowSolver) tmplMethods(st *tmplSet, t loader.Sym, names []int32, all bool) {
 	for _, md := range s.methodsOf(t) {
 		ok := all || s.reflNames[md.name]
 		if names != nil {
 			ok = slices.Contains(names, md.name)
 		}
 		if md.ifn != 0 && ok && exported(s.nameStr[md.name]) {
-			s.valCallFn(s.tm.vc, md.ifn, s.tmplRecv(s.tm.T, t))
+			s.valCallFn(st.vc, md.ifn, s.tmplRecv(st.T, t))
 		}
 	}
+}
+
+// tmplAll lets the templates of each set of types, whose texts are not
+// known, call every exported method and read every exported field of the
+// types it sees. It reports whether that adds any.
+func (s *flowSolver) tmplAll(types map[int32][]loader.Sym) bool {
+	if s.tm == nil {
+		return false
+	}
+	added := false
+	for _, l := range slices.Sorted(maps.Keys(types)) {
+		st := s.tmplSet(l)
+		for _, t := range types[l] {
+			if st.all[t] {
+				continue
+			}
+			st.all[t] = true
+			added = true
+			s.tmplMethods(st, t, nil, true)
+			u := t
+			if s.kind(u) == abi.Pointer {
+				u = s.elemOf(u)
+			}
+			s.tmplFields(st, u, nil, true)
+		}
+	}
+	return added
 }
 
 // tmplRecv returns the node of what of node n a method of type t gets.
