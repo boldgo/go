@@ -120,6 +120,7 @@ func TestFlowReflectNames(t *testing.T) {
 		{"methodnoarg", "reflectnames: 3 names"},
 		{"methodarg", "reflectnames: off: a template text can call Method of reflect"},
 		{"methodpiped", "reflectnames: off: a template text can call Method of reflect"},
+		{"methodunread", "reflectnames: 2 names"},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
