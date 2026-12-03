@@ -4614,19 +4614,21 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 	ldr, arch := s.ldr, s.ctxt.Arch
 	// A value of type t at node n, which holds the labels of the value or,
 	// for a pointer that stands for what it points to, of that; -1 if not
-	// known, and s.empty if the value is always the zero value.
+	// known, and s.empty if the value is always the zero value. a if the
+	// evaluator can take its address.
 	type tloc struct {
 		t loader.Sym
 		n int32
+		a bool
 	}
 	seen := map[tloc]bool{}
-	done := map[loader.Sym]bool{}
-	via := map[tloc]tloc{} // the value each was reached from
+	done := map[tloc]bool{} // by type and a
+	via := map[tloc]tloc{}  // the value each was reached from
 	var q []tloc
 	var cur tloc // the value being walked
 	root := map[tloc]string{}
 	var src string // what the values added outside the walk come from
-	add := func(t loader.Sym, n int32) {
+	put := func(t loader.Sym, n int32, a bool) {
 		if t == 0 {
 			return
 		}
@@ -4636,7 +4638,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		case n >= 0 && n != s.empty:
 			n = s.find(n)
 		}
-		v := tloc{t, n}
+		v := tloc{t, n, a}
 		if !seen[v] {
 			seen[v] = true
 			via[v] = cur
@@ -4646,6 +4648,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 			q = append(q, v)
 		}
 	}
+	add := func(t loader.Sym, n int32) { put(t, n, false) }
 	// path names v and the values it was reached through.
 	path := func(v tloc) string {
 		var ns []string
@@ -4719,18 +4722,41 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 		return true
 	}
-	// parts adds the values of type e in part p of the containers at n.
-	parts := func(n int32, p int, e loader.Sym) {
+	// parts adds the values of type e in part p of the containers at n,
+	// addressable if a.
+	parts := func(n int32, p int, e loader.Sym, a bool) {
 		ls, ok := at(n)
 		if !ok {
-			add(e, -1)
+			put(e, -1, a)
 			return
 		}
-		add(e, s.empty)
+		put(e, s.empty, a)
 		for _, l := range ls {
 			if s.labels[l].kind == lObj && s.parts[l] >= 0 {
-				add(e, s.parts[l]+int32(p))
+				put(e, s.parts[l]+int32(p), a)
 			}
+		}
+	}
+	// fields adds the fields of struct type t, addressable if a.
+	fields := func(t loader.Sym, a bool) {
+		if s.kind(t) != abi.Struct {
+			return
+		}
+		k := s.keyRoot(s.typeKey(t))
+		for i, nf := 0, decodetypeStructFieldCount(ldr, arch, t); i < nf; i++ {
+			if !exported(decodetypeStructFieldName(ldr, arch, t, i)) && !decodetypeStructFieldEmbedded(ldr, arch, t, i) {
+				continue
+			}
+			ft := decodetypeStructFieldType(s.ctxt, arch, t, i)
+			f, ok := s.fields[[2]int32{k, int32(i)}]
+			switch {
+			case ok:
+			case s.unsafeKeys[k] || s.reflKey(k):
+				f = -1
+			default:
+				f = s.empty // never set
+			}
+			put(ft, f, a)
 		}
 	}
 	// fnType adds what a call of a func of type t gives: its results, and
@@ -4872,17 +4898,19 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 			}
 		case abi.Pointer:
 			if s.byref(t) {
-				add(s.elemOf(t), n)
+				put(s.elemOf(t), n, true)
 			} else {
-				add(s.elemOf(t), -1)
+				put(s.elemOf(t), -1, true)
 			}
 		case abi.Array:
-			add(s.elemOf(t), n)
-		case abi.Slice, abi.Chan:
-			parts(n, flowsum.PartElem, s.elemOf(t))
+			put(s.elemOf(t), n, v.a)
+		case abi.Slice:
+			parts(n, flowsum.PartElem, s.elemOf(t), true)
+		case abi.Chan:
+			parts(n, flowsum.PartElem, s.elemOf(t), false)
 		case abi.Map:
-			parts(n, flowsum.PartKey, s.keyOf(t))
-			parts(n, flowsum.PartVal, s.elemOf(t))
+			parts(n, flowsum.PartKey, s.keyOf(t), false)
+			parts(n, flowsum.PartVal, s.elemOf(t), false)
 		case abi.Func:
 			if why := fnType(t, funcsAt(n)); why != "" {
 				return nil, why
@@ -4890,36 +4918,27 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 		// The evaluator calls the methods of a pointer to an addressable
 		// value.
-		if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
-			relocs := ldr.Relocs(t)
-			if r := decodeReloc(ldr, t, &relocs, int32(4*arch.PtrSize+12)); r.Reloc != nil {
-				add(r.Sym(), n)
+		if v.a {
+			if abi.TFlag(p[abi.TFlagOff(arch.PtrSize)])&abi.TFlagNamed != 0 {
+				relocs := ldr.Relocs(t)
+				if r := decodeReloc(ldr, t, &relocs, int32(4*arch.PtrSize+12)); r.Reloc != nil {
+					add(r.Sym(), n)
+				}
 			}
+			add(ldr.Lookup("type:*"+name, 0), n)
 		}
-		add(ldr.Lookup("type:*"+name, 0), n)
-		if done[t] {
+		if done[tloc{t: t, a: v.a}] {
 			continue
 		}
-		done[t] = true
-		types = append(types, t)
-		if decodetypeKind(arch, p) == abi.Struct {
-			k := s.keyRoot(s.typeKey(t))
-			for i, nf := 0, decodetypeStructFieldCount(ldr, arch, t); i < nf; i++ {
-				if !exported(decodetypeStructFieldName(ldr, arch, t, i)) && !decodetypeStructFieldEmbedded(ldr, arch, t, i) {
-					continue
-				}
-				ft := decodetypeStructFieldType(s.ctxt, arch, t, i)
-				f, ok := s.fields[[2]int32{k, int32(i)}]
-				switch {
-				case ok:
-				case s.unsafeKeys[k] || s.reflKey(k):
-					f = -1
-				default:
-					f = s.empty // never set
-				}
-				add(ft, f)
+		done[tloc{t: t, a: v.a}] = true
+		if done[tloc{t: t, a: !v.a}] {
+			if v.a {
+				fields(t, true)
 			}
+			continue
 		}
+		types = append(types, t)
+		fields(t, v.a)
 		for _, m := range s.methodsOf(t) {
 			if !exported(s.nameStr[m.name]) {
 				continue
