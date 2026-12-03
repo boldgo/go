@@ -277,7 +277,11 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			// What the Value holds that passes an assertion to the type
 			// the dictionary gives.
 			v := s.newNode()
-			s.ifaceRead(args[1], v)
+			if t := s.ldr.SymName(fn); strings.Contains(t, ".TypeAssert[func(") || strings.Contains(t, ".TypeAssert[go.shape.func(") {
+				s.ifaceReadFn(args[1], v)
+			} else {
+				s.ifaceRead(args[1], v)
+			}
 			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: v})
 		case j > 0 || op == reflRead || op == reflWrite || op == reflSetStr || op == reflSetNum || op == reflSetKey || op == reflSetElem || op == reflReset:
 			s.reflResult(fn, j, r, args)
@@ -445,13 +449,24 @@ func (s *flowSolver) freshAt(c int32, box bool) int32 {
 // hold, in, and gives the results in a slice whose elements are out; or,
 // with any, a call whose funcs reflection calls with args it makes, which
 // are R's.
+//
+// With made, it is MakeFunc, which gives a func, lMade, whose calls give
+// the func it is given Values of what they pass, in, and give what the
+// Values it returns hold, out. With iter, it is Value.Seq or Seq2, which
+// gives an iterator, lIter, that calls the yield func it is given with
+// Values derived from the Value, in, or with what the funcs that Value
+// holds yield to the func lMade of the valCall yield they are given.
 type valCall struct {
 	i, c    int32
 	in, out int32
 	slice   bool // CallSlice: the last arg is the variadic slice
 	any     bool
-	made    bool               // MakeFunc: what it makes gives back what its func returns
-	sites   map[[3]int32]int32 // by args, results and variadic type, the site that calls a func
+	made    bool
+	iter    bool
+	seq2    bool
+	yield   int32              // with iter, the valCall of the yield func
+	ysite   int32              // with iter, the site that calls the yield func an lIter is given, or -1
+	sites   map[[4]int32]int32 // by args, results, variadic type and what the args hold, the site that calls a func
 }
 
 // The functions of reflect that call the funcs they are given.
@@ -459,7 +474,8 @@ const (
 	vcNone      = iota
 	vcCall      // Value.Call
 	vcCallSlice // Value.CallSlice
-	vcIter      // Value.Seq and Seq2: a func's iterator calls it with a yield func of its own
+	vcIter      // Value.Seq: a func's iterator calls it with a yield func of its own
+	vcIter2     // Value.Seq2
 	vcMakeFunc  // MakeFunc: what it makes calls the func with what it is given
 	vcArgs      // FieldByNameFunc and reflection's closures, its iterators, call the funcs they are given
 )
@@ -475,17 +491,41 @@ func (s *flowSolver) valCallOp(fn loader.Sym) int {
 		return vcCall
 	case method("CallSlice"):
 		return vcCallSlice
-	case method("Seq") || method("Seq2"):
+	case method("Seq"):
 		return vcIter
+	case method("Seq2"):
+		return vcIter2
 	case strings.HasSuffix(name, ".MakeFunc"):
 		return vcMakeFunc
 	case strings.HasSuffix(name, ".FieldByNameFunc"):
 		return vcArgs
 	}
-	if _, ok := closureOf(name); ok {
+	if iterClosure(name) {
 		return vcArgs
 	}
 	return vcNone
+}
+
+// iterFuncs are reflect's functions that give iterators, closures of
+// theirs.
+var iterFuncs = map[string]bool{
+	"reflect.Value.Seq": true, "reflect.Value.Seq2": true, "reflect.Value.Fields": true, "reflect.Value.Methods": true,
+	"reflect.(*rtype).Fields": true, "reflect.(*rtype).Methods": true, "reflect.(*rtype).Ins": true, "reflect.(*rtype).Outs": true,
+	"reflect.rangeNum": true,
+}
+
+// iterClosure reports whether name is a closure of reflect's that is an
+// iterator, which calls the yield func it is given. Its other closures,
+// such as the hash and equal funcs of the types it makes, call none.
+func iterClosure(name string) bool {
+	p, ok := closureOf(name)
+	if !ok || strings.Contains(name[len(p)+len(".func"):], ".") {
+		return false
+	}
+	if strings.HasPrefix(p, "reflect.rangeNum[") {
+		p = "reflect.rangeNum"
+	}
+	return iterFuncs[strings.Replace(p, "(*Value).", "Value.", 1)]
 }
 
 // closureOf returns the name of the function the closure name is in, and
@@ -506,7 +546,7 @@ func closureOf(name string) (string, bool) {
 // callVal models the call at site c of a function of reflect that calls
 // a func it is given, op, and reports whether it gave its first result.
 func (s *flowSolver) callVal(c int32, op int, args, results []int32) bool {
-	vc := &valCall{i: int32(len(s.valCalls)), c: c, sites: map[[3]int32]int32{}}
+	vc := &valCall{i: int32(len(s.valCalls)), c: c, ysite: -1, sites: map[[4]int32]int32{}}
 	var fv int32
 	switch op {
 	case vcCall, vcCallSlice:
@@ -521,20 +561,32 @@ func (s *flowSolver) callVal(c int32, op int, args, results []int32) bool {
 			s.ifaceRead(v, vc.in)
 		}
 		fv = s.newNode()
-		s.ifaceRead(args[0], fv)
-	case vcIter:
-		if len(args) == 0 || args[0] < 0 {
+		s.ifaceReadFn(args[0], fv)
+	case vcIter, vcIter2:
+		if len(args) == 0 || args[0] < 0 || len(results) == 0 || results[0] < 0 {
 			return false
 		}
-		vc.any = true
+		vc.iter, vc.seq2 = true, op == vcIter2
+		vc.in = s.newNode()
+		s.edge(args[0], vc.in)
+		y := &valCall{i: vc.i + 1, c: c, made: true, in: s.newNode(), out: s.newNode(), ysite: -1, sites: map[[4]int32]int32{}}
+		vc.yield = y.i
 		fv = s.newNode()
-		s.ifaceRead(args[0], fv)
+		s.ifaceReadFn(args[0], fv)
+		s.valCalls = append(s.valCalls, vc, y)
+		s.addCons(fv, fcons{kind: cValCall, a: vc.i, b: -1, t: -1})
+		s.addLabel(results[0], s.label(flabel{kind: lIter, node: vc.i}))
+		return true
 	case vcMakeFunc:
-		if len(args) < 2 || args[1] < 0 {
+		if len(args) < 2 || args[1] < 0 || len(results) == 0 || results[0] < 0 {
 			return false
 		}
-		vc.any, vc.made = true, true
-		fv = args[1]
+		vc.made = true
+		vc.in, vc.out = s.newNode(), s.newNode()
+		s.valCalls = append(s.valCalls, vc)
+		s.addCons(args[1], fcons{kind: cValCall, a: vc.i, b: -1, t: -1})
+		s.addLabel(results[0], s.label(flabel{kind: lMade, node: vc.i}))
+		return true
 	case vcArgs:
 		vc.any = true
 		s.valCalls = append(s.valCalls, vc)
@@ -632,9 +684,41 @@ func (s *flowSolver) valCallLabel(vc *valCall, c fcons, l int32) {
 		s.valCallFn(vc, lab.sym, lab.node)
 	case lIMethod:
 		s.addCons(lab.node, fcons{kind: cValCall, a: vc.i, b: lab.name, t: lab.node})
+	case lMade:
+		m := s.valCalls[lab.node]
+		switch {
+		case vc.any:
+			s.addLabel(m.in, s.rl)
+			s.edge(m.out, s.O)
+		case vc.made:
+			s.madeCall(s.madeSiteOf(vc), m)
+		case vc.iter:
+			s.madeCall(s.iterSiteOf(vc), m)
+		default:
+			s.edge(vc.in, m.in)
+			s.edge(m.out, vc.out)
+		}
+	case lIter:
+		it := s.valCalls[lab.node]
+		switch {
+		case vc.iter:
+			d := s.iterSiteOf(vc)
+			s.iterCall(s.calls[d].args[0], it)
+		case vc.any || vc.made:
+			s.edge(it.in, s.R)
+			s.edge(s.valCalls[it.yield].in, s.R)
+		default:
+			s.iterCall(vc.in, it)
+		}
 	case lTop:
 		// Code the model does not know gets the args.
-		if !vc.any {
+		switch {
+		case vc.iter:
+			s.addLabel(s.valCalls[vc.yield].in, s.rl)
+		case vc.made:
+			s.edge(vc.in, s.R)
+			s.addLabel(vc.out, s.rl)
+		case !vc.any:
 			s.edge(vc.in, s.R)
 			s.addLabel(vc.out, l)
 		}
@@ -644,18 +728,121 @@ func (s *flowSolver) valCallLabel(vc *valCall, c fcons, l int32) {
 // valCallFn makes vc call fn, with recv, if not -1, as its receiver.
 func (s *flowSolver) valCallFn(vc *valCall, fn loader.Sym, recv int32) {
 	if vc.any {
-		s.bindR(fn, recv, !vc.made)
+		s.bindR(fn, recv, true)
 		return
 	}
 	if !s.ldr.AttrReachable(fn) {
 		s.wait(flowLater{c: -1, fn: fn, recv: recv, vc: vc.i + 1})
 		return
 	}
-	if s.reflFn(fn) {
+	if s.reflFn(fn) && !vc.made && !vc.iter {
 		s.reflValCall(vc, fn, recv)
 		return
 	}
-	s.valCallSite(vc, fn, recv)
+	switch {
+	case vc.made:
+		s.madeSite(vc, fn, recv)
+	case vc.iter:
+		s.iterSite(vc, fn, recv)
+	default:
+		s.valCallSite(vc, fn, recv)
+	}
+}
+
+// madeSite makes fn, with recv, the func of what MakeFunc made at vc: it
+// gets a slice of Values of what that is called with, and what the Values
+// it returns hold are what calls of that give.
+func (s *flowSolver) madeSite(vc *valCall, fn loader.Sym, recv int32) {
+	d := s.madeSiteOf(vc)
+	if f := s.fn(fn); f == nil || fits(&s.calls[d], f, recv) {
+		s.call(d, fn, recv)
+	}
+}
+
+// madeSiteOf returns the site that calls the func of what MakeFunc made
+// at vc.
+func (s *flowSolver) madeSiteOf(vc *valCall) int32 {
+	key := [4]int32{-1}
+	d, ok := vc.sites[key]
+	if !ok {
+		in := s.newNode()
+		o, e := s.valueSlice(vc.c)
+		s.addLabel(in, o)
+		s.edge(vc.in, e)
+		out, v := s.newNode(), s.newNode()
+		s.addCons(out, fcons{kind: cLoad, a: v, b: flowsum.PartElem, t: -1})
+		s.ifaceRead(v, vc.out)
+		call := s.calls[vc.c]
+		d = s.site([]int32{in}, []int32{out}, -1, call.refl, call.caller)
+		vc.sites[key] = d
+	}
+	return d
+}
+
+// iterSite makes Value.Seq or Seq2 at vc call fn, with recv, a func the
+// Value holds, as an iterator: with the yield func of vc.yield.
+func (s *flowSolver) iterSite(vc *valCall, fn loader.Sym, recv int32) {
+	d := s.iterSiteOf(vc)
+	if f := s.fn(fn); f == nil || fits(&s.calls[d], f, recv) {
+		s.call(d, fn, recv)
+	}
+}
+
+// iterSiteOf returns the site that calls the funcs of the Value of
+// Value.Seq or Seq2 at vc as iterators.
+func (s *flowSolver) iterSiteOf(vc *valCall) int32 {
+	key := [4]int32{-2}
+	d, ok := vc.sites[key]
+	if !ok {
+		y := s.newNode()
+		s.addLabel(y, s.label(flabel{kind: lMade, node: vc.yield}))
+		call := s.calls[vc.c]
+		d = s.site([]int32{y}, nil, -1, call.refl, call.caller)
+		vc.sites[key] = d
+	}
+	return d
+}
+
+// madeCall makes call site d call what MakeFunc made at vc.
+func (s *flowSolver) madeCall(d int32, vc *valCall) {
+	call := s.calls[d]
+	for _, a := range call.args {
+		if a >= 0 {
+			s.edge(a, vc.in)
+		}
+	}
+	for _, r := range call.results {
+		if r >= 0 {
+			s.edge(vc.out, r)
+		}
+	}
+}
+
+// iterCall makes yield, a node of the funcs an iterator Value.Seq or
+// Seq2 gave at vc is called with, called with what it yields: Values
+// derived from its Value, and what the funcs that Value holds yield.
+func (s *flowSolver) iterCall(yield int32, vc *valCall) {
+	if vc.ysite < 0 {
+		v := s.newNode()
+		s.edge(vc.in, v)
+		s.addLabel(v, s.derivedL)
+		s.edge(s.valCalls[vc.yield].in, v)
+		args := []int32{v}
+		if vc.seq2 {
+			args = append(args, v)
+		}
+		call := s.calls[vc.c]
+		vc.ysite = s.site(args, []int32{-1}, -1, call.refl, call.caller)
+	}
+	k := [2]int32{yield, vc.i}
+	if s.yields[k] {
+		return
+	}
+	if s.yields == nil {
+		s.yields = map[[2]int32]bool{}
+	}
+	s.yields[k] = true
+	s.addCons(yield, fcons{kind: cCallFunc, a: vc.ysite})
 }
 
 // A reflValKey is a function of reflect called through Values: with a
@@ -676,7 +863,7 @@ func (s *flowSolver) reflValCall(vc *valCall, fn loader.Sym, recv int32) {
 	}
 	sv, ok := s.reflVals[k]
 	if !ok {
-		sv = &reflVal{valCall{i: -1, c: vc.c, in: s.newNode(), out: s.newNode(), slice: vc.slice, sites: map[[3]int32]int32{}}, -1}
+		sv = &reflVal{valCall{i: -1, c: vc.c, in: s.newNode(), out: s.newNode(), slice: vc.slice, sites: map[[4]int32]int32{}}, -1}
 		if recv >= 0 {
 			sv.recv = s.newNode()
 		}
@@ -700,6 +887,7 @@ type reflVal struct {
 func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 	nargs, nres := 1, 1
 	var vt loader.Sym
+	var holds []uint8
 	if f := s.fn(fn); f != nil {
 		nin := f.sum.NParam - f.sum.NResult
 		nargs, nres = nin, f.sum.NResult
@@ -709,11 +897,21 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 		if !vc.slice {
 			vt = s.variadicType(fn, int32(nin))
 		}
+		for i := nin - nargs; i < nin; i++ {
+			holds = append(holds, s.paramHolds(fn, int32(nin), int32(i)))
+		}
 	}
 	if nargs < 0 {
 		return
 	}
-	key := [3]int32{int32(nargs), int32(nres), int32(vt)}
+	// Reflection's Call checks that each arg can be assigned to its
+	// param, so an arg of a param of string or scalar type holds only
+	// what one can.
+	hk := int32(0)
+	for i, h := range holds[:min(len(holds), 15)] {
+		hk |= int32(h) << (2 * i)
+	}
+	key := [4]int32{int32(nargs), int32(nres), int32(vt), hk}
 	d, ok := vc.sites[key]
 	if !ok {
 		// A node for each arg and result, as the callee's can be one
@@ -721,6 +919,9 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 		args := make([]int32, nargs)
 		for i := range args {
 			args[i] = s.newNode()
+			if i < 15 && i < len(holds) && holds[i] != holdAny {
+				s.setHolds(args[i], holds[i], 0)
+			}
 			if i < nargs-1 || vt == 0 {
 				// A param that stands for what it points to gets what
 				// the box of the pointer it is given points to.
@@ -744,6 +945,29 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 	}
 	s.call(d, fn, recv)
 	s.resultTypes(fn, vc.out)
+}
+
+// paramHolds returns what param i of fn, which has nin params, can hold
+// by its type: holdStr or holdNone, or else holdAny.
+func (s *flowSolver) paramHolds(fn loader.Sym, nin, i int32) uint8 {
+	t, ok := s.funcType[fn]
+	if !ok {
+		t = s.mtypOf[fn]
+	}
+	if !s.funcKind(t) {
+		return holdAny
+	}
+	n := int32(decodetypeFuncInCount(s.ctxt.Arch, s.ldr.Data(t)))
+	j := i - (nin - n)
+	if n != nin && n+1 != nin || j < 0 {
+		return holdAny
+	}
+	relocs := s.ldr.Relocs(t)
+	switch h, _ := s.typeHolds(decodetypeFuncInType(s.ldr, s.ctxt.Arch, t, &relocs, int(j))); h {
+	case holdStr, holdNone:
+		return h
+	}
+	return holdAny
 }
 
 // resultTypes gives n the types of fn's results that are not interfaces:
@@ -902,6 +1126,7 @@ type wset struct {
 type reader struct {
 	rv, c   int32
 	derived bool // rv got a derived Value
+	fn      bool // only funcs are read: what is called or asserted to a func type
 	rT      map[loader.Sym]bool
 }
 
@@ -910,6 +1135,7 @@ type reader struct {
 type ifaceRead struct {
 	reader
 	sum bool // c has R's label instead
+	obs bool // what c gets is only observed: summarized, it is O's and c any value
 }
 
 // ifaceSumAt is the size at which what an Interface call gives becomes
@@ -919,8 +1145,25 @@ const ifaceSumAt = 1024
 
 // ifaceRead makes out what the Values at src hold.
 func (s *flowSolver) ifaceRead(src, out int32) {
+	s.ifaceReadOf(src, out, false, false)
+}
+
+// ifaceReadFn makes out, a node of its own, the funcs the Values at src
+// hold. They are few, so it is not summarized.
+func (s *flowSolver) ifaceReadFn(src, out int32) {
+	s.setHolds(out, holdFunc, 0)
+	s.ifaceReadOf(src, out, true, false)
+}
+
+// ifaceReadObs makes out what the Values at src hold, for what only
+// observes it, such as their types.
+func (s *flowSolver) ifaceReadObs(src, out int32) {
+	s.ifaceReadOf(src, out, false, true)
+}
+
+func (s *flowSolver) ifaceReadOf(src, out int32, fn, obs bool) {
 	i := int32(len(s.ifaceReads))
-	rd := &ifaceRead{reader: reader{rv: s.newNode(), c: out, rT: map[loader.Sym]bool{}}}
+	rd := &ifaceRead{reader: reader{rv: s.newNode(), c: out, fn: fn, rT: map[loader.Sym]bool{}}, obs: obs}
 	s.ifaceReads = append(s.ifaceReads, rd)
 	s.edge(src, rd.rv)
 	s.addCons(rd.rv, fcons{kind: cIface, a: i})
@@ -937,12 +1180,21 @@ func (s *flowSolver) ifaceLabel(rd *ifaceRead, l int32) {
 		return
 	case lNew, lOpaque:
 		// What reflection made of a type the model does not know.
+		if rd.obs {
+			s.addLabel(rd.c, l)
+			return
+		}
 		s.addLabel(s.R, l)
 		s.addLabel(rd.c, s.rl)
 		return
 	}
-	if s.cnt[s.find(rd.rv)] >= ifaceSumAt {
+	if !rd.fn && s.cnt[s.find(rd.rv)] >= ifaceSumAt {
 		rd.sum = true
+		if rd.obs {
+			s.edge(rd.rv, s.O)
+			s.addLabel(rd.c, s.top)
+			return
+		}
 		s.edge(rd.rv, s.R)
 		s.addLabel(rd.c, s.rl)
 		return
@@ -1251,11 +1503,42 @@ func (s *flowSolver) readType(w *reader, t loader.Sym) {
 // readAt gives w what node n, of type t, holds. A string is any string.
 func (s *flowSolver) readAt(w *reader, n int32, t loader.Sym) {
 	switch {
+	case w.fn:
+		if s.holdsFunc(t) {
+			s.edge(n, w.rv)
+		}
 	case s.refs(t):
 		s.edge(n, w.rv)
 	case s.kind(t) == abi.String:
 		s.addLabel(w.c, s.topStr)
 	}
+}
+
+// holdsFunc reports whether a value of type t, 0 if not known, can hold
+// a func: one of func or interface type, or that has one.
+func (s *flowSolver) holdsFunc(t loader.Sym) bool {
+	if t == 0 {
+		return true
+	}
+	if r, ok := s.fnTypes[t]; ok {
+		return r
+	}
+	s.fnTypes[t] = false
+	r := false
+	switch s.kind(t) {
+	case abi.Func, abi.Interface:
+		r = true
+	case abi.Pointer, abi.Slice, abi.Array, abi.Chan:
+		r = s.holdsFunc(s.elemOf(t))
+	case abi.Map:
+		r = s.holdsFunc(s.keyOf(t)) || s.holdsFunc(s.elemOf(t))
+	case abi.Struct:
+		s.eachField(t, func(f int32, ft loader.Sym) {
+			r = r || s.holdsFunc(ft)
+		})
+	}
+	s.fnTypes[t] = r
+	return r
 }
 
 // refs reports whether a value of type t, 0 if not known, can refer to

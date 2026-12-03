@@ -152,7 +152,7 @@ func (s *flowSolver) descOf(l int32) (rt, t loader.Sym, ok bool) {
 		if lab.sym != 0 && (lab.sym == s.rtypes[0] || lab.sym == s.rtypes[1]) && lab.name >= 0 {
 			return lab.sym, loader.Sym(lab.name), true
 		}
-	case lTop, lRA, lNew, lOpaque:
+	case lTop, lRA, lNew, lOpaque, lMade, lIter:
 		return s.rtypes[0], 0, true
 	}
 	return 0, 0, false
@@ -223,7 +223,7 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 			return true
 		}
 		v := s.newNode()
-		s.ifaceRead(src, v)
+		s.ifaceReadObs(src, v)
 		s.typesOf(src, v, r)
 		return true
 	case "(*rtype).Method", "(*rtype).MethodByName":
@@ -281,7 +281,7 @@ func (s *flowSolver) descLabel(c fcons, l int32) {
 				t = lab.sym
 			}
 			s.addLabel(c.a, s.desc(rt, t))
-		case lTop, lNew, lOpaque:
+		case lTop, lNew, lOpaque, lMade, lIter:
 			s.addLabel(c.a, s.desc(rt, 0))
 		}
 		return
@@ -462,7 +462,7 @@ func (s *flowSolver) valTypeLabel(vt *valType, l int32) {
 			}
 			s.addLabel(vt.out, d)
 		}
-	case lTop, lNew, lOpaque:
+	case lTop, lNew, lOpaque, lMade, lIter:
 		s.addLabel(vt.out, s.desc(s.rtypes[0], 0))
 	}
 }

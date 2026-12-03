@@ -62,6 +62,8 @@ const (
 	lNew                  // a Value of what reflection makes, of a type that is not known
 	lRA                   // what of R passes an assertion to the interface type sym, or has the type sym
 	lOpaque               // a Value of what its labels do not say
+	lMade                 // the func MakeFunc made at valCall node
+	lIter                 // the iterator Value.Seq or Seq2 gave at valCall node
 	nKinds
 )
 
@@ -211,10 +213,12 @@ type flowSolver struct {
 	valTypes        []*valType
 	mapOfs          []*mapOf
 	valCalls        []*valCall
+	yields          map[[2]int32]bool // the nodes of yield funcs each iterator is called with, by node and valCall
 	reflVals        map[reflValKey]*reflVal
 	reflRecv        map[[2]int32]int32 // by site and func of reflect, the receiver of its calls
 	methCalls       []*methCall
 	reflClos        map[string][]loader.Sym  // reflect's closures, by the function they are in
+	fnTypes         map[loader.Sym]bool      // holdsFunc of each type asked
 	compT           map[compKey][]loader.Sym // by type and depth, what compTypes returns
 	compD           map[compKey][]int32      // by type and depth, what compDescs returns
 	derivedL        int32
@@ -320,7 +324,7 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		imeths: map[loader.Sym][]fmethod{}, impl: map[loader.Sym]*implBits{}, data: map[int32]int32{},
 		partNames: map[[2]int32]int32{},
 		dictRel:   map[loader.Sym]map[int32]loader.Sym{}, reflT: map[loader.Sym]bool{},
-		reflF: map[loader.Sym]uint8{}, unsafeT: map[loader.Sym]bool{},
+		reflF: map[loader.Sym]uint8{}, fnTypes: map[loader.Sym]bool{}, unsafeT: map[loader.Sym]bool{},
 		topCalls: map[int32]bool{}, wCalls: map[int32]bool{}, topNames: map[topName]bool{}, derived: map[[2]int32]int32{},
 		waiting: map[flowLater]bool{}, unknownOps: map[string]int{},
 		tmplAPIs: map[loader.Sym]string{}, rsTyped: map[[2]int32]int32{}, rsOpen: map[int32][]int32{},
@@ -1302,15 +1306,21 @@ func (s *flowSolver) bindR(fn loader.Sym, recv int32, obs bool) {
 		}
 		if i == nin-1 && vt != 0 {
 			// Call makes the variadic slice: it is reflection's own.
-			s.addLabel(f.base+i, s.label(flabel{kind: lObj, sym: vt, node: -1}))
-			s.edge(f.base+i, s.R)
+			o := s.label(flabel{kind: lObj, sym: vt, node: -1})
+			s.addLabel(f.base+i, o)
+			s.addLabel(s.R, o)
 			if s.variadic == nil {
 				s.variadic = map[loader.Sym]int32{}
 			}
 			s.variadic[fn] = f.base + i
 			continue
 		}
-		s.addLabel(f.base+i, s.rl)
+		switch s.paramHolds(fn, nin, i) {
+		case holdStr:
+			s.addLabel(f.base+i, s.topStr)
+		case holdAny:
+			s.addLabel(f.base+i, s.rl)
+		}
 	}
 	for i := nin; i < int32(f.sum.NParam); i++ {
 		if f.used[i] {
@@ -1590,6 +1600,8 @@ func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
 			return s.sameSig(s.sigOf(l), t)
 		}
 		return s.payloadFor(t).fn
+	case lMade, lIter:
+		return s.funcKind(t) || s.payloadFor(t).fn
 	case lObj:
 		p := s.payloadFor(t)
 		sig := s.kindSig(lab.sym)
@@ -2970,6 +2982,12 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			s.call(c.a, lab.sym, -1)
 		case lMethod:
 			s.call(c.a, lab.sym, lab.node)
+		case lMade:
+			s.madeCall(c.a, s.valCalls[lab.node])
+		case lIter:
+			if args := s.calls[c.a].args; len(args) > 0 && args[0] >= 0 {
+				s.iterCall(args[0], s.valCalls[lab.node])
+			}
 		case lIMethod:
 			key := [2]int32{c.a, l}
 			if _, ok := s.derived[key]; !ok {
@@ -3072,7 +3090,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		switch lab.kind {
 		case lFunc, lMethod:
 			s.sliceCall(lab.sym)
-		case lIMethod, lTop:
+		case lIMethod, lTop, lMade, lIter:
 			s.sliceWhy = [2]int32{n, l}
 			s.sliceCall(0)
 		}
@@ -3776,6 +3794,10 @@ func (s *flowSolver) describe(l int32) string {
 		return "R as " + name
 	case lOpaque:
 		return "opaque"
+	case lMade:
+		return fmt.Sprintf("made %d", lab.node)
+	case lIter:
+		return fmt.Sprintf("iter %d", lab.node)
 	}
 	return "R"
 }
@@ -4455,7 +4477,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 		ls := s.labelsOf(s.find(n))
 		for _, l := range ls {
-			if k := s.labels[l].kind; k == lTop || k == lR || k == lRA && !ra && s.kind(s.labels[l].sym) == abi.Interface {
+			if k := s.labels[l].kind; k == lTop || k == lR || k == lMade || k == lIter || k == lRA && !ra && s.kind(s.labels[l].sym) == abi.Interface {
 				return nil, false
 			}
 		}
@@ -4580,7 +4602,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 			switch lab := s.labels[l]; lab.kind {
 			case lFunc, lMethod:
 				fns = append(fns, lab.sym)
-			case lIMethod:
+			case lIMethod, lMade, lIter:
 				return nil
 			}
 		}
@@ -4619,7 +4641,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 					if why := fnType(t, []loader.Sym{lab.sym}); why != "" {
 						return nil, why
 					}
-				case lIMethod, lTop, lR, lRA:
+				case lIMethod, lTop, lR, lRA, lMade, lIter:
 					return nil, "a FuncMap func that is not known: " + s.describe(f)
 				}
 			}
