@@ -30,6 +30,7 @@ var jsonDecodes = map[string]bool{
 // is bound to once it holds something else.
 type jsonOut struct {
 	arg, param int32
+	byref      bool
 	bound      bool
 }
 
@@ -48,8 +49,8 @@ func (s *flowSolver) jsonDecode(fn loader.Sym, p int) bool {
 	return s.jsonUnm == 1
 }
 
-func (s *flowSolver) jsonBind(arg, param int32) {
-	s.jsonOuts = append(s.jsonOuts, jsonOut{arg: arg, param: param})
+func (s *flowSolver) jsonBind(arg, param int32, byref bool) {
+	s.jsonOuts = append(s.jsonOuts, jsonOut{arg: arg, param: param, byref: byref})
 	s.addCons(arg, fcons{kind: cJSONOut, a: int32(len(s.jsonOuts) - 1)})
 }
 
@@ -72,7 +73,11 @@ func (s *flowSolver) jsonOutLabel(c fcons, l int32) {
 		return
 	}
 	o.bound = true
-	s.edge(o.arg, o.param)
+	if o.byref {
+		s.union(o.arg, o.param)
+	} else {
+		s.edge(o.arg, o.param)
+	}
 }
 
 // anyPtr reports whether t is a pointer to an empty interface.

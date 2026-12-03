@@ -2740,10 +2740,10 @@ func (s *flowSolver) bind(c int32, fn loader.Sym, recv int32, off int) {
 		}
 		p := f.base + int32(off+i)
 		switch {
+		case s.jsonDecode(fn, off+i):
+			s.jsonBind(a, p, f.byref[off+i])
 		case f.byref[off+i]:
 			s.union(a, p)
-		case s.jsonDecode(fn, off+i):
-			s.jsonBind(a, p)
 		default:
 			s.edge(a, p)
 		}
