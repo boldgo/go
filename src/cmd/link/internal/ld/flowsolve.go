@@ -3899,6 +3899,11 @@ func (s *flowSolver) trace(spec string) {
 		var f *flowFunc
 		if i > 0 && err == nil {
 			f = s.funcs[s.ldr.Lookup(spec[:i], abiInternalVer)]
+			for fn, g := range s.funcs {
+				if f == nil && g != nil && s.ldr.SymName(fn) == spec[:i] {
+					f = g
+				}
+			}
 		}
 		if f == nil || k < 0 || k >= f.sum.NNodes {
 			fmt.Printf("flowtrace: no node %s\n", spec)
