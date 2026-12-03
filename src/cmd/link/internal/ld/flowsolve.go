@@ -1628,8 +1628,8 @@ func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
 		return s.funcKind(t) || s.payloadFor(t).fn
 	case lObj:
 		p := s.payloadFor(t)
-		sig := s.kindSig(lab.sym)
-		return p.all || sig == 0 || p.sigs[sig]
+		sig, ok := s.contSig(lab.sym)
+		return p.all || !ok || p.sigs[sig]
 	case lStr, lTopStr:
 		return s.payloadFor(t).str
 	case lBox:
@@ -1657,11 +1657,25 @@ func (s *flowSolver) asserts(t loader.Sym, l int32) bool {
 }
 
 // A payload is what labels other than their types the values of some
-// types carry: strings, funcs, containers whose kinds are in sigs, boxes,
-// or with all any.
+// types carry: strings, funcs, containers of the sigs, boxes, or with all
+// any.
 type payload struct {
 	all, str, fn, box bool
-	sigs              map[uint32]bool
+	sigs              map[contSig]bool
+}
+
+// A contSig is the kind and the element and key types of a container
+// type, which converting it keeps. Shaped code makes containers of no
+// type.
+type contSig struct {
+	k      abi.Kind
+	e, key loader.Sym
+}
+
+// contSig returns the sig of container type t, if it is known.
+func (s *flowSolver) contSig(t loader.Sym) (contSig, bool) {
+	c := contSig{k: s.kind(t), e: s.elemOf(t), key: s.keyOf(t)}
+	return c, s.kind(c.e) != abi.Invalid && (c.k != abi.Map || s.kind(c.key) != abi.Invalid)
 }
 
 // payloadFor returns the payload of what passes an assertion to type t:
@@ -1671,7 +1685,7 @@ func (s *flowSolver) payloadFor(t loader.Sym) *payload {
 	if p := s.payloads[t]; p != nil {
 		return p
 	}
-	p := &payload{sigs: map[uint32]bool{}}
+	p := &payload{sigs: map[contSig]bool{}}
 	switch {
 	case s.kind(t) != abi.Interface:
 		s.payloadOf(t, p, 0)
@@ -1704,7 +1718,7 @@ func (s *flowSolver) payloadOf(t loader.Sym, p *payload, depth int) {
 	case abi.Func:
 		p.fn = true
 	case abi.Slice, abi.Map, abi.Chan:
-		if sig := s.kindSig(t); sig != 0 {
+		if sig, ok := s.contSig(t); ok {
 			p.sigs[sig] = true
 		} else {
 			p.all = true
