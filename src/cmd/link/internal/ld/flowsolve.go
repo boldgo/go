@@ -271,6 +271,10 @@ type flowSolver struct {
 	hsig       map[int32]uint32     // per root that holdCont, the kinds of its type
 	hcanon     map[int32]loader.Sym // per root that holdCont, its type if its values hold only strings and scalars
 	canons     map[loader.Sym]int32 // by type, the label typedR gives
+	doms       []*rdom              // R's domains but 0, by number: doms[0] is nil
+	domOf      map[int32]int32      // by its R node, a domain but 0
+	domAt      map[int32]int32      // by the root of what a summary reads, its domain
+	nestedOf   map[int32][]int32    // by domain, the domains whose labels its R holds
 	hasRl      []bool               // per root: it has R's label
 	payloads   map[loader.Sym]*payload
 	payloadTs  []loader.Sym // the types with methods, once needed
@@ -356,6 +360,10 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.hsig = map[int32]uint32{}
 	s.hcanon = map[int32]loader.Sym{}
 	s.canons = map[loader.Sym]int32{}
+	s.doms = []*rdom{nil}
+	s.domOf = map[int32]int32{}
+	s.domAt = map[int32]int32{}
+	s.nestedOf = map[int32][]int32{}
 	s.payloads = map[loader.Sym]*payload{}
 	s.rsubs = map[loader.Sym][]int32{}
 	s.wsetOf = map[loader.Sym]*wset{}
@@ -436,7 +444,7 @@ func (s *flowSolver) held(r int32, h uint8, l int32) int32 {
 			return -1
 		case lR, lRA:
 			if t := s.hcanon[r]; t != 0 {
-				return s.typedR(t)
+				return s.typedR(lab.node, t)
 			}
 		}
 		return l
@@ -525,13 +533,120 @@ func (s *flowSolver) stringsOnly(t loader.Sym) bool {
 // typedR returns the label that stands for R's values of type t, which
 // is not an interface type: constraints apply to each of R's labels that
 // passes an assertion to t, as for R's label they do to all.
-func (s *flowSolver) typedR(t loader.Sym) int32 {
-	if l, ok := s.canons[t]; ok {
+func (s *flowSolver) typedR(q int32, t loader.Sym) int32 {
+	canons := s.canons
+	if q != 0 {
+		canons = s.doms[q].canons
+	}
+	if l, ok := canons[t]; ok {
 		return l
 	}
-	l := s.label(flabel{kind: lRA, sym: t})
-	s.canons[t] = l
+	l := s.label(flabel{kind: lRA, sym: t, node: q})
+	canons[t] = l
 	return l
+}
+
+// An rdom is a domain of R: what one summary stands for. What code does
+// with the values of a summary reaches only what that summary stands
+// for, not all R holds. Domain 0 is R itself: what the solver's R, rl and
+// Rs stand for.
+type rdom struct {
+	R, rl, Rs int32
+	rsTyped   map[[2]int32]int32
+	rsOpen    map[int32][]int32
+	canons    map[loader.Sym]int32
+	onR       map[int32]bool
+	onRA      map[[2]int32]bool
+	rsubs     map[loader.Sym][]int32
+	rsubT     []loader.Sym
+	wR        *wset
+	wRout     int32
+}
+
+// domFor returns the domain of a summary of what the root r holds.
+func (s *flowSolver) domFor(r int32) int32 {
+	if q, ok := s.domAt[r]; ok {
+		return q
+	}
+	q := int32(len(s.doms))
+	d := &rdom{R: s.newNode(), Rs: s.newNode(), rsTyped: map[[2]int32]int32{}, rsOpen: map[int32][]int32{},
+		canons: map[loader.Sym]int32{}, onR: map[int32]bool{}, onRA: map[[2]int32]bool{}, rsubs: map[loader.Sym][]int32{}, wRout: -1}
+	d.rl = s.label(flabel{kind: lR, node: q})
+	s.doms = append(s.doms, d)
+	s.domOf[d.R] = q
+	s.domAt[r] = q
+	s.edge(d.R, s.O)
+	s.edge(d.Rs, d.R)
+	return q
+}
+
+// rDom returns the domain whose R the root r is, or -1.
+func (s *flowSolver) rDom(r int32) int32 {
+	if r == s.R {
+		return 0
+	}
+	if len(s.doms) > 1 {
+		if q, ok := s.domOf[r]; ok {
+			return q
+		}
+	}
+	return -1
+}
+
+func (s *flowSolver) rOf(q int32) int32 {
+	if q == 0 {
+		return s.R
+	}
+	return s.doms[q].R
+}
+
+func (s *flowSolver) rlOf(q int32) int32 {
+	if q == 0 {
+		return s.rl
+	}
+	return s.doms[q].rl
+}
+
+// rlDom returns the domain of label l if it is a label of R's, or -1.
+func (s *flowSolver) rlDom(l int32) int32 {
+	if lab := s.labels[l]; lab.kind == lR || lab.kind == lRA {
+		return lab.node
+	}
+	return -1
+}
+
+// nest makes what code stores through the pointers of domain q reach
+// the containers of domain q2, whose labels q's R holds.
+func (s *flowSolver) nest(q, q2 int32) {
+	if q == q2 || slices.Contains(s.nestedOf[q], q2) {
+		return
+	}
+	s.nestedOf[q] = append(s.nestedOf[q], q2)
+	s.edge(s.rsOf(q), s.rsOf(q2))
+	for k, n := range s.rsTypedOf(q) {
+		s.edge(n, s.rsNode(q2, k[0], k[1]))
+	}
+}
+
+func (s *flowSolver) rsOf(q int32) int32 {
+	if q == 0 {
+		return s.Rs
+	}
+	return s.doms[q].Rs
+}
+
+func (s *flowSolver) rsTypedOf(q int32) map[[2]int32]int32 {
+	if q == 0 {
+		return s.rsTyped
+	}
+	return s.doms[q].rsTyped
+}
+
+func (s *flowSolver) rsOpenOf(q int32) map[int32][]int32 {
+	if q == 0 {
+		return s.rsOpen
+	}
+	return s.doms[q].rsOpen
 }
 
 func (s *flowSolver) find(n int32) int32 {
@@ -575,11 +690,18 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if l = s.descAt(r, l); l < 0 {
 		return
 	}
-	if l == s.rl && (r == s.R || r == s.O) || s.has(r, l) {
+	if s.has(r, l) {
 		return
 	}
-	if s.labels[l].kind == lRA && (r == s.R || r == s.O || s.hasRl[r]) {
-		return
+	switch lab := s.labels[l]; lab.kind {
+	case lR:
+		if r == s.O || r == s.rOf(lab.node) {
+			return
+		}
+	case lRA:
+		if r == s.O || r == s.rOf(lab.node) || lab.node == 0 && s.hasRl[r] {
+			return
+		}
 	}
 	if r != s.R && s.subsumed(r, l) {
 		return
@@ -587,7 +709,7 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if !s.wRsum && s.wR != nil && r == s.find(s.wR.c) && (l == s.rl || s.cnt[r] >= wRsumAt) {
 		s.wRsum = true
 	}
-	if s.origins != nil && !s.passing && (l == s.rl || s.labels[l].kind == lTop) {
+	if s.origins != nil && !s.passing && (s.labels[l].kind == lR || s.labels[l].kind == lTop) {
 		pc, _, line, _ := runtime.Caller(1)
 		k := [2]int32{r, l}
 		s.origins[k] = fmt.Sprintf("%s:%d", strings.TrimPrefix(runtime.FuncForPC(pc).Name(), "cmd/link/internal/ld.(*flowSolver)."), line)
@@ -767,12 +889,12 @@ func (s *flowSolver) union(a, b int32) {
 	if ra == rb {
 		return
 	}
-	if ra == s.R {
-		s.joinR(rb)
+	if q := s.rDom(ra); q >= 0 {
+		s.joinR(q, rb)
 		return
 	}
-	if rb == s.R {
-		s.joinR(ra)
+	if q := s.rDom(rb); q >= 0 {
+		s.joinR(q, ra)
 		return
 	}
 	if ra == s.O || rb == s.O {
@@ -868,7 +990,7 @@ func (s *flowSolver) field(key, i int32) int32 {
 		s.edge(n, s.O)
 		s.addLabel(n, s.rl)
 	case s.unsafeKeys[k]:
-		s.joinR(n)
+		s.joinR(0, n)
 	case s.reflField(k, i):
 		s.edge(n, s.O)
 	}
@@ -945,7 +1067,7 @@ func (s *flowSolver) structConv(a, b int32) {
 	} else if s.unsafeKeys[ra] && !s.reflKey(ra) {
 		for _, i := range s.keyFields[ra] {
 			if !s.descField(ra, i) {
-				s.joinR(s.fields[[2]int32{ra, i}])
+				s.joinR(0, s.fields[[2]int32{ra, i}])
 			}
 		}
 	}
@@ -996,9 +1118,9 @@ func (s *flowSolver) staticString(g loader.Sym, n int32) {
 // R.
 
 // joinR makes n part of R both ways.
-func (s *flowSolver) joinR(n int32) {
-	s.edge(n, s.R)
-	s.addLabel(n, s.rl)
+func (s *flowSolver) joinR(q, n int32) {
+	s.edge(n, s.rOf(q))
+	s.addLabel(n, s.rlOf(q))
 }
 
 func (s *flowSolver) unsafeKey(k int32) {
@@ -1009,7 +1131,7 @@ func (s *flowSolver) unsafeKey(k int32) {
 	s.unsafeKeys[k] = true
 	for _, i := range s.keyFields[k] {
 		if !s.descField(k, i) && !s.reflKey(k) {
-			s.joinR(s.fields[[2]int32{k, i}])
+			s.joinR(0, s.fields[[2]int32{k, i}])
 		}
 	}
 	for _, t := range s.keyTypes(k) {
@@ -1086,8 +1208,9 @@ func (s *flowSolver) typeKey(t loader.Sym) int32 {
 
 // reflLabel models what code can do with label l in R. The funcs it holds
 // reflection calls only where it is given them: see callVal.
-func (s *flowSolver) reflLabel(l int32) {
+func (s *flowSolver) reflLabel(q, l int32) {
 	lab := s.labels[l]
+	R, Rs := s.rOf(q), s.rsOf(q)
 	switch lab.kind {
 	case lObj:
 		// Code reads what the containers it gets hold, and stores into
@@ -1096,28 +1219,31 @@ func (s *flowSolver) reflLabel(l int32) {
 		for p := int32(0); p < 3; p++ {
 			n := s.part(l, int(p))
 			if lab.node == -1 {
-				s.joinR(n)
+				s.joinR(q, n)
 				continue
 			}
-			s.edge(n, s.R)
+			s.edge(n, R)
 			switch t := s.partName(lab.sym, p); {
 			case t == noPart:
 			case t < 0:
-				s.edge(s.Rs, n)
-				s.rsOpen[p] = append(s.rsOpen[p], n)
-				for k, rs := range s.rsTyped {
+				s.edge(Rs, n)
+				open := s.rsOpenOf(q)
+				open[p] = append(open[p], n)
+				for k, rs := range s.rsTypedOf(q) {
 					if k[0] == p {
 						s.edge(rs, n)
 					}
 				}
 			default:
-				s.edge(s.Rs, n)
-				s.edge(s.rsNode(p, t), n)
+				s.edge(Rs, n)
+				s.edge(s.rsNode(q, p, t), n)
 			}
 		}
 	case lBox:
-		s.edge(lab.node, s.R)
-		s.edge(s.Rs, lab.node)
+		s.edge(lab.node, R)
+		s.edge(Rs, lab.node)
+	case lR, lRA:
+		s.nest(q, lab.node)
 	}
 }
 
@@ -1143,19 +1269,23 @@ func (s *flowSolver) obsLabel(l int32) {
 // rsNode returns the node of what code stores through pointers
 // reflection gives into part p of type t of containers: only R's
 // containers whose part p has that type get it.
-func (s *flowSolver) rsNode(p, t int32) int32 {
+func (s *flowSolver) rsNode(q, p, t int32) int32 {
 	if t < 0 {
-		return s.Rs
+		return s.rsOf(q)
 	}
 	k := [2]int32{p, t}
-	if n, ok := s.rsTyped[k]; ok {
+	typed := s.rsTypedOf(q)
+	if n, ok := typed[k]; ok {
 		return n
 	}
 	n := s.newNode()
-	s.rsTyped[k] = n
-	s.edge(n, s.R)
-	for _, m := range s.rsOpen[p] {
+	typed[k] = n
+	s.edge(n, s.rOf(q))
+	for _, m := range s.rsOpenOf(q)[p] {
 		s.edge(n, m)
+	}
+	for _, q2 := range s.nestedOf[q] {
+		s.edge(n, s.rsNode(q2, p, t))
 	}
 	return n
 }
@@ -1580,8 +1710,8 @@ func (s *flowSolver) dataOf(n int32) int32 {
 	}
 	d := s.newNode()
 	s.data[r] = d
-	if r == s.find(s.R) {
-		s.addLabel(d, s.rl)
+	if q := s.rDom(r); q >= 0 {
+		s.addLabel(d, s.rlOf(q))
 	} else {
 		s.addCons(r, fcons{kind: cAssert, a: d})
 	}
@@ -2285,7 +2415,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 			// What reflect makes by means the compiler cannot follow is a
 			// value reflection holds, as with its unsafe pointers.
 			if inReflect {
-				s.joinR(node(a[0]))
+				s.joinR(0, node(a[0]))
 				continue
 			}
 			s.unknownOps[pkg]++
@@ -2315,7 +2445,7 @@ func (s *flowSolver) ops(f *flowFunc) {
 				s.edge(n, s.O)
 				s.addLabel(n, s.rl)
 			} else if a[0] != 0 {
-				s.joinR(node(a[0] - 1))
+				s.joinR(0, node(a[0]-1))
 			}
 			if a[1] != 0 {
 				s.unsafeKey(s.intern(sum.Strs[a[1]-1]))
@@ -2510,9 +2640,9 @@ func (s *flowSolver) copyToR(h int32) {
 		return
 	}
 	hub.toR = true
-	s.edge(hub.src, s.rsNode(flowsum.PartElem, hub.et))
+	s.edge(hub.src, s.rsNode(0, flowsum.PartElem, hub.et))
 	for t, m := range hub.mid {
-		s.edge(m, s.rsNode(flowsum.PartElem, t))
+		s.edge(m, s.rsNode(0, flowsum.PartElem, t))
 	}
 }
 
@@ -2525,7 +2655,7 @@ func (s *flowSolver) copyMid(h, t int32) int32 {
 		hub.mid[t] = m
 		s.edge(m, hub.dst)
 		if hub.toR {
-			s.edge(m, s.rsNode(flowsum.PartElem, t))
+			s.edge(m, s.rsNode(0, flowsum.PartElem, t))
 		}
 	}
 	return m
@@ -2796,7 +2926,7 @@ func (s *flowSolver) assertR(l int32, t loader.Sym) int32 {
 		return l
 	}
 	n := len(s.labels)
-	ra := s.label(flabel{kind: lRA, sym: t})
+	ra := s.label(flabel{kind: lRA, sym: t, node: s.labels[l].node})
 	if int(ra) == n {
 		s.raLabels = append(s.raLabels, ra)
 	}
@@ -2805,25 +2935,26 @@ func (s *flowSolver) assertR(l int32, t loader.Sym) int32 {
 
 // typedLoad returns the label of what of R a load from R's containers
 // of the type named name gives: typedRl of the type.
-func (s *flowSolver) typedLoad(name int32) int32 {
+func (s *flowSolver) typedLoad(q, name int32) int32 {
 	if name < 0 {
-		return s.rl
+		return s.rlOf(q)
 	}
 	t, ok := s.nameTypes[name]
 	if !ok {
 		t = s.ldr.Lookup("type:"+s.nameStr[name], 0)
 		s.nameTypes[name] = t
 	}
-	return s.typedRl(t)
+	return s.typedRl(q, t)
 }
 
 // typedRl returns the label of what of R a value of type t can be, or -1
 // for nothing: any string for a string, nothing for a scalar, what passes
 // an assertion to an interface or R's values of any other type; R's label
 // for a func or a type that is not known.
-func (s *flowSolver) typedRl(t loader.Sym) int32 {
+func (s *flowSolver) typedRl(q int32, t loader.Sym) int32 {
+	rl := s.rlOf(q)
 	if t == 0 {
-		return s.rl
+		return rl
 	}
 	switch k := s.kind(t); {
 	case k == abi.String:
@@ -2831,29 +2962,54 @@ func (s *flowSolver) typedRl(t loader.Sym) int32 {
 	case scalarKind(k):
 		return -1
 	case k == abi.Interface:
-		return s.assertR(s.rl, t)
+		return s.assertR(rl, t)
 	case k == abi.Invalid || s.funcKind(t):
-		return s.rl
+		return rl
 	}
-	return s.typedR(t)
+	return s.typedR(q, t)
 }
 
 // subR applies constraint ci to what of R passes an assertion to type t.
-func (s *flowSolver) subR(ci int32, t loader.Sym) {
-	if s.onR[ci] || s.onRA[[2]int32{ci, int32(t)}] {
-		return
+func (s *flowSolver) subR(q, ci int32, t loader.Sym) {
+	if q != 0 {
+		d := s.doms[q]
+		if d.onR[ci] || d.onRA[[2]int32{ci, int32(t)}] {
+			return
+		}
+		d.onRA[[2]int32{ci, int32(t)}] = true
+		if _, ok := d.rsubs[t]; !ok {
+			d.rsubT = append(d.rsubT, t)
+		}
+		d.rsubs[t] = append(d.rsubs[t], ci)
+	} else {
+		if s.onR[ci] || s.onRA[[2]int32{ci, int32(t)}] {
+			return
+		}
+		s.onRA[[2]int32{ci, int32(t)}] = true
+		if _, ok := s.rsubs[t]; !ok {
+			s.rsubT = append(s.rsubT, t)
+		}
+		s.rsubs[t] = append(s.rsubs[t], ci)
 	}
-	s.onRA[[2]int32{ci, int32(t)}] = true
-	if _, ok := s.rsubs[t]; !ok {
-		s.rsubT = append(s.rsubT, t)
-	}
-	s.rsubs[t] = append(s.rsubs[t], ci)
-	r := s.find(s.R)
+	r := s.find(s.rOf(q))
 	for _, l := range s.processed(r) {
-		if s.asserts(t, l) {
+		switch {
+		case s.rlDom(l) >= 0:
+			// What another domain stands for that R holds.
+			s.subR(s.rlDom(l), ci, t)
+		case s.asserts(t, l):
 			s.apply(r, ci, l)
 		}
 	}
+}
+
+// rsubsOf returns the types of the constraints applied to what of R of
+// domain q passes an assertion to them, and those by type.
+func (s *flowSolver) rsubsOf(q int32) ([]loader.Sym, map[loader.Sym][]int32) {
+	if q == 0 {
+		return s.rsubT, s.rsubs
+	}
+	return s.doms[q].rsubT, s.doms[q].rsubs
 }
 
 // apply applies constraint ci of node n to its label l.
@@ -2870,10 +3026,11 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		defer func() { s.applyAt = prev }()
 	}
 	c := s.cons[ci]
-	if l == s.rl || s.labels[l].kind == lRA {
-		if t := s.labels[l].sym; l != s.rl && s.kind(t) != abi.Interface {
+	if k := s.labels[l].kind; k == lR || k == lRA {
+		q := s.labels[l].node
+		if t := s.labels[l].sym; k == lRA && s.kind(t) != abi.Interface {
 			// R's values of a type: each of R's of it.
-			s.subR(ci, t)
+			s.subR(q, ci, t)
 			return
 		}
 		// The parts of the containers in R and what passes an assertion
@@ -2888,8 +3045,8 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				return
 			case t != 0 && s.kind(t) != abi.Interface && !s.funcKind(t):
 				// What of R has type t: R's values of it.
-				if l == s.rl || s.hasMethods(t, s.labels[l].sym) {
-					s.subR(ci, t)
+				if k == lR || s.hasMethods(t, s.labels[l].sym) {
+					s.subR(q, ci, t)
 				}
 				return
 			case !s.funcKind(t):
@@ -2900,22 +3057,22 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			// of its signature, below.
 		case cLoad:
 			// Of R's values, those of the type of what is loaded.
-			if l := s.typedLoad(c.t); l >= 0 {
+			if l := s.typedLoad(q, c.t); l >= 0 {
 				s.addLabel(c.a, l)
 			}
 			return
 		case cReflAssert:
-			s.addLabel(c.a, s.rl)
+			s.addLabel(c.a, s.rlOf(q))
 			return
 		case cIface:
-			s.addLabel(s.ifaceReads[c.a].c, s.rl)
+			s.addLabel(s.ifaceReads[c.a].c, s.rlOf(q))
 			return
 		case cStore:
-			s.edge(c.a, s.rsNode(c.b, c.t))
+			s.edge(c.a, s.rsNode(q, c.b, c.t))
 			return
 		case cAlias:
-			s.joinR(c.a)
-			s.edge(c.a, s.rsNode(c.b, c.t))
+			s.joinR(q, c.a)
+			s.edge(c.a, s.rsNode(q, c.b, c.t))
 			return
 		case cDeref:
 			return
@@ -2954,8 +3111,19 @@ func (s *flowSolver) apply(n, ci, l int32) {
 				return
 			}
 		}
-		if l != s.rl {
-			s.subR(ci, s.labels[l].sym)
+		if k == lRA {
+			s.subR(q, ci, s.labels[l].sym)
+			return
+		}
+		if q != 0 {
+			if d := s.doms[q]; !d.onR[ci] {
+				d.onR[ci] = true
+				r := s.find(d.R)
+				s.adj[r] = append(s.adj[r], ^ci)
+				for _, l := range s.processed(r) {
+					s.apply(r, ci, l)
+				}
+			}
 			return
 		}
 		if !s.onR[ci] {
@@ -3343,11 +3511,18 @@ func (s *flowSolver) solve() {
 			if n == s.O {
 				s.obsLabel(l)
 			}
-			if n == s.R {
-				s.reflLabel(l)
-				for _, t := range s.rsubT {
-					if s.asserts(t, l) {
-						for _, ci := range s.rsubs[t] {
+			if q := s.rDom(n); q >= 0 {
+				s.reflLabel(q, l)
+				rsubT, rsubs := s.rsubsOf(q)
+				q2 := s.rlDom(l)
+				for _, t := range rsubT {
+					switch {
+					case q2 >= 0:
+						for _, ci := range rsubs[t] {
+							s.subR(q2, ci, t)
+						}
+					case s.asserts(t, l):
+						for _, ci := range rsubs[t] {
 							s.apply(n, ci, l)
 						}
 					}
@@ -3969,6 +4144,11 @@ func (s *flowSolver) anyValue(r int32) bool {
 	if s.has(r, s.rl) || s.has(r, s.top) || s.has(r, s.topStr) {
 		return true
 	}
+	for _, d := range s.doms[1:] {
+		if s.has(r, d.rl) {
+			return true
+		}
+	}
 	for _, l := range s.raLabels {
 		if s.has(r, l) {
 			return true
@@ -4528,7 +4708,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		if s.isR(n) {
 			return nil, false
 		}
-		ls := s.labelsOf(s.find(n))
+		ls := s.expandDoms(s.find(n))
 		for _, l := range ls {
 			if k := s.labels[l].kind; k == lTop || k == lR || k == lMade || k == lIter || k == lRA && !ra && s.kind(s.labels[l].sym) == abi.Interface {
 				return nil, false
@@ -4927,6 +5107,52 @@ func (s *flowSolver) byref(t loader.Sym) bool {
 }
 
 func (s *flowSolver) isR(n int32) bool { return n != s.empty && s.find(n) == s.find(s.R) }
+
+// expandDoms returns the labels of the root r, with what each label of a
+// domain of R but 0 stands for in place of it: the labels its R holds, of
+// a type for a typed label.
+func (s *flowSolver) expandDoms(r int32) []int32 {
+	ls := s.labelsOf(r)
+	if q := s.rDom(r); q > 0 {
+		ls = []int32{s.doms[q].rl}
+	} else if !slices.ContainsFunc(ls, func(l int32) bool { return s.rlDom(l) > 0 }) {
+		return ls
+	}
+	type dt struct {
+		q int32
+		t loader.Sym // 0 for all
+	}
+	seen := map[int32]bool{}
+	done := map[dt]bool{}
+	var out []int32
+	var walk func(l int32, t loader.Sym)
+	walk = func(l int32, t loader.Sym) {
+		lab := s.labels[l]
+		if q := s.rlDom(l); q > 0 {
+			u := t
+			if lab.kind == lRA && (u == 0 || s.kind(u) == abi.Interface) {
+				u = lab.sym
+			}
+			if done[dt{q, u}] {
+				return
+			}
+			done[dt{q, u}] = true
+			for _, m := range s.labelsOf(s.find(s.doms[q].R)) {
+				walk(m, u)
+			}
+			return
+		}
+		if t != 0 && lab.kind != lR && lab.kind != lRA && !s.asserts(t, l) || seen[l] {
+			return
+		}
+		seen[l] = true
+		out = append(out, l)
+	}
+	for _, l := range ls {
+		walk(l, 0)
+	}
+	return out
+}
 
 // tmplLoc reports whether what the template evaluator can reach from a
 // value of type t depends on where the value is: whether it holds

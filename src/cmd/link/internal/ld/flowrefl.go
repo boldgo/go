@@ -285,6 +285,9 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 			s.addCons(args[0], fcons{kind: cReflAssert, a: r, b: v})
 		case j > 0 || op == reflRead || op == reflWrite || op == reflSetStr || op == reflSetNum || op == reflSetKey || op == reflSetElem || op == reflReset:
 			s.reflResult(fn, j, r, args)
+		case op == reflZero && s.reflName(fn) == "Zero" && len(args) > 0 && args[0] >= 0 && s.rtypes[0] != 0:
+			// Of the type its Type describes.
+			s.addCons(args[0], fcons{kind: cDesc, a: r, b: dZero})
 		case op == reflZero:
 			s.addLabel(r, s.opaqueL)
 		case op == reflIface && src >= 0:
@@ -421,7 +424,7 @@ func (s *flowSolver) reflResult(fn loader.Sym, j int, r int32, args []int32) {
 				s.edge(a, to)
 			}
 		}
-		if l := s.typedRl(s.resultType(fn, j)); l >= 0 {
+		if l := s.typedRl(0, s.resultType(fn, j)); l >= 0 {
 			s.addLabel(r, l)
 		}
 	}
@@ -1294,9 +1297,11 @@ type wset struct {
 	i       int32
 	fn      loader.Sym // 0 for wR
 	w, deep int32
-	reader       // rv is -1 until a call gives a Value
-	all     bool // gives c to wR
-	toR     bool // gives c to R: it writes into what reflection made
+	reader                 // rv is -1 until a call gives a Value
+	all     bool           // gives c to wR
+	allIn   map[int32]bool // by domain but 0, it gives c to that domain's wR
+	dom     int32          // of the wR of a domain but 0, the domain
+	toR     bool           // gives c to R: it writes into what reflection made
 	wT      map[loader.Sym]uint8
 }
 
@@ -1374,8 +1379,11 @@ func (s *flowSolver) ifaceLabel(rd *ifaceRead, l int32) {
 			s.addLabel(rd.c, s.top)
 			return
 		}
-		s.edge(rd.rv, s.R)
-		s.addLabel(rd.c, s.rl)
+		// What it reads is a domain of R of its own: what code does
+		// with what it gives reaches only that.
+		q := s.domFor(s.find(rd.rv))
+		s.edge(rd.rv, s.rOf(q))
+		s.addLabel(rd.c, s.rlOf(q))
 		return
 	}
 	s.readLabel(&rd.reader, l)
@@ -1428,6 +1436,10 @@ func (s *flowSolver) vals(w *wset) int32 {
 
 // writeAll makes w write all R holds, as label l at its node n says.
 func (s *flowSolver) writeAll(w *wset, n, l int32) {
+	if q := s.rlDom(l); q > 0 {
+		s.writeAllIn(q, w, n, l)
+		return
+	}
 	if w.all {
 		return
 	}
@@ -1445,6 +1457,29 @@ func (s *flowSolver) writeAll(w *wset, n, l int32) {
 	}
 	s.wRwhy = append(s.wRwhy, [3]int32{w.i, n, l})
 	s.edge(w.c, s.wR.c)
+}
+
+// writeAllIn makes w write all domain q's R holds, given l.
+func (s *flowSolver) writeAllIn(q int32, w *wset, n, l int32) {
+	if w.allIn[q] {
+		return
+	}
+	if w.allIn == nil {
+		w.allIn = map[int32]bool{}
+	}
+	w.allIn[q] = true
+	d := s.doms[q]
+	if d.wR == nil {
+		d.wR = s.newWset(0)
+		d.wR.dom = q
+		d.wR.allIn = map[int32]bool{q: true}
+		s.edge(d.R, d.wR.deep)
+		s.edge(d.wR.c, d.R)
+		d.wRout = s.newNode()
+		s.edge(d.wR.c, d.wRout)
+	}
+	s.wRwhy = append(s.wRwhy, [3]int32{w.i, n, l})
+	s.edge(w.c, d.wR.c)
 }
 
 // writeLabel handles label l reaching w's node of the kind node.
@@ -1513,6 +1548,8 @@ func (s *flowSolver) writeAt(w *wset, n int32, deep bool) {
 	s.edge(n, s.O)
 	if w == s.wR {
 		s.edge(s.wRout, n)
+	} else if w.dom > 0 {
+		s.edge(s.doms[w.dom].wRout, n)
 	} else {
 		s.edge(w.c, n)
 	}
