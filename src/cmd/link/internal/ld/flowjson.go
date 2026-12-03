@@ -11,14 +11,14 @@ import (
 )
 
 // Decoding JSON into an empty interface that is nil stores a JSON value
-// in it: a bool, float64, string, json.Number, or a []any or
-// map[string]any of JSON values. Into one that holds a JSON value it
+// in it: a bool, float64, string, a json.Number if Decoder.UseNumber can
+// run, or a []any or map[string]any of JSON values. Into one that holds a JSON value it
 // merges, which gives JSON values too. Bound to the decoder's summary,
 // the interface would hold what any decoding writes anywhere, so a call
 // whose out arg points only at empty interfaces that hold only JSON
 // values is not bound for that arg: the interfaces get jsonVal's labels.
 // Given anything else, the arg is bound. Unmarshalers given as options
-// can store anything: with them every call is bound.
+// can store anything: once one can be made, every call is bound.
 
 // jsonDecodes are the functions that decode JSON into their param 1.
 var jsonDecodes = map[string]bool{
@@ -42,7 +42,7 @@ func (s *flowSolver) jsonDecode(fn loader.Sym, p int) bool {
 	}
 	if s.jsonUnm == 0 {
 		s.jsonUnm = 1
-		if t := s.ldr.Lookup("type:*encoding/json/v2.unmarshalersOption", 0); t != 0 && s.ldr.AttrReachable(t) {
+		if t := s.ldr.Lookup("go:itab.*encoding/json/v2.unmarshalersOption,encoding/json/internal/jsonopts.Options", 0); t != 0 && s.ldr.AttrReachable(t) {
 			s.jsonUnm = 2
 		}
 	}
@@ -98,7 +98,11 @@ func (s *flowSolver) jsonVal() int32 {
 	s.jsonV = j
 	s.jsonLabels = map[int32]bool{}
 	s.strSeeds = append(s.strSeeds, [2]int32{j, s.topStr})
-	for _, name := range []string{"bool", "float64", "string", "encoding/json.Number", "[]interface {}", "map[string]interface {}"} {
+	names := []string{"bool", "float64", "string", "[]interface {}", "map[string]interface {}"}
+	if s.callable("encoding/json.(*Decoder).UseNumber") {
+		names = append(names, "encoding/json.Number")
+	}
+	for _, name := range names {
 		t := s.ldr.Lookup("type:"+name, 0)
 		if t == 0 || !s.ldr.AttrReachable(t) {
 			continue
@@ -123,4 +127,33 @@ func (s *flowSolver) jsonVal() int32 {
 		}
 	}
 	return j
+}
+
+// callable reports whether the function named name can run: it is
+// reachable, or inlined in a function that is.
+func (s *flowSolver) callable(name string) bool {
+	ldr := s.ldr
+	fn := ldr.Lookup(name, abiInternalVer)
+	if fn == 0 {
+		return false
+	}
+	if ldr.AttrReachable(fn) {
+		return true
+	}
+	for t := loader.Sym(1); t < loader.Sym(ldr.NSym()); t++ {
+		if !ldr.AttrReachable(t) || !ldr.SymType(t).IsText() {
+			continue
+		}
+		fi := ldr.FuncInfo(t)
+		if !fi.Valid() {
+			continue
+		}
+		fi.Preload()
+		for i := range int(fi.NumInlTree()) {
+			if fi.InlTree(i).Func == fn {
+				return true
+			}
+		}
+	}
+	return false
 }
