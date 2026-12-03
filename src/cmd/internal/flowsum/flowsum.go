@@ -66,7 +66,7 @@ const (
 	OpUnsafe                      // node elemkey refl: a pointer converted to or from unsafe.Pointer, by reflection's own code if refl is 1
 	OpStructConv                  // fromkey tokey: a conversion between struct types
 	OpBox                         // dst ptr: an interface holding ptr, which stands for what it points to
-	OpConcat                      // dst lits parts: the concatenation of strings; bit i of lits is set if part i is a constant
+	OpConcat                      // dst lits parts: the concatenation of strings; bit i of lits is set if part i holds only the strings ops give it, not also the zero string
 	OpAssert                      // dst src type: src asserted to type
 	OpStrConv                     // dst src: src, a string, as an interface or stored: only its strings
 	OpAssertDyn                   // dst src rtype: src asserted to the types at node rtype

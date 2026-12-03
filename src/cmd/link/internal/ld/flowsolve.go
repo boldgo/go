@@ -2385,7 +2385,7 @@ func (s *flowSolver) str(v string) int32 {
 
 type fconcat struct {
 	dst    int32
-	lits   uint64 // bit i set: part i is a constant
+	lits   uint64 // bit i set: part i holds only the strings ops give it
 	parts  []int32
 	lo, hi int64 // for a slice of the one part, its bounds as flowsum.SubstrBound takes them; else 0
 }

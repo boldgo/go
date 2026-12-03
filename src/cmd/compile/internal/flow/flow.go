@@ -382,6 +382,16 @@ func (s *fsum) fieldKey(t *types.Type) (int64, bool) {
 
 func opt(n int32) int64 { return int64(n) + 1 }
 
+// exactStr reports whether the node of string expression n holds only the
+// strings the summary gives it, not also the zero string a variable can.
+func exactStr(n ir.Node) bool {
+	switch n.Op() {
+	case ir.OLITERAL, ir.OSLICESTR, ir.OADDSTR:
+		return true
+	}
+	return false
+}
+
 // substrBound encodes bound b of a slice of the string x as
 // flowsum.SubstrBound decodes it, or returns missing if there is no b.
 func substrBound(x, b ir.Node, missing int64) int64 {
@@ -534,7 +544,7 @@ func (s *fsum) stmt(n ir.Node) {
 		if n.AsOp == ir.OADD && n.X.Type().IsString() {
 			x, y := s.expr(n.X), s.expr(n.Y)
 			lits := uint64(0)
-			if n.Y.Op() == ir.OLITERAL {
+			if exactStr(n.Y) {
 				lits = 2
 			}
 			t := s.temp()
@@ -1498,7 +1508,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		parts := make([]int64, 0, len(n.List))
 		var lits uint64
 		for i, x := range n.List {
-			if x.Op() == ir.OLITERAL && i < 64 {
+			if exactStr(x) && i < 64 {
 				lits |= 1 << i
 			}
 			parts = append(parts, opt(s.expr(x)))
