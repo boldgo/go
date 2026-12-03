@@ -44,6 +44,9 @@ func TestFlowTemplates(t *testing.T) {
 		{"setsjson", false, nil, []string{"map[string]interface {}", "[]interface {}", "float64", "bool", "!encoding/json.Number"}},
 		{"setsjsonnum", true, nil, nil},
 		{"setsjsonptr", true, nil, nil},
+		{"funcskeyed", false, nil, []string{"main.U", "!main.W"}},
+		{"funcsdirty", false, nil, []string{"main.U", "main.W"}},
+		{"funcsnames", false, nil, []string{"main.U", "main.W"}},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {

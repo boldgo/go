@@ -69,11 +69,12 @@ func Func(fn *ir.Func) {
 	}
 	s := &fsum{fn: fn, nodes: map[*ir.Name]int32{}, symIdx: map[*obj.LSym]int{}, strIdx: map[string]int{}, track: map[*types.Type]bool{}}
 	s.init()
-	if body, ok := initBodies[fn]; ok {
-		s.stmts(body)
-	} else {
-		s.stmts(fn.Body)
+	body, ok := initBodies[fn]
+	if !ok {
+		body = fn.Body
 	}
+	s.findConstStrs(body)
+	s.stmts(body)
 	// An ABI wrapper has the symbol of what it wraps; its own is by ABI.
 	lsym := fn.LinksymABI(fn.ABI)
 	sum := s.finish()
@@ -112,6 +113,11 @@ type fsum struct {
 	strs   []string
 	strIdx map[string]int
 	track  map[*types.Type]bool
+
+	keyCopies map[*ir.AssignStmt]int32 // see findKeyCopies
+	funcBox   map[int32]bool           // the nodes of funcs converted to interfaces
+	constStrs map[*ir.Name][]string    // see findConstStrs
+	keyStrs   map[*ir.Name][]string    // the strings a range gives these, its values
 }
 
 func (s *fsum) init() {
@@ -538,6 +544,10 @@ func (s *fsum) stmt(n ir.Node) {
 		s.storeElem(ch, flowsum.PartElem, v, n.Value.Type(), n.Chan.Type().Elem())
 	case ir.OAS:
 		n := n.(*ir.AssignStmt)
+		if x, ok := s.keyCopies[n]; ok {
+			s.keyCopy(n, x)
+			break
+		}
 		s.assign(n.X, n.Y)
 	case ir.OASOP:
 		n := n.(*ir.AssignOpStmt)
@@ -626,10 +636,18 @@ func (s *fsum) rangeStmt(n *ir.RangeStmt) {
 	case xt.IsSlice():
 		vt = xt.Elem()
 		v = s.loadElem(x, flowsum.PartElem, vt)
+		strs, ok := s.rangeStrs(n.X)
+		if val, isName := n.Value.(*ir.Name); ok && n.Def && isName && !val.Addrtaken() && !assigns(n.Body, val) {
+			if s.keyStrs == nil {
+				s.keyStrs = map[*ir.Name][]string{}
+			}
+			s.keyStrs[val] = strs
+		}
 	case xt.IsMap():
 		kt, vt = xt.Key(), xt.Elem()
 		k = s.loadElem(x, flowsum.PartKey, kt)
 		v = s.loadElem(x, flowsum.PartVal, vt)
+		s.findKeyCopies(n, x)
 	case xt.IsChan():
 		kt = xt.Elem()
 		k = s.loadElem(x, flowsum.PartElem, kt)
@@ -641,6 +659,148 @@ func (s *fsum) rangeStmt(n *ir.RangeStmt) {
 		s.store(n.Value, v, vt)
 	}
 	s.stmts(n.Body)
+}
+
+// findConstStrs finds the locals of body that are a slice literal of
+// constant strings only ranged over, whose elements are those strings.
+func (s *fsum) findConstStrs(body ir.Nodes) {
+	lits := map[*ir.Name][]string{}
+	refs := map[*ir.Name]int{}
+	ok := map[*ir.Name]int{}
+	ir.VisitList(body, func(n ir.Node) {
+		switch n.Op() {
+		case ir.ONAME:
+			refs[n.(*ir.Name)]++
+		case ir.ODCL:
+			ok[n.(*ir.Decl).X]++
+		case ir.OAS:
+			n := n.(*ir.AssignStmt)
+			if x, isName := n.X.(*ir.Name); isName {
+				if strs, isLit := constStrs(n.Y); isLit {
+					if _, dup := lits[x]; dup {
+						strs = nil
+					}
+					lits[x] = strs
+					ok[x]++
+				}
+			}
+		case ir.ORANGE:
+			if x, isName := n.(*ir.RangeStmt).X.(*ir.Name); isName {
+				ok[x]++
+			}
+		case ir.OCLOSURE:
+			for _, cv := range n.(*ir.ClosureExpr).Func.ClosureVars {
+				refs[cv.Canonical()]++
+			}
+		}
+	})
+	for x, strs := range lits {
+		if strs != nil && x.Class == ir.PAUTO && !x.Addrtaken() && refs[x] == ok[x] {
+			if s.constStrs == nil {
+				s.constStrs = map[*ir.Name][]string{}
+			}
+			s.constStrs[x] = strs
+		}
+	}
+}
+
+// constStrs returns the strings of n if it is a slice literal of constant
+// strings.
+func constStrs(n ir.Node) ([]string, bool) {
+	if n == nil || n.Op() != ir.OSLICELIT || !n.Type().Elem().IsString() {
+		return nil, false
+	}
+	var strs []string
+	for _, e := range n.(*ir.CompLitExpr).List {
+		if e.Op() != ir.OLITERAL {
+			return nil, false
+		}
+		strs = append(strs, ir.StringVal(e))
+	}
+	return strs, true
+}
+
+// rangeStrs returns the strings a range over x gives, if they are known.
+func (s *fsum) rangeStrs(x ir.Node) ([]string, bool) {
+	if x, isName := x.(*ir.Name); isName {
+		strs, ok := s.constStrs[x]
+		return strs, ok
+	}
+	return constStrs(x)
+}
+
+// keyedMap reports whether the values of map type t are also kept by key:
+// see flowsum.OpKeyStore.
+func keyedMap(t *types.Type) bool {
+	return t.IsMap() && t.Key().IsString() && (t.Elem().IsInterface() || t.Elem().Kind() == types.TFUNC)
+}
+
+// findKeyCopies finds the stores m[k] = v in the body of n, a range with k
+// and v over the map at node x, that copy each key with its value.
+func (s *fsum) findKeyCopies(n *ir.RangeStmt, x int32) {
+	k, ok := n.Key.(*ir.Name)
+	v, ok2 := n.Value.(*ir.Name)
+	if x < 0 || !ok || !ok2 || k.Addrtaken() || v.Addrtaken() {
+		return
+	}
+	if assigns(n.Body, k, v) {
+		return
+	}
+	var copies []*ir.AssignStmt
+	ir.VisitList(n.Body, func(y ir.Node) {
+		a, ok := y.(*ir.AssignStmt)
+		if !ok || a.Op() != ir.OAS || a.Y != ir.Node(v) || a.X.Op() != ir.OINDEXMAP {
+			return
+		}
+		m := a.X.(*ir.IndexExpr)
+		if m.Index == ir.Node(k) && keyedMap(m.X.Type()) && types.Identical(m.X.Type().Elem(), v.Type()) {
+			copies = append(copies, a)
+		}
+	})
+	if s.keyCopies == nil {
+		s.keyCopies = map[*ir.AssignStmt]int32{}
+	}
+	for _, c := range copies {
+		s.keyCopies[c] = x
+	}
+}
+
+// assigns reports whether body may assign to one of names: it does, or
+// has a closure.
+func assigns(body ir.Nodes, names ...*ir.Name) bool {
+	sets := func(l ir.Node) bool {
+		x, ok := l.(*ir.Name)
+		return ok && slices.Contains(names, x)
+	}
+	return slices.ContainsFunc(body, func(n ir.Node) bool {
+		return ir.Any(n, func(y ir.Node) bool {
+			switch y.Op() {
+			case ir.OCLOSURE:
+				return true
+			case ir.OAS:
+				return sets(y.(*ir.AssignStmt).X)
+			case ir.OASOP:
+				return sets(y.(*ir.AssignOpStmt).X)
+			case ir.OAS2, ir.OAS2DOTTYPE, ir.OAS2FUNC, ir.OAS2MAPR, ir.OAS2RECV, ir.OSELRECV2:
+				return slices.ContainsFunc(y.(*ir.AssignListStmt).Lhs, sets)
+			case ir.ORANGE:
+				y := y.(*ir.RangeStmt)
+				return sets(y.Key) || sets(y.Value)
+			}
+			return false
+		})
+	})
+}
+
+func (s *fsum) keyCopy(n *ir.AssignStmt, x int32) {
+	m := n.X.(*ir.IndexExpr)
+	d := s.expr(m.X)
+	if d < 0 {
+		s.escape(s.expr(m.Index))
+		s.escape(s.expr(n.Y))
+		return
+	}
+	s.op(flowsum.OpKeyCopy, int64(d), int64(x))
 }
 
 // Assignment.
@@ -858,6 +1018,10 @@ func (s *fsum) store(lhs ir.Node, src int32, st *types.Type) {
 		k := s.expr(lhs.Index)
 		mt := lhs.X.Type()
 		s.storeElem(m, flowsum.PartKey, k, lhs.Index.Type(), mt.Key())
+		if keyedMap(mt) {
+			s.keyStore(m, lhs.Index, src, st, mt.Elem())
+			return
+		}
 		s.storeElem(m, flowsum.PartVal, src, st, mt.Elem())
 	case ir.ODEREF:
 		lhs := lhs.(*ir.StarExpr)
@@ -906,6 +1070,46 @@ func (s *fsum) storeElem(c int32, part int, src int32, st, et *types.Type) {
 	}
 	s.convStore(t, src, st, et)
 	s.op(flowsum.OpStoreElem, int64(c), int64(part), int64(t), s.typeName(et))
+}
+
+// keyStore stores src, of type st, under key in the maps at c, of values
+// of type et: by key if key is a constant and src a func.
+func (s *fsum) keyStore(c int32, key ir.Node, src int32, st, et *types.Type) {
+	fn := st != nil && st.Kind() == types.TFUNC || s.funcBox[src]
+	if !fn || key.Op() != ir.OLITERAL {
+		s.storeElem(c, flowsum.PartVal, src, st, et)
+		return
+	}
+	if !s.tracked(et) {
+		return
+	}
+	if c < 0 {
+		s.escape(src)
+		return
+	}
+	t := s.temp()
+	s.convStore(t, src, st, et)
+	s.op(flowsum.OpKeyStore, int64(c), s.str(ir.StringVal(key)), int64(t), s.typeName(et))
+}
+
+// keyLoad loads what is under key in the maps at c, of values of type et:
+// by key if the strings key can be are known.
+func (s *fsum) keyLoad(c int32, key ir.Node, et *types.Type) int32 {
+	var keys []string
+	switch {
+	case key.Op() == ir.OLITERAL:
+		keys = []string{ir.StringVal(key)}
+	case key.Op() == ir.ONAME:
+		keys = s.keyStrs[key.(*ir.Name)]
+	}
+	if keys == nil || c < 0 {
+		return s.loadElem(c, flowsum.PartVal, et)
+	}
+	t := s.temp()
+	for _, k := range keys {
+		s.op(flowsum.OpKeyLoad, int64(t), int64(c), s.str(k), s.typeName(et))
+	}
+	return t
 }
 
 func (s *fsum) loadElem(c int32, part int, et *types.Type) int32 {
@@ -1170,6 +1374,9 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		n := n.(*ir.IndexExpr)
 		m := s.expr(n.X)
 		s.discard(n.Index)
+		if tracked && keyedMap(n.X.Type()) {
+			return s.keyLoad(m, n.Index, n.Type())
+		}
 		if !tracked {
 			return -1
 		}
@@ -1260,6 +1467,12 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 				s.op(flowsum.OpBox, int64(t), int64(x))
 			}
 			s.typeWord(t, n)
+		}
+		if n.X.Type().Kind() == types.TFUNC {
+			if s.funcBox == nil {
+				s.funcBox = map[int32]bool{}
+			}
+			s.funcBox[t] = true
 		}
 		return t
 	case ir.OMAKEFACE, ir.OITAB, ir.OIDATA, ir.OSPTR:
@@ -1486,8 +1699,13 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			kv := elt.(*ir.KeyExpr)
 			k := s.expr(kv.Key)
 			v := s.expr(kv.Value)
-			if t >= 0 {
-				s.storeElem(t, flowsum.PartKey, k, kv.Key.Type(), n.Type().Key())
+			if t < 0 {
+				continue
+			}
+			s.storeElem(t, flowsum.PartKey, k, kv.Key.Type(), n.Type().Key())
+			if keyedMap(n.Type()) {
+				s.keyStore(t, kv.Key, v, kv.Value.Type(), n.Type().Elem())
+			} else {
 				s.storeElem(t, flowsum.PartVal, v, kv.Value.Type(), n.Type().Elem())
 			}
 		}

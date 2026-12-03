@@ -103,6 +103,13 @@ const (
 	cTmplSet           // the node is the receiver of a call that executes or adds funcs: see tmplSetLabel
 	cJSONOut           // the node is the out arg of jsonOuts[a]: see jsonOutLabel
 	cJSONIn            // the node is an interface the out arg of jsonOuts[a] points to
+	cLoadK             // cLoad, but not from the maps keyMaps keeps
+	cStoreK            // cStore, but not to the maps keyMaps keeps
+	cKeyStore          // a is stored under the key b, a name: see keyApply
+	cKeyLoad           // a := what is under the key b
+	cKeyCopy           // a map the node is copied into map a; b gets its values
+	cKeyCopyTo         // map a is copied into the node
+	cKeyMirror         // the node is what map a holds under a key
 )
 
 type fcons struct {
@@ -256,6 +263,11 @@ type flowSolver struct {
 	pm         *printModel               // fmt's print model, once fmt can print
 	printFns   map[loader.Sym]int        // see printArgs
 	copyFns    map[loader.Sym]bool       // see mapsCopy
+	keyMaps    map[int32]*keyMap         // by label, the maps whose values are kept by key
+	keyTs      map[loader.Sym]bool       // see keyable
+	keyed      []int32                   // per root, 1 + the label of the clean map whose values it is
+	keyQ       []int32                   // the maps that became dirty, for keyFlush
+	keyAdd     bool                      // addLabel is a keyMirror's
 	recvs      map[[2]int32]int32        // by node and type, what of the node a method of the type gets
 	reflAll    map[loader.Sym]bool       // types reflection calls all exported methods of
 	funcType   map[loader.Sym]loader.Sym // a func's type, where it is converted to an interface
@@ -375,6 +387,8 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 	s.payloads = map[loader.Sym]*payload{}
 	s.shaped = map[loader.Sym]bool{}
 	s.copyFns = map[loader.Sym]bool{}
+	s.keyMaps = map[int32]*keyMap{}
+	s.keyTs = map[loader.Sym]bool{}
 	s.rsubs = map[loader.Sym][]int32{}
 	s.wsetOf = map[loader.Sym]*wset{}
 	if os.Getenv("FLOWWHY_EDGES") != "" {
@@ -405,6 +419,7 @@ func (s *flowSolver) newNode() int32 {
 	s.cnt = append(s.cnt, 0)
 	s.holds = append(s.holds, holdAny)
 	s.hasRl = append(s.hasRl, false)
+	s.keyed = append(s.keyed, 0)
 	return n
 }
 
@@ -593,6 +608,9 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if l = s.descAt(r, l); l < 0 {
 		return
 	}
+	if k := s.keyed[r]; k != 0 && !s.keyAdd {
+		s.keyDirty(k - 1)
+	}
 	if l == s.rl && (r == s.R || r == s.O) || s.has(r, l) {
 		return
 	}
@@ -731,6 +749,9 @@ func (s *flowSolver) part(o int32, p int) int32 {
 				s.setCanon(s.parts[o]+i, pt)
 			}
 		}
+		if s.keyable(o) {
+			s.keyed[s.parts[o]+flowsum.PartVal] = o + 1
+		}
 	}
 	return s.parts[o] + int32(p)
 }
@@ -784,6 +805,11 @@ func (s *flowSolver) union(a, b int32) {
 	ra, rb := s.find(a), s.find(b)
 	if ra == rb {
 		return
+	}
+	for _, r := range [2]int32{ra, rb} {
+		if k := s.keyed[r]; k != 0 {
+			s.keyDirty(k - 1)
+		}
 	}
 	if ra == s.R {
 		s.joinR(rb)
@@ -2028,7 +2054,8 @@ func coalesce(sum *flowsum.Summary) []int32 {
 		case flowsum.OpUnsafe:
 			def(a[0] - 1)
 		case flowsum.OpStoreField, flowsum.OpStoreGlobal, flowsum.OpStoreElem, flowsum.OpCopyElems,
-			flowsum.OpPanic, flowsum.OpEscape, flowsum.OpStructConv, flowsum.OpCapture:
+			flowsum.OpPanic, flowsum.OpEscape, flowsum.OpStructConv, flowsum.OpCapture,
+			flowsum.OpKeyStore, flowsum.OpKeyCopy:
 		default:
 			def(a[0])
 		}
@@ -2260,6 +2287,12 @@ func (s *flowSolver) ops(f *flowFunc) {
 			s.addCons(node(a[1]), fcons{kind: cLoad, a: node(a[0]), b: int32(a[2]), t: typ(a[3])})
 		case flowsum.OpStoreElem:
 			s.addCons(node(a[0]), fcons{kind: cStore, a: node(a[2]), b: int32(a[1]), t: typ(a[3])})
+		case flowsum.OpKeyStore:
+			s.keyStore(node(a[0]), s.intern(sum.Strs[a[1]]), node(a[2]), typ(a[3]))
+		case flowsum.OpKeyLoad:
+			s.keyLoad(node(a[0]), node(a[1]), s.intern(sum.Strs[a[2]]), typ(a[3]))
+		case flowsum.OpKeyCopy:
+			s.copyMap(node(a[0]), node(a[1]))
 		case flowsum.OpAliasElem:
 			s.addCons(node(a[1]), fcons{kind: cAlias, a: node(a[0]), b: int32(a[2]), t: typ(a[3])})
 		case flowsum.OpArraySlice:
@@ -2814,18 +2847,6 @@ func (s *flowSolver) mapsCopy(fn loader.Sym) bool {
 	return r
 }
 
-// copyMap gives the maps at dst the keys and values of those at src.
-func (s *flowSolver) copyMap(dst, src int32) {
-	if dst < 0 || src < 0 {
-		return
-	}
-	for _, p := range []int32{flowsum.PartKey, flowsum.PartVal} {
-		n := s.newNode()
-		s.addCons(src, fcons{kind: cLoad, a: n, b: p, t: -1})
-		s.addCons(dst, fcons{kind: cStore, a: n, b: p, t: -1})
-	}
-}
-
 // readOnlyAsm reports whether name is a function without a summary that
 // writes nothing through its args: those of the assembly that compare and
 // search memory, and the runtime's that switch stacks to call a func.
@@ -2974,6 +2995,10 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		defer func() { s.applyAt = prev }()
 	}
 	c := s.cons[ci]
+	if c.kind >= cKeyStore {
+		s.keyApply(ci, c, l)
+		return
+	}
 	if l == s.rl || s.labels[l].kind == lRA {
 		if t := s.labels[l].sym; l != s.rl && s.kind(t) != abi.Interface {
 			// R's values of a type: each of R's of it.
@@ -3002,7 +3027,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 			}
 			// What passes an assertion to a func type: the funcs of R
 			// of its signature, below.
-		case cLoad:
+		case cLoad, cLoadK:
 			// Of R's values, those of the type of what is loaded.
 			if l := s.typedLoad(c.t); l >= 0 {
 				s.addLabel(c.a, l)
@@ -3014,7 +3039,7 @@ func (s *flowSolver) apply(n, ci, l int32) {
 		case cIface:
 			s.addLabel(s.ifaceReads[c.a].c, s.rl)
 			return
-		case cStore:
+		case cStore, cStoreK:
 			s.edge(c.a, s.rsNode(c.b, c.t))
 			return
 		case cAlias:
@@ -3087,18 +3112,24 @@ func (s *flowSolver) apply(n, ci, l int32) {
 	}
 	lab := s.labels[l]
 	switch c.kind {
-	case cLoad:
+	case cLoad, cLoadK:
 		switch lab.kind {
 		case lObj:
+			if c.kind == cLoadK && s.keyable(l) {
+				break
+			}
 			if s.partFits(l, c.b, c.t) {
 				s.edge(s.part(l, int(c.b)), c.a)
 			}
 		case lTop:
 			s.addLabel(c.a, l)
 		}
-	case cStore:
+	case cStore, cStoreK:
 		switch lab.kind {
 		case lObj:
+			if c.kind == cStoreK && s.keyable(l) {
+				break
+			}
 			if s.partFits(l, c.b, c.t) {
 				s.edge(c.a, s.part(l, int(c.b)))
 			}
@@ -3423,11 +3454,18 @@ func (s *flowSolver) solve() {
 			s.deadline = s.start.Add(lim)
 		}
 	}
-	for len(s.work) > 0 || len(s.pending) > 0 {
+	for len(s.work) > 0 || len(s.pending) > 0 || len(s.keyQ) > 0 {
 		if s.stop {
 			s.work = nil
 			s.pending = nil
+			s.keyQ = nil
 			return
+		}
+		if len(s.keyQ) > 0 {
+			o := s.keyQ[len(s.keyQ)-1]
+			s.keyQ = s.keyQ[:len(s.keyQ)-1]
+			s.keyFlush(o)
+			continue
 		}
 		if s.nedges >= s.collapseAt && os.Getenv("FLOWWHY_NOCOLLAPSE") == "" {
 			s.collapse()

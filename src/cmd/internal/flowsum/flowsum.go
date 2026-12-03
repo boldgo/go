@@ -28,7 +28,7 @@ import (
 	"strings"
 )
 
-const Version = 7
+const Version = 8
 
 // Ops; see Formats for their operands.
 const (
@@ -72,6 +72,9 @@ const (
 	OpAssertDyn                   // dst src rtype: src asserted to the types at node rtype
 	OpUnbox                       // dst src: dst aliases src, an interface, and holds what its boxes point to
 	OpSubstr                      // dst src lo hi: a slice of the string src; see SubstrBound
+	OpKeyStore                    // map key src type: src stored under the constant key
+	OpKeyLoad                     // dst map key type: what is under the constant key
+	OpKeyCopy                     // dst src: each key of map src stored with its value in map dst
 	NumOps
 )
 
@@ -128,6 +131,9 @@ var Formats = [NumOps]string{
 	OpAssertDyn:        "nnn",
 	OpUnbox:            "nn",
 	OpSubstr:           "noii",
+	OpKeyStore:         "ntnT",
+	OpKeyLoad:          "nntT",
+	OpKeyCopy:          "nn",
 }
 
 var names = [NumOps]string{
@@ -141,6 +147,7 @@ var names = [NumOps]string{
 	OpCopyElems: "copyelems", OpPanic: "panic", OpRecover: "recover", OpUnknown: "unknown", OpStrUnknown: "strunknown",
 	OpEscape: "escape", OpString: "string", OpUnsafe: "unsafe", OpStructConv: "structconv", OpBox: "box", OpConcat: "concat", OpAssert: "assert",
 	OpStrConv: "strconv", OpAssertDyn: "assertdyn", OpUnbox: "unbox", OpSubstr: "substr",
+	OpKeyStore: "keystore", OpKeyLoad: "keyload", OpKeyCopy: "keycopy",
 }
 
 // An Op is a decoded op. Args holds its operands as encoded, a list as
