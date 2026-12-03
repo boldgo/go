@@ -3877,7 +3877,8 @@ func (s *flowSolver) describe(l int32) string {
 // all hold it. The label is the first whose description contains the
 // text after @, or the first type. With "func:node/part@label", it traces
 // that part of the first container the node holds; "R@label" traces R,
-// and "T@label" what templates reach.
+// and "T@label" what templates reach, as F, E and W the template model's
+// other nodes.
 func (s *flowSolver) trace(spec string) {
 	want := ""
 	if i := strings.IndexByte(spec, '@'); i >= 0 {
@@ -3891,8 +3892,8 @@ func (s *flowSolver) trace(spec string) {
 	r := s.find(s.R)
 	if n, err := strconv.Atoi(strings.TrimPrefix(spec, "#")); err == nil && spec[0] == '#' {
 		r = s.find(int32(n))
-	} else if spec == "T" && s.tm != nil {
-		r = s.find(s.tm.T)
+	} else if m := s.tm; m != nil && len(spec) == 1 && strings.Contains("TFEW", spec) {
+		r = s.find(map[string]int32{"T": m.T, "F": m.F, "E": m.E, "W": m.W}[spec])
 	} else if spec != "R" {
 		i := strings.LastIndexByte(spec, ':')
 		k, err := strconv.Atoi(spec[i+1:])
@@ -5063,6 +5064,7 @@ func (s *flowSolver) reflectNames(names []string) {
 		ts := slices.Sorted(maps.Keys(s.tm.types))
 		for _, t := range ts {
 			s.tmplMethods(t, add, false)
+			s.tmplFields(t, add, false)
 		}
 	}
 }
@@ -5082,6 +5084,11 @@ func (s *flowSolver) reflectTypes(ts []loader.Sym) {
 		if s.tm != nil {
 			// With what templates can pass them.
 			s.tmplMethods(t, nil, true)
+			u := t
+			if s.kind(u) == abi.Pointer {
+				u = s.elemOf(u)
+			}
+			s.tmplFields(u, nil, true)
 			continue
 		}
 		for _, m := range s.methodsOf(t) {

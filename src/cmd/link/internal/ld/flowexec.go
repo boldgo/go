@@ -27,10 +27,10 @@ import (
 // the execution returns, as the writer's errors go to W. Printing is a
 // call of fmt.Fprint with the writer and what T holds.
 //
-// The methods templates call are those of the names their texts look up,
-// or for the sets whose texts are not known, the exported ones of the
-// types templates sees calls: reflectNames and reflectTypes call them
-// with what T holds, as the closure of what templates can see grows.
+// The fields templates read and the methods they call are those of the
+// names their texts look up, or for the sets whose texts are not known,
+// the exported ones of the types those sets see: reflectNames and
+// reflectTypes add them as the names and the closure grow.
 type tmplModel struct {
 	T, F, E, W int32
 	vc         *valCall
@@ -168,9 +168,8 @@ func (s *flowSolver) tmplLabel(l int32) {
 	}
 }
 
-// tmplType gives T what a template can read in a value of type t, the
-// fields and elements it can name, and calls its methods of the names
-// the texts look up.
+// tmplType gives T what a template can read in a value of type t: its
+// elements, and the fields and methods of the names the texts look up.
 func (s *flowSolver) tmplType(t loader.Sym) {
 	m := s.tm
 	if t == 0 || m.types[t] {
@@ -184,39 +183,62 @@ func (s *flowSolver) tmplType(t loader.Sym) {
 		// Reflection's own: what its fields lead to is not code's.
 		return
 	}
-	// A value of type u: one of an interface type is of the types its
-	// labels have. With addr, it is addressable, and its methods with a
-	// pointer receiver can be called too.
-	val := func(u loader.Sym, addr bool) {
-		switch s.kind(u) {
-		case abi.Invalid, abi.Interface:
-		case abi.Pointer:
-			s.addLabel(m.T, s.typeLabel(u))
-		default:
-			s.addLabel(m.T, s.typeLabel(u))
-			if p := s.ptrTo(u); addr && p != 0 {
-				s.addLabel(m.T, s.typeLabel(p))
-			}
+	s.tmplFields(t, nil, false)
+	switch s.kind(t) {
+	case abi.Slice, abi.Array:
+		s.tmplVal(s.elemOf(t), true)
+	case abi.Chan, abi.Pointer:
+		s.tmplVal(s.elemOf(t), false)
+	case abi.Map:
+		s.tmplVal(s.keyOf(t), false)
+		s.tmplVal(s.elemOf(t), false)
+	}
+}
+
+// tmplVal gives T a value of type t: one of an interface type is of the
+// types its labels have. With addr, it is addressable, and its methods
+// with a pointer receiver can be called too.
+func (s *flowSolver) tmplVal(t loader.Sym, addr bool) {
+	m := s.tm
+	switch s.kind(t) {
+	case abi.Invalid, abi.Interface:
+	case abi.Pointer:
+		s.addLabel(m.T, s.typeLabel(t))
+	default:
+		s.addLabel(m.T, s.typeLabel(t))
+		if p := s.ptrTo(t); addr && p != 0 {
+			s.addLabel(m.T, s.typeLabel(p))
 		}
 	}
+}
+
+// tmplFields gives T the fields of struct type t of the names in names,
+// or in s.reflNames if names is nil, or with all, every exported one.
+// What an embedded field promotes, templates read through its type.
+func (s *flowSolver) tmplFields(t loader.Sym, names []int32, all bool) {
+	if s.kind(t) != abi.Struct {
+		return
+	}
 	ldr, arch := s.ldr, s.ctxt.Arch
-	switch s.kind(t) {
-	case abi.Struct:
-		key := s.typeKey(t)
-		for i := range decodetypeStructFieldCount(ldr, arch, t) {
-			if !exported(decodetypeStructFieldName(ldr, arch, t, i)) && !decodetypeStructFieldEmbedded(ldr, arch, t, i) {
-				continue
-			}
-			s.edge(s.field(key, int32(i)), m.T)
-			val(decodetypeStructFieldType(s.ctxt, arch, t, i), true)
+	key := s.typeKey(t)
+	for i := range decodetypeStructFieldCount(ldr, arch, t) {
+		ft := decodetypeStructFieldType(s.ctxt, arch, t, i)
+		if decodetypeStructFieldEmbedded(ldr, arch, t, i) {
+			s.tmplVal(ft, true)
 		}
-	case abi.Slice, abi.Array:
-		val(s.elemOf(t), true)
-	case abi.Chan, abi.Pointer:
-		val(s.elemOf(t), false)
-	case abi.Map:
-		val(s.keyOf(t), false)
-		val(s.elemOf(t), false)
+		name := decodetypeStructFieldName(ldr, arch, t, i)
+		if !exported(name) {
+			continue
+		}
+		id := s.intern(name)
+		ok := all || s.reflNames[id]
+		if names != nil {
+			ok = slices.Contains(names, id)
+		}
+		if ok {
+			s.edge(s.field(key, int32(i)), s.tm.T)
+			s.tmplVal(ft, true)
+		}
 	}
 }
 
