@@ -485,7 +485,8 @@ type valCall struct {
 	any     bool
 	made    bool
 	iter    bool
-	ik      uint8 // with iter, what it yields
+	ik      uint8      // with iter, what it yields
+	sig     loader.Sym // if not 0, the type of the funcs it calls
 
 	yield int32              // with iter, the valCall of the yield func
 	ysite int32              // with iter, the site that calls the yield func an lIter is given, or -1
@@ -644,12 +645,29 @@ func (s *flowSolver) callVal(c int32, fn loader.Sym, op int, args, results []int
 		s.addLabel(results[0], s.label(flabel{kind: lMade, node: vc.i}))
 		return true
 	case vcArgs:
-		vc.any = true
-		s.valCalls = append(s.valCalls, vc)
-		for _, a := range args {
-			if a >= 0 {
-				s.addCons(a, fcons{kind: cValCall, a: vc.i, b: -1, t: -1})
+		// Each func param calls the funcs of its signature it is
+		// given; the receiver and the params of other types call none.
+		var all *valCall
+		for i, a := range args {
+			if a < 0 {
+				continue
 			}
+			pt, recv := s.paramType(fn, int32(len(args)), int32(i))
+			switch {
+			case recv || pt != 0 && !s.funcKind(pt):
+				continue
+			case pt != 0:
+				pv := &valCall{i: int32(len(s.valCalls)), c: c, any: true, sig: pt, ysite: -1, sites: map[[4]int32]int32{}}
+				s.valCalls = append(s.valCalls, pv)
+				s.addCons(a, fcons{kind: cValCall, a: pv.i, b: -1, t: -1})
+				continue
+			}
+			if all == nil {
+				all = vc
+				all.i, all.any = int32(len(s.valCalls)), true
+				s.valCalls = append(s.valCalls, all)
+			}
+			s.addCons(a, fcons{kind: cValCall, a: all.i, b: -1, t: -1})
 		}
 		return false
 	default:
@@ -731,6 +749,9 @@ func (s *flowSolver) valCallLabel(vc *valCall, c fcons, l int32) {
 				s.addLabel(vc.out, l)
 			}
 		}
+		return
+	}
+	if vc.sig != 0 && (lab.kind == lFunc || lab.kind == lMethod) && !s.sameSig(s.sigOf(l), vc.sig) {
 		return
 	}
 	switch lab.kind {
@@ -1095,24 +1116,37 @@ func (s *flowSolver) valCallSite(vc *valCall, fn loader.Sym, recv int32) {
 // paramHolds returns what param i of fn, which has nin params, can hold
 // by its type: holdStr or holdNone, or else holdAny.
 func (s *flowSolver) paramHolds(fn loader.Sym, nin, i int32) uint8 {
-	t, ok := s.funcType[fn]
-	if !ok {
-		t = s.mtypOf[fn]
-	}
-	if !s.funcKind(t) {
+	t, recv := s.paramType(fn, nin, i)
+	if t == 0 || recv {
 		return holdAny
 	}
-	n := int32(decodetypeFuncInCount(s.ctxt.Arch, s.ldr.Data(t)))
-	j := i - (nin - n)
-	if n != nin && n+1 != nin || j < 0 {
-		return holdAny
-	}
-	relocs := s.ldr.Relocs(t)
-	switch h, _ := s.typeHolds(decodetypeFuncInType(s.ldr, s.ctxt.Arch, t, &relocs, int(j))); h {
+	switch h, _ := s.typeHolds(t); h {
 	case holdStr, holdNone:
 		return h
 	}
 	return holdAny
+}
+
+// paramType returns the type of param i of fn, which has nin params, or
+// with recv that param i is fn's receiver, or 0 if neither is known.
+func (s *flowSolver) paramType(fn loader.Sym, nin, i int32) (t loader.Sym, recv bool) {
+	ft, ok := s.funcType[fn]
+	if !ok {
+		ft = s.mtypOf[fn]
+	}
+	if !s.funcKind(ft) {
+		return 0, false
+	}
+	n := int32(decodetypeFuncInCount(s.ctxt.Arch, s.ldr.Data(ft)))
+	j := i - (nin - n)
+	if n != nin && n+1 != nin {
+		return 0, false
+	}
+	if j < 0 {
+		return 0, true
+	}
+	relocs := s.ldr.Relocs(ft)
+	return decodetypeFuncInType(s.ldr, s.ctxt.Arch, ft, &relocs, int(j)), false
 }
 
 // resultTypes gives n the types of fn's results that are not interfaces:
