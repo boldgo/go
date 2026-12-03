@@ -5034,10 +5034,11 @@ func (s *flowSolver) callsReflectMethods(names, withArgs map[string]bool) string
 	if len(cands) == 0 {
 		return ""
 	}
-	// What reflection observes, and what templates see.
+	// What templates hold: with executions modeled, T; else what
+	// reflection observes.
 	ns := []int32{s.O}
 	if s.tm != nil {
-		ns = append(ns, s.tm.T)
+		ns = []int32{s.tm.T}
 	}
 	var ls []int32
 	for _, n := range ns {
