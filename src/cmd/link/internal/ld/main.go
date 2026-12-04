@@ -89,6 +89,14 @@ var (
 	flagExtar      = flag.String("extar", "", "archive program for buildmode=c-archive")
 
 	flagCaptureHostObjs = flag.String("capturehostobjs", "", "capture host object files loaded during internal linking to specified dir")
+	flagReflectNames    = flag.Bool("reflectnames", false, "keep for reflection only the methods known template texts name and those of the types templates with unknown texts can see, when the template evaluator is the only reflect method caller (needs -gcflags=all=-d=flowsum=2)")
+	flagReflectNames2   = flag.Bool("reflectnamesunsafe", false, "with -reflectnames, unsafe conversions everywhere join reflection")
+	flagFlowSolve       = flag.Int("flowsolve", 0, "solve the flow summaries and report what reaches templates (1: unsafe joins reflection in reflect only, 2: everywhere)")
+	flagFlowSolveLimit  = flag.Duration("flowsolvelimit", 0, "with -flowsolve, stop solving after `d` (for profiling)")
+	flagFlowWhy         = flag.Bool("flowwhy", false, "with -flowsolve, report where the unknown values in R come from")
+	flagFlowTrace       = flag.String("flowtrace", "", "with -flowsolve, trace how the node `func:n` got its first type")
+	flagFlowNames       = flag.String("flownames", "", "with -flowsolve, write the names template texts can look up to `file`")
+	flagFlowDump        = flag.String("flowdump", "", "print the flow summaries of reachable functions whose name contains `pattern` (\"*\": totals only)")
 
 	flagA             = flag.Bool("a", false, "no-op (deprecated)")
 	FlagC             = flag.Bool("c", false, "dump call graph")
@@ -218,6 +226,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 	objabi.Flagfn1("L", "add specified `directory` to library path", func(a string) { Lflag(ctxt, a) })
 	objabi.AddVersionFlag() // -V
 	objabi.Flagfn1("X", "add string value `definition` of the form importpath.name=value", func(s string) { addstrdata1(ctxt, s) })
+	objabi.Flagfn1("flowdebug", "with -flowsolve, turn on the diagnostic `key[=value]`: edges, origin, edgeto=func:n, top, nocollapse, members=node or @big, node=name, lab=text, tracebig", addFlowDebug)
 	objabi.Flagcount("v", "print link trace", &ctxt.Debugvlog)
 	objabi.Flagfn1("importcfg", "read import configuration from `file`", ctxt.readImportCfg)
 
@@ -403,6 +412,12 @@ func Main(arch *sys.Arch, theArch Arch) {
 
 	bench.Start("deadcode")
 	deadcode(ctxt)
+	if *flagFlowSolve > 0 {
+		ctxt.flowSolve(*flagFlowSolve)
+	}
+	if *flagFlowDump != "" {
+		ctxt.flowDump(*flagFlowDump)
+	}
 
 	bench.Start("linksetup")
 	ctxt.linksetup()

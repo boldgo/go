@@ -1770,6 +1770,12 @@ func (l *Loader) WasmTypeSym(s Sym) Sym {
 	return l.aux1(s, goobj.AuxWasmType)
 }
 
+// FlowSym returns the flow summary symbol (cmd/internal/flowsum) of the
+// function symbol fnSymIdx, or 0.
+func (l *Loader) FlowSym(fnSymIdx Sym) Sym {
+	return l.aux1(fnSymIdx, goobj.AuxFlow)
+}
+
 // SEHUnwindSym returns the auxiliary SEH unwind symbol associated with
 // a given function symbol.
 func (l *Loader) SEHUnwindSym(fnSymIdx Sym) Sym {
