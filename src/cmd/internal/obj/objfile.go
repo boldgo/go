@@ -154,7 +154,7 @@ func WriteObjFile(ctxt *Link, b *bio.Writer) {
 	for _, list := range lists {
 		for _, s := range list {
 			w.Uint32(naux)
-			naux += uint32(nAuxSym(s))
+			naux += uint32(nAuxSym(ctxt, s))
 		}
 	}
 	w.Uint32(naux)
@@ -631,6 +631,9 @@ func (w *writer) Aux(s *LSym) {
 		if fn.sehUnwindInfoSym != nil && fn.sehUnwindInfoSym.Size != 0 {
 			w.aux1(goobj.AuxSehUnwindInfo, fn.sehUnwindInfoSym)
 		}
+		if fs := w.ctxt.FlowSyms[s]; fs != nil {
+			w.aux1(goobj.AuxFlow, fs)
+		}
 		for _, pcSym := range fn.Pcln.Pcdata {
 			w.aux1(goobj.AuxPcdata, pcSym)
 		}
@@ -711,7 +714,7 @@ func (w *writer) refNames() {
 }
 
 // return the number of aux symbols s have.
-func nAuxSym(s *LSym) int {
+func nAuxSym(ctxt *Link, s *LSym) int {
 	n := 0
 	if s.Gotype != nil {
 		n++
@@ -744,6 +747,9 @@ func nAuxSym(s *LSym) int {
 			n++
 		}
 		if fn.sehUnwindInfoSym != nil && fn.sehUnwindInfoSym.Size != 0 {
+			n++
+		}
+		if ctxt.FlowSyms[s] != nil {
 			n++
 		}
 		n += len(fn.Pcln.Pcdata)

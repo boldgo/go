@@ -39,6 +39,7 @@ type DebugFlags struct {
 	EscapeAliasCheck      int    `help:"enable additional validation for alias analysis" concurrent:"ok"`
 	Export                int    `help:"print export data"`
 	FIPSHash              string `help:"hash value for FIPS debugging" concurrent:"ok"`
+	FlowSum               int    `help:"write flow summaries for the linker (1: dynamic types, 2: and strings, 3: and print them)" concurrent:"ok"`
 	Fmahash               string `help:"hash value for use in debugging platform-dependent multiply-add use" concurrent:"ok"`
 	FreeAppend            int    `help:"insert frees of append results when proven safe (0 disabled, 1 enabled, 2 enabled + log)" concurrent:"ok"`
 	FreegcSSA             int    `help:"free old append backing stores proven dead in SSA (0 disabled, 1 enabled, 2 enabled + log, 3 also log rejections)" concurrent:"ok"`

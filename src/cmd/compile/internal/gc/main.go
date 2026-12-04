@@ -13,6 +13,7 @@ import (
 	"cmd/compile/internal/deadlocals"
 	"cmd/compile/internal/dwarfgen"
 	"cmd/compile/internal/escape"
+	"cmd/compile/internal/flow"
 	"cmd/compile/internal/inline"
 	"cmd/compile/internal/inline/interleaved"
 	"cmd/compile/internal/ir"
@@ -302,6 +303,8 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 	rewriteresults.Funcs(typecheck.Target.Funcs)
 
 	slice.Funcs(typecheck.Target.Funcs)
+
+	flow.Funcs(typecheck.Target.Funcs)
 
 	loopvar.LogTransformations(transformed)
 

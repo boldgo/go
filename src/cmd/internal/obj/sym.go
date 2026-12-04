@@ -302,6 +302,20 @@ func (ctxt *Link) NumberSyms() {
 	ctxt.Data = append(ctxt.Data, ctxt.SEHSyms...)
 	ctxt.SEHSyms = nil
 
+	// A flow summary may name a closure the compiler did not emit (dead
+	// after inlining). Closures are content-addressable, and only defined
+	// ones can be referenced, so drop those references.
+	for _, fs := range ctxt.FlowSyms {
+		r := fs.R[:0]
+		for _, x := range fs.R {
+			if x.Sym != nil && x.Sym.ContentAddressable() && !x.Sym.OnList() {
+				continue
+			}
+			r = append(r, x)
+		}
+		fs.R = r
+	}
+
 	ctxt.pkgIdx = make(map[string]int32)
 	ctxt.defs = ctxt.predefs // Predefs isn't needed by itself anymore. Take over the slice.
 	ctxt.hashed64defs = []*LSym{}
@@ -536,7 +550,7 @@ func (ctxt *Link) traverseFuncAux(flag traverseFlag, fsym *LSym, fn func(parent 
 		}
 	}
 
-	auxsyms := []*LSym{fninfo.dwarfRangesSym, fninfo.dwarfLocSym, fninfo.dwarfDebugLinesSym, fninfo.dwarfInfoSym, fninfo.sehUnwindInfoSym}
+	auxsyms := []*LSym{fninfo.dwarfRangesSym, fninfo.dwarfLocSym, fninfo.dwarfDebugLinesSym, fninfo.dwarfInfoSym, fninfo.sehUnwindInfoSym, ctxt.FlowSyms[fsym]}
 	if wi := fninfo.WasmImport; wi != nil {
 		auxsyms = append(auxsyms, wi.AuxSym)
 	}
