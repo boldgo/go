@@ -22,6 +22,9 @@ const (
 	staticWide    = 1 << 16
 	mapHeaderSize = 48
 	slotsPerGroup = 8
+	// maxTableGroups is the most groups a table has (the runtime's
+	// maxTableCapacity).
+	maxTableGroups = 1024 / slotsPerGroup
 
 	staticKey0 = 0x243f6a8885a308d3
 	staticKey1 = 0x13198a2e03707344
@@ -83,11 +86,19 @@ func (c *conv) mapSym(at, p uint64, t *rtype) (string, bool) {
 		}
 		return true
 	}
-	ok := true
+	// A table or directory that is not one of the objects is memory the
+	// map does not own.
+	bad := ""
 	switch {
+	case m.groupSize == 0:
+		bad = "of a type the tool cannot read"
 	case dirPtr == 0:
 	case dirLen == 0:
-		ok = group(dirPtr)
+		if !c.covers(dirPtr, m.groupSize) || !group(dirPtr) {
+			bad = fmt.Sprintf("with a group at %#x the tool cannot read", dirPtr)
+		}
+	case dirLen&(dirLen-1) != 0 || !c.covers(dirPtr, 8*dirLen):
+		bad = fmt.Sprintf("with a directory of %d tables at %#x", dirLen, dirPtr)
 	default:
 		seen := map[uint64]bool{}
 		for i := range dirLen {
@@ -98,12 +109,26 @@ func (c *conv) mapSym(at, p uint64, t *rtype) (string, bool) {
 			seen[tp] = true
 			data, _ := c.word(tp + 16)
 			mask, _ := c.word(tp + 24)
-			for g := uint64(0); g <= mask && ok; g++ {
-				ok = group(data + g*m.groupSize)
+			if !c.covers(tp, 32) || mask >= maxTableGroups || mask&(mask+1) != 0 || !c.covers(data, (mask+1)*m.groupSize) {
+				bad = fmt.Sprintf("with a table at %#x of %d groups at %#x", tp, mask+1, data)
+				break
+			}
+			for g := range mask + 1 {
+				if !group(data + g*m.groupSize) {
+					bad = fmt.Sprintf("with a group at %#x the tool cannot read", data+g*m.groupSize)
+					break
+				}
+			}
+			if bad != "" {
+				break
 			}
 		}
 	}
-	if !ok || uint64(len(ents)) != used {
+	if bad != "" {
+		c.reject(at, "a map "+bad)
+		return "", false
+	}
+	if uint64(len(ents)) != used {
 		c.reject(at, fmt.Sprintf("a map of %d entries with %d found", used, len(ents)))
 		return "", false
 	}
@@ -200,6 +225,13 @@ func (c *conv) mapSym(at, p uint64, t *rtype) (string, bool) {
 		c.fix(elems, i*es, e.e, et)
 	}
 	return name, true
+}
+
+// covers reports whether the object at a, one the initializers allocated,
+// holds n bytes.
+func (c *conv) covers(a, n uint64) bool {
+	o, end := c.in.object(a)
+	return o != nil && o.addr == a && a+n <= end
 }
 
 // keyHash is the runtime's staticTypeHash of the key at a, of type t. A
