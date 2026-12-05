@@ -96,6 +96,7 @@ type conv struct {
 	// write but in their initializers; texts are functions by name.
 	initOnlyAt map[uint64]bool
 	texts      map[string][]*symInfo
+	gwrites    map[string]gwrites
 	floodSeen  map[string]bool // for the log
 	// planWhy is how the round before reached what it froze, by plan
 	// key, for the log.
@@ -130,6 +131,7 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		opt:     opt,
 		types:   map[uint64]*rtype{},
 		rtTypes: map[uint64]bool{},
+		gwrites: map[string]gwrites{},
 		// Settings of the runtime a program sets as variables.
 		semantic: map[string]bool{"runtime.MemProfileRate": true},
 		// Registries of state the runtime's users keep for themselves
@@ -145,7 +147,7 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 	}
 	for _, f := range in.fns {
 		if f.effect == "frozen" {
-			f.why = "reads " + c.where(f.arg) + ", which an earlier initializer that runs at startup can reach"
+			f.why = "reads " + c.where(f.arg) + ", which an earlier initializer that runs at startup can write"
 			if f.frame != "" {
 				f.why += ", at " + f.frame
 			}

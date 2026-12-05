@@ -1,0 +1,82 @@
+# An initializer that runs at startup and only reads a global leaves an
+# initializer after it that reads the global in the image; one that can
+# write it keeps a reader after it at startup.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog$GOEXE
+stdout '^/ 2 20$'
+stderr '^init example/a @'
+! stderr '^init example/b @'
+stderr '^init example/c @'
+
+env GODEBUG=
+env INITIMAGE_TEST_DIR=/tmp
+env INITIMAGE_TEST_COUNT=1
+exec ./prog$GOEXE
+stdout '^/tmp 2 50$'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/a"
+	"example/b"
+	"example/c"
+	"fmt"
+)
+
+func main() { fmt.Println(a.Dir, b.Len, c.Count) }
+-- shared/shared.go --
+package shared
+
+var Base = "/"
+
+var Count = 2
+-- a/a.go --
+package a
+
+import (
+	"example/shared"
+	"os"
+)
+
+var Dir = dir()
+
+func dir() string {
+	if d := os.Getenv("INITIMAGE_TEST_DIR"); d != "" {
+		return d
+	}
+	return shared.Base
+}
+
+func init() {
+	if os.Getenv("INITIMAGE_TEST_COUNT") != "" {
+		shared.Count = 5
+	}
+}
+-- b/b.go --
+package b
+
+import (
+	_ "example/a"
+	"example/shared"
+)
+
+var Len = len(shared.Base) + 1
+-- c/c.go --
+package c
+
+import (
+	_ "example/a"
+	"example/shared"
+)
+
+var Count = shared.Count * 10

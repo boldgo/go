@@ -11,9 +11,12 @@ package native
 // deadcode pass finds it from the program's entry, and what the globals
 // among that point to at that point of the run, through which it can also
 // call func values and the methods of types in interfaces. An imaged
-// initializer after it must neither write what it reaches nor read it;
-// writes are in the capture's log, and reads are caught by another run,
-// with that state on closed pages.
+// initializer after it must not write what it reaches, nor read what it
+// can write: writes are in the capture's log, and reads are caught by
+// another run, with that state on closed pages. Of a global the code
+// refers to, it can write only what the code stores to or lets the
+// address of escape (globalWrites); one reached through memory, by its
+// address, it can write.
 
 import (
 	"bufio"
@@ -153,8 +156,10 @@ type flood struct {
 	calls   map[msig]bool
 	named   map[string]bool
 	pending []pendingMethod
-	// globals are the data symbols marked since the last take.
-	globals []uint32
+	// globals are the data symbols marked since the last take, and
+	// newTexts the functions.
+	globals  []uint32
+	newTexts []uint32
 	// parent is what marked each symbol: the symbol it was reached
 	// from, or gNone for a root or one reached from memory, at mem's.
 	parent []uint32
@@ -183,6 +188,7 @@ func (f *flood) mark(s uint32) {
 	f.queue = append(f.queue, s)
 	if f.g.syms[s].flags&gText != 0 {
 		f.texts++
+		f.newTexts = append(f.newTexts, s)
 	}
 }
 
@@ -299,6 +305,9 @@ type reach struct {
 	// function they are frozen from.
 	globals map[uint64]int32
 	objs    map[uint64]int32
+	// written holds the globals the code reached can write, with the
+	// function they are frozen from for reads.
+	written map[uint64]int32
 	// pools are the words of the pools reached but their New, which the
 	// image clears.
 	pools map[uint64]bool
@@ -321,8 +330,8 @@ type reachItem struct {
 // write it. It starts and ends with memory as the capture left it.
 func (c *conv) reachPass() {
 	in := c.in
-	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, pools: map[uint64]bool{},
-		via: map[uint64]uint64{}, gsym: map[uint64]uint32{}}
+	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, written: map[uint64]int32{},
+		pools: map[uint64]bool{}, via: map[uint64]uint64{}, gsym: map[uint64]uint32{}}
 	c.reach = rs
 	c.floodSeen = map[string]bool{}
 	for i := len(in.writes) - 1; i >= 0; i-- {
@@ -510,6 +519,20 @@ func (c *conv) reachDrain() {
 	for {
 		rs.f.run()
 		rs.from = 0
+		for _, t := range rs.f.newTexts {
+			addrs, ok := c.globalWrites(rs.f.g.syms[t].name)
+			if !ok {
+				c.refsWritten(t)
+			}
+			for _, a := range addrs {
+				c.writable(a)
+			}
+		}
+		rs.f.newTexts = rs.f.newTexts[:0]
+		for _, g := range rs.f.globals {
+			// Data that holds the address of a global lets code write it.
+			c.refsWritten(g)
+		}
 		for _, g := range rs.f.globals {
 			if i, ok := c.in.byName[rs.f.g.syms[g].name]; ok {
 				if a := c.in.syms[i].addr; c.reachGlobal(&c.in.syms[i]) {
@@ -525,6 +548,26 @@ func (c *conv) reachDrain() {
 			it := rs.work[len(rs.work)-1]
 			rs.work = rs.work[:len(rs.work)-1]
 			c.reachVal(it.a, it.t)
+		}
+	}
+}
+
+// writable records that the code reached can write the global at a.
+func (c *conv) writable(a uint64) {
+	if _, ok := c.reach.written[a]; !ok {
+		c.reach.written[a] = c.reach.cur
+	}
+}
+
+// refsWritten records the globals the graph symbol s refers to as written.
+func (c *conv) refsWritten(s uint32) {
+	g := c.reach.f.g
+	for _, r := range g.syms[s].refs {
+		if g.syms[r].flags&(gText|gType) != 0 {
+			continue
+		}
+		if i, ok := c.in.byName[g.syms[r].name]; ok {
+			c.writable(c.in.syms[i].addr)
 		}
 	}
 }
@@ -598,8 +641,10 @@ func (c *conv) reachPtr(p uint64) {
 	if s == nil || sec == nil || sec.exec {
 		return
 	}
-	// Static data refers to what the graph has; a global is also state.
+	// Static data refers to what the graph has; a global is also state,
+	// which the code that gets its address can write.
 	c.reach.f.markFrom(s.name, c.reach.from)
+	c.writable(s.addr)
 	c.reachGlobal(s)
 }
 
@@ -721,7 +766,11 @@ func (c *conv) writePlan(file string) error {
 	// A pool is the runtime's cache, and its New is set once; what an
 	// initializer gets from one is as good as what it got in the run.
 	pool := func(t *rtype) bool { return t != nil && t.name == "sync.Pool" }
-	for a, from := range rs.globals {
+	for a := range rs.globals {
+		from, ok := rs.written[a]
+		if !ok {
+			continue
+		}
 		if s, _ := in.symAt(a); s != nil && !pool(c.globalType(s)) {
 			gs = append(gs, ent{from, s.name})
 		}
