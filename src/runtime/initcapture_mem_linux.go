@@ -223,13 +223,22 @@ func (m *captureMemState) diff(p uintptr, sh unsafe.Pointer, sp *mspan, log bool
 		if nw == *old {
 			continue
 		}
-		if log && !m.isNew(p+k) && (sp == nil || captureHeld(sp, p+k)) {
+		if log && !m.isNew(p+k) && (sp == nil && captureGoData(p+k) || sp != nil && captureHeld(sp, p+k)) {
 			w := (*captureWriteRec)(m.writes.add())
 			w.task, w.fn = uint32(len(capture.tasks)-1), capture.fn
 			w.addr, w.old, w.nw = p+k, *old, nw
 		}
 		*old = nw
 	}
+}
+
+// captureGoData reports whether a is in the program's data. The pages of
+// its sections hold the dynamic linker's tables too, which it fills as it
+// binds a C function on its first call.
+func captureGoData(a uintptr) bool {
+	md := &firstmoduledata
+	return md.noptrdata <= a && a < md.enoptrdata || md.data <= a && a < md.edata ||
+		md.bss <= a && a < md.ebss || md.noptrbss <= a && a < md.enoptrbss
 }
 
 // captureHeld reports whether the word at a, in the span sp, is in an
