@@ -141,7 +141,8 @@ and test commands:
 		run at startup. An initializer runs at build time only if it reads
 		nothing outside the program, such as the environment, files or the
 		clock. Supported for executables on 64-bit little-endian systems,
-		without -race, -msan, -asan or -cover.
+		without -race, -msan, -asan or -cover. If the image cannot be made,
+		the program links without it and the go command says why.
 	-installsuffix suffix
 		a suffix to use in the name of the package installation directory,
 		in order to keep output separate from default builds.

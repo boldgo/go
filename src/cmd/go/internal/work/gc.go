@@ -705,7 +705,7 @@ func (gcToolchain) ld(b *Builder, root *Action, targetPath, importcfg, mainpkg s
 		ldflags = append(ldflags, "-buildid="+root.buildID)
 	}
 	for _, a1 := range root.Deps {
-		if a1.Mode == "init image" {
+		if a1.Mode == "init image" && a1.built != "" {
 			ldflags = append(ldflags, "-initimage="+a1.built)
 		}
 	}

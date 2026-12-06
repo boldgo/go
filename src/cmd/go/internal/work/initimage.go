@@ -132,7 +132,9 @@ func (ia *initImageActor) Act(b *Builder, ctx context.Context, a *Action) error 
 		run = ia.interpret
 	}
 	if err := run(b, a, sh, xvars); err != nil {
-		return err
+		// The program links as it would without the flag.
+		sh.Printf("%v\ngo: linking %s without an init image\n", err, ia.main.ImportPath)
+		return nil
 	}
 	a.built = a.Target
 
