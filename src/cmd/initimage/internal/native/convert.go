@@ -135,11 +135,15 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		// Settings of the runtime a program sets as variables.
 		semantic: map[string]bool{"runtime.MemProfileRate": true},
 		// Registries of state the runtime's users keep for themselves
-		// and rebuild: pools, and caches of reflect.
+		// and rebuild: pools, and caches of reflect and of what the
+		// encoders make of a type.
 		transpSym: map[string]bool{
 			"sync.allPools": true, "sync.oldPools": true,
 			"reflect.ptrMap": true, "reflect.lookupCache": true, "reflect.funcLookupCache": true,
-			"reflect.layoutCache": true,
+			"reflect.layoutCache":        true,
+			"encoding/json.encoderCache": true, "encoding/json.fieldCache": true,
+			"encoding/json/v2.lookupMarshalerCache": true, "encoding/json/v2.lookupUnmarshalerCache": true,
+			"encoding/json/v2.structFieldsCache": true, "encoding/xml.tinfoMap": true,
 		},
 	}
 	if in.diverged != "" {
