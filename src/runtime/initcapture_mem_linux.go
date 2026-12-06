@@ -190,14 +190,15 @@ func (m *captureMemState) sync(log bool) {
 					continue
 				}
 				sh := add(s.copy, p-s.base)
+				var sp *mspan
 				if heap {
-					if sp := spanOf(p); sp == nil || sp.state.get() != mSpanInUse {
+					if sp = spanOfHeap(p); sp == nil {
 						// Stacks and free pages: not program state.
 						memmove(sh, unsafe.Pointer(p), physPageSize)
 						continue
 					}
 				}
-				m.diff(p, sh, log)
+				m.diff(p, sh, sp, log)
 			}
 			off += uintptr(len(pm)) * physPageSize
 		}
@@ -213,21 +214,33 @@ func (m *captureMemState) find(base uintptr) *captureShadow {
 	return nil
 }
 
-// diff compares the page at p with its shadow copy sh, and updates it.
-func (m *captureMemState) diff(p uintptr, sh unsafe.Pointer, log bool) {
+// diff compares the page at p, of the span sp if in the heap, with its
+// shadow copy sh, and updates it.
+func (m *captureMemState) diff(p uintptr, sh unsafe.Pointer, sp *mspan, log bool) {
 	for k := uintptr(0); k < physPageSize; k += goarch.PtrSize {
 		nw := *(*uintptr)(unsafe.Pointer(p + k))
 		old := (*uintptr)(add(sh, k))
 		if nw == *old {
 			continue
 		}
-		if log && !m.isNew(p+k) {
+		if log && !m.isNew(p+k) && (sp == nil || captureHeld(sp, p+k)) {
 			w := (*captureWriteRec)(m.writes.add())
 			w.task, w.fn = uint32(len(capture.tasks)-1), capture.fn
 			w.addr, w.old, w.nw = p+k, *old, nw
 		}
 		*old = nw
 	}
+}
+
+// captureHeld reports whether the word at a, in the span sp, is in an
+// object allocated from it. The others hold what the pages held before
+// the span took them, such as a freed stack's frames.
+func captureHeld(sp *mspan, a uintptr) bool {
+	if a >= sp.limit {
+		return false
+	}
+	// A large object's span holds it alone.
+	return sp.spanclass.sizeclass() == 0 || !sp.isFree(sp.objIndex(a))
 }
 
 // sortNews fills news with the objects the running function allocated.
