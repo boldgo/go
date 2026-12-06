@@ -502,6 +502,11 @@ func typeAssert(s *abi.TypeAssert, t *_type) *itab {
 		// Only bother updating the cache ~1 in 1000 times.
 		return tab
 	}
+	if capture.on {
+		// A capture's runs make the same objects in the same order,
+		// whatever random numbers the runtime drew for itself.
+		return tab
+	}
 	// Load the current cache.
 	oldC := (*abi.TypeAssertCache)(atomic.Loadp(unsafe.Pointer(&s.Cache)))
 
@@ -602,6 +607,9 @@ func interfaceSwitch(s *abi.InterfaceSwitch, t *_type) (int, *itab) {
 		// Only bother updating the cache ~1 in 1000 times.
 		// This ensures we don't waste memory on switches, or
 		// switch arguments, that only happen a few times.
+		return case_, tab
+	}
+	if capture.on {
 		return case_, tab
 	}
 	// Load the current cache.
