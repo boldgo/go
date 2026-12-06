@@ -2126,8 +2126,7 @@ func (s *flowSolver) noteIndirect(fn, caller loader.Sym) {
 // textPreserving functions return their argument with the same template
 // actions in it.
 var textPreserving = map[string]bool{
-	"strings.TrimSpace":                  true,
-	"github.com/MakeNowJust/heredoc.Doc": true,
+	"strings.TrimSpace": true,
 }
 
 func isTmplPkg(p string) bool { return p == "text/template" || p == "html/template" }
