@@ -251,10 +251,14 @@ func captureFrozenAt(a uintptr) bool {
 }
 
 // captureFreezeReport appends what the report says of the run's plan.
-func captureFreezeReport(b []byte, num func(uint64)) []byte {
+func captureFreezeReport(b []byte) []byte {
 	f := &captureFreeze
 	if !f.on {
 		return b
+	}
+	var sbuf [24]byte
+	num := func(v uint64) {
+		b = append(b, itoa(sbuf[:], v)...)
 	}
 	captureFreezeOpen()
 	b = append(b, "frozen\t"...)

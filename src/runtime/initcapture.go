@@ -253,7 +253,7 @@ func captureReport(code int32) {
 			b = append(b, '\n')
 		}
 	}
-	b = captureFreezeReport(b, num)
+	b = captureFreezeReport(b)
 	b = append(b, "exit\t"...)
 	num(uint64(code))
 	b = append(b, '\n')

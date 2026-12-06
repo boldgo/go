@@ -24,4 +24,4 @@ func captureFreezeBegin()                                        {}
 func captureFreezeFn()                                           {}
 func captureFreezeOpen()                                         {}
 func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer { return nil }
-func captureFreezeReport(b []byte, num func(uint64)) []byte      { return b }
+func captureFreezeReport(b []byte) []byte                        { return b }
