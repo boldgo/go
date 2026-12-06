@@ -115,10 +115,17 @@ func captureStart(t *initTask) {
 func captureFn(i uint32) {
 	capture.fn = i
 	capture.kids = capture.kids[:0]
+	// The function draws the same random numbers every run, whatever the
+	// scheduler drew before it, which varies with timing: maps' seeds,
+	// and when a type assertion grows its cache.
+	mp := getg().m
+	mp.chacha8.Init64([4]uint64{1, uint64(len(capture.tasks)), uint64(i)})
+	mp.cheaprand = uint32(rand())
+	mp.cheaprand64 = rand()
 	// The function's tiny objects start a block of their own: what ran
 	// before, such as the copy of the environment, varies from run to run
 	// and would change which of them share a block.
-	if c := getMCache(getg().m); c != nil {
+	if c := getMCache(mp); c != nil {
 		c.tiny, c.tinyoffset = 0, 0
 	}
 	captureMemFn()
