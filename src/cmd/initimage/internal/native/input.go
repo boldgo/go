@@ -336,6 +336,13 @@ func (in *input) readMem(file string) error {
 	}
 	sort.Slice(in.regions, func(a, b int) bool { return in.regions[a].base < in.regions[b].base })
 	sort.Slice(in.allocs, func(a, b int) bool { return in.allocs[a].addr < in.allocs[b].addr })
+	for _, w := range in.writes {
+		// Undone, a write to the memory an object later took would
+		// change the object.
+		if o, _ := in.object(w.addr); o != nil && o.fn > w.fn {
+			return fmt.Errorf("%s: a write at %#x before its object was allocated", file, w.addr)
+		}
+	}
 	return nil
 }
 
