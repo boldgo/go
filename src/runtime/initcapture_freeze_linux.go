@@ -190,7 +190,22 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	if (rec != o.size || hash != o.hash) && f.bad == 0 {
 		f.bad, f.badSize, f.badHash = o.seq+1, rec, hash
 	}
+	// The object's span is its own, which heap profile sampling would count
+	// whole, drawing random numbers at other points than for the object in
+	// its size class, and what draws them after, like the caches type
+	// assertions grow, would go another way. Sampling goes on as it would
+	// have for the object in its class.
+	mp := getg().m
+	c := getMCache(mp)
+	next, rate, seed := c.nextSample, c.memProfRate, mp.cheaprand
 	x, n := mallocgcLarge(size, typ, true)
+	c.nextSample, c.memProfRate, mp.cheaprand = next, rate, seed
+	if rec != 0 {
+		c.nextSample -= int64(rec)
+		if c.nextSample < 0 || MemProfileRate != c.memProfRate {
+			profilealloc(mp, x, rec)
+		}
+	}
 	captureAlloc(x, rec, typ)
 	r := (*captureFrozenRange)(f.ranges.add())
 	r.lo, r.hi, r.from = uintptr(x), uintptr(x)+n, o.from
