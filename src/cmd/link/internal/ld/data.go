@@ -47,6 +47,7 @@ import (
 	"log"
 	"math/rand"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -2072,6 +2073,15 @@ func (state *dodataState) allocateDataSections(ctxt *Link) {
 			gc.AddSym(s)
 		}
 		gc.End(g.gcEnd)
+		if *flagInitCapture != "" {
+			// A capture's runs match up objects by the order initializers
+			// make them in, which hashing type descriptors by address
+			// changes. The bitmaps, which a run that freezes globals
+			// lengthens, go after the types, where they move none.
+			s := ldr.Lookup(g.symName, 0)
+			state.data[sym.SRODATA] = slices.DeleteFunc(state.data[sym.SRODATA], func(x loader.Sym) bool { return x == s })
+			state.data[sym.SGOFUNC] = append(state.data[sym.SGOFUNC], s)
+		}
 	}
 
 	/* pointer-free bss */
