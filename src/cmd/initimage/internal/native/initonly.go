@@ -40,6 +40,7 @@ var initOnlyState = []string{
 	"math/bits.*",
 	"fmt.*",
 	"errors.*",
+	"embed.*",
 	"image/color.*",
 	"io.EOF",
 	"io.ErrUnexpectedEOF",

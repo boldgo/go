@@ -1,6 +1,8 @@
 # An initializer that runs at startup and only reads a global leaves an
 # initializer after it that reads the global in the image; one that can
-# write it keeps a reader after it at startup.
+# write it keeps a reader after it at startup. The embed package's state
+# is only read: a list of an embedded directory's root after one that runs
+# at startup and reads files of its own goes in the image.
 
 [short] skip 'runs the initimage tool on the program and its dependencies'
 [!GOARCH:amd64] skip 'init images are tested on amd64'
@@ -8,16 +10,18 @@
 go build -initimage -o prog$GOEXE .
 env GODEBUG=inittrace=1
 exec ./prog$GOEXE
-stdout '^/ 2 20$'
+stdout '^/ 2 20 1 \[x y\]$'
 stderr '^init example/a @'
 ! stderr '^init example/b @'
 stderr '^init example/c @'
+stderr '^init example/d @'
+! stderr '^init example/e @'
 
 env GODEBUG=
 env INITIMAGE_TEST_DIR=/tmp
 env INITIMAGE_TEST_COUNT=1
 exec ./prog$GOEXE
-stdout '^/tmp 2 50$'
+stdout '^/tmp 2 50 0 \[x y\]$'
 
 -- go.mod --
 module example
@@ -30,10 +34,12 @@ import (
 	"example/a"
 	"example/b"
 	"example/c"
+	"example/d"
+	"example/e"
 	"fmt"
 )
 
-func main() { fmt.Println(a.Dir, b.Len, c.Count) }
+func main() { fmt.Println(a.Dir, b.Len, c.Count, d.N, e.Names) }
 -- shared/shared.go --
 package shared
 
@@ -80,3 +86,53 @@ import (
 )
 
 var Count = shared.Count * 10
+-- d/d.go --
+package d
+
+import (
+	"embed"
+	"io/fs"
+	"os"
+)
+
+//go:embed files
+var files embed.FS
+
+var N = count()
+
+func count() int {
+	if os.Getenv("INITIMAGE_TEST_DIR") != "" {
+		return 0
+	}
+	es, _ := fs.ReadDir(files, "files")
+	return len(es)
+}
+-- d/files/a --
+a
+-- e/e.go --
+package e
+
+import (
+	"embed"
+	"io/fs"
+
+	_ "example/d"
+)
+
+//go:embed x y
+var data embed.FS
+
+var Names = names()
+
+func names() []string {
+	es, _ := fs.ReadDir(data, ".")
+	var ns []string
+	for _, e := range es {
+		ns = append(ns, e.Name())
+	}
+	return ns
+}
+-- e/x --
+x
+-- e/y --
+y
