@@ -41,6 +41,7 @@ var initOnlyState = []string{
 	"fmt.*",
 	"errors.*",
 	"embed.*",
+	"encoding/xml.*",
 	"image/color.*",
 	"io.EOF",
 	"io.ErrUnexpectedEOF",
@@ -65,7 +66,10 @@ var initOnlyState = []string{
 // initOnlyExcept is the state of the packages initOnlyState names whole
 // that their code writes after init.
 var initOnlyExcept = map[string]bool{
-	"regexp/syntax.aliases": true, // filled on first use
+	"regexp/syntax.aliases":      true, // filled on first use
+	"encoding/xml.tinfoMap":      true, // filled on first use
+	"encoding/xml.htmlEntity":    true, // shared with HTMLEntity
+	"encoding/xml.htmlAutoClose": true, // shared with HTMLAutoClose
 }
 
 // initOnly finds the globals of initOnlyState the program has and writes
