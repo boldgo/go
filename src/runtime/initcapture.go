@@ -115,6 +115,12 @@ func captureStart(t *initTask) {
 func captureFn(i uint32) {
 	capture.fn = i
 	capture.kids = capture.kids[:0]
+	// The function's tiny objects start a block of their own: what ran
+	// before, such as the copy of the environment, varies from run to run
+	// and would change which of them share a block.
+	if c := getMCache(getg().m); c != nil {
+		c.tiny, c.tinyoffset = 0, 0
+	}
 	captureMemFn()
 	captureFreezeFn()
 	captureProtect(true)
