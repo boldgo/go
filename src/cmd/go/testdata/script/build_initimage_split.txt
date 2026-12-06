@@ -1,0 +1,51 @@
+# go build -initimage gives each package variable's initializer a function
+# of its own, so that one that reads the environment keeps only itself at
+# startup, and the others of its package go in the image.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+exec ./prog$GOEXE
+stdout '^xxx / 3$'
+go tool nm prog$GOEXE
+stdout ' T example/p\.init\.part\.1$'
+! stdout 'example/p\.init\.part\.[02]$'
+
+env INITIMAGE_TEST_DIR=/tmp
+exec ./prog$GOEXE
+stdout '^xxx /tmp 3$'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/p"
+	"fmt"
+)
+
+func main() { fmt.Println(p.Tab, p.Dir, p.N) }
+-- p/p.go --
+package p
+
+import (
+	"os"
+	"strings"
+)
+
+var Tab = strings.Repeat("x", 3)
+
+var Dir = dir()
+
+var N = len(Tab)
+
+func dir() string {
+	if d := os.Getenv("INITIMAGE_TEST_DIR"); d != "" {
+		return d
+	}
+	return "/"
+}
