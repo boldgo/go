@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"internal/runtime/math"
 	"internal/runtime/syscall/linux"
 	"internal/stringslite"
 	"unsafe"
@@ -195,6 +196,7 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	mp := getg().m
 	c := getMCache(mp)
 	next, rate, seed := c.nextSample, c.memProfRate, mp.cheaprand
+	c.nextSample, c.memProfRate = math.MaxInt64, MemProfileRate
 	x, n := mallocgcLarge(size, typ, true)
 	c.nextSample, c.memProfRate, mp.cheaprand = next, rate, seed
 	captureAlloc(x, rec, typ)
