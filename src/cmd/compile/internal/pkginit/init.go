@@ -85,13 +85,17 @@ func MakeTask() {
 		}
 	}
 
-	// Record user init functions.
+	// Record user init functions. With -d=initsplit, the variables'
+	// initializers are in functions of their own, which share a schedule:
+	// one copies what an earlier one planned, and none statically copies
+	// a variable an earlier one may have changed.
+	s := staticinit.Schedule{
+		Plans: make(map[ir.Node]*staticinit.Plan),
+		Temps: make(map[ir.Node]*ir.Name),
+	}
 	for _, fn := range typecheck.Target.Inits {
 		if staticinit.CanOptimize(fn) {
-			s := staticinit.Schedule{
-				Plans: make(map[ir.Node]*staticinit.Plan),
-				Temps: make(map[ir.Node]*ir.Name),
-			}
+			s.Out = nil
 			for _, n := range fn.Body {
 				s.StaticInit(fn, n)
 			}

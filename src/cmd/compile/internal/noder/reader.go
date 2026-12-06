@@ -3592,10 +3592,11 @@ func (r *reader) pkgInitOrder(target *ir.Package) {
 		return
 	}
 
-	if base.Debug.InitSplit != 0 {
+	if base.Debug.InitSplit != 0 && base.Flag.Cfg.CoverageInfo == nil {
 		// Each initializer is a function the package's init task runs, so
 		// that a build that runs initializers before the program does,
-		// such as go build -initimage, can run each on its own.
+		// such as go build -initimage, can run each on its own. Coverage
+		// registers the package in its init.
 		for i := range initOrder {
 			fn := r.generateVarInitFunc(initOrder[i : i+1])
 			fn.SetIsPackageInit(true)
