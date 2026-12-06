@@ -4176,7 +4176,8 @@ func isInitFunc(name string) bool {
 	if i < 0 {
 		return false
 	}
-	rest := name[i+len(".init"):]
+	// The compiler's init.part.N functions are parts of a package's init.
+	rest := strings.TrimPrefix(name[i+len(".init"):], ".part")
 	if rest == "" {
 		return true
 	}
