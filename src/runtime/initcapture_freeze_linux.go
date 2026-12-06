@@ -5,7 +5,6 @@
 package runtime
 
 import (
-	"internal/runtime/gc"
 	"internal/runtime/syscall/linux"
 	"internal/stringslite"
 	"unsafe"
@@ -53,6 +52,13 @@ var captureFreeze struct {
 	// not the plan's: this run went another way. badSize and badHash are
 	// what this run has for it.
 	bad, badSize, badHash uintptr
+	// shadow is set while the allocator makes a frozen object's place in
+	// its size class, whose size captureAlloc leaves in shadowSize.
+	shadow     bool
+	shadowSize uintptr
+	// malloc is mallocgc, which the allocator's tables, which refer to
+	// captureFrozenAlloc, cannot refer to as they are initialized.
+	malloc func(uintptr, *_type, bool) unsafe.Pointer
 }
 
 // captureFreezeBegin reads the plan, if there is one.
@@ -61,6 +67,7 @@ func captureFreezeBegin() {
 	f.objs.size = unsafe.Sizeof(captureFrozenObj{})
 	f.kept.size = unsafe.Sizeof(uintptr(0))
 	f.ranges.size = unsafe.Sizeof(captureFrozenRange{})
+	f.malloc = mallocgc
 	path := gogetenv("GOINITCAPTUREFREEZE")
 	if path == "" {
 		return
@@ -161,7 +168,7 @@ func captureAtou(b []byte) uintptr {
 // would have.
 func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	f := &captureFreeze
-	if !f.on || f.next >= f.objs.n || !captureOwnAlloc(typ) {
+	if !f.on || f.shadow || f.next >= f.objs.n || !captureOwnAlloc(typ) {
 		return nil
 	}
 	o := (*captureFrozenObj)(f.objs.at(f.next))
@@ -169,20 +176,15 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 		return nil
 	}
 	f.next++
-	noscan := typ == nil || !typ.Pointers()
-	rec := roundupsize(size, noscan)
-	if !noscan && !heapBitsInSpan(size) && size <= maxSmallSize-gc.MallocHeaderSize {
-		// The allocator records the slot, header and all.
-		rec += gc.MallocHeaderSize
-	}
-	if noscan && size < maxTinySize {
-		// The tiny allocator records a new block's size, and nothing
-		// for an object in one it has.
-		rec = 0
-		if o.size == maxTinySize {
-			rec = o.size
-		}
-	}
+	// The object's place in its size class is taken as in the run the plan
+	// came from, so that the allocator and its heap profile sampling go on
+	// the same, and the objects after it are at the same addresses, which
+	// maps keyed by pointers hash. The span of the object's own leaves the
+	// allocator's state as it was.
+	f.shadow = true
+	f.malloc(size, typ, true)
+	f.shadow = false
+	rec := f.shadowSize
 	var hash uintptr
 	if typ != nil {
 		hash = uintptr(typ.Hash)
@@ -190,22 +192,11 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	if (rec != o.size || hash != o.hash) && f.bad == 0 {
 		f.bad, f.badSize, f.badHash = o.seq+1, rec, hash
 	}
-	// The object's span is its own, which heap profile sampling would count
-	// whole, drawing random numbers at other points than for the object in
-	// its size class, and what draws them after, like the caches type
-	// assertions grow, would go another way. Sampling goes on as it would
-	// have for the object in its class.
 	mp := getg().m
 	c := getMCache(mp)
 	next, rate, seed := c.nextSample, c.memProfRate, mp.cheaprand
 	x, n := mallocgcLarge(size, typ, true)
 	c.nextSample, c.memProfRate, mp.cheaprand = next, rate, seed
-	if rec != 0 {
-		c.nextSample -= int64(rec)
-		if c.nextSample < 0 || MemProfileRate != c.memProfRate {
-			profilealloc(mp, x, rec)
-		}
-	}
 	captureAlloc(x, rec, typ)
 	r := (*captureFrozenRange)(f.ranges.add())
 	r.lo, r.hi, r.from = uintptr(x), uintptr(x)+n, o.from

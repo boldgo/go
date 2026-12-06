@@ -288,6 +288,10 @@ func (m *captureMemState) isNew(a uintptr) bool {
 // captureAlloc records an object allocated while an initializer function
 // runs; size is 0 for a tiny one.
 func captureAlloc(x unsafe.Pointer, size uintptr, typ *_type) {
+	if captureFreeze.shadow {
+		captureFreeze.shadowSize = size
+		return
+	}
 	if !captureMem.on || !captureOwnAlloc(typ) {
 		return
 	}
