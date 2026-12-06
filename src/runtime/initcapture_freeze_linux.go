@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"internal/runtime/gc"
 	"internal/runtime/syscall/linux"
 	"internal/stringslite"
 	"unsafe"
@@ -49,8 +50,9 @@ var captureFreeze struct {
 	kpos    uintptr
 	ranges  captureTable // of captureFrozenRange
 	// bad is one more than the first frozen object whose size or type is
-	// not the plan's: this run went another way.
-	bad uintptr
+	// not the plan's: this run went another way. badSize and badHash are
+	// what this run has for it.
+	bad, badSize, badHash uintptr
 }
 
 // captureFreezeBegin reads the plan, if there is one.
@@ -169,6 +171,10 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 	f.next++
 	noscan := typ == nil || !typ.Pointers()
 	rec := roundupsize(size, noscan)
+	if !noscan && !heapBitsInSpan(size) && size <= maxSmallSize-gc.MallocHeaderSize {
+		// The allocator records the slot, header and all.
+		rec += gc.MallocHeaderSize
+	}
 	if noscan && size < maxTinySize {
 		// The tiny allocator records a new block's size, and nothing
 		// for an object in one it has.
@@ -182,7 +188,7 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 		hash = uintptr(typ.Hash)
 	}
 	if (rec != o.size || hash != o.hash) && f.bad == 0 {
-		f.bad = o.seq + 1
+		f.bad, f.badSize, f.badHash = o.seq+1, rec, hash
 	}
 	x, n := mallocgcLarge(size, typ, true)
 	captureAlloc(x, rec, typ)
@@ -269,6 +275,10 @@ func captureFreezeReport(b []byte) []byte {
 	if f.bad != 0 {
 		b = append(b, "diverged\tobject\t"...)
 		num(uint64(f.bad - 1))
+		b = append(b, "\tsize\t"...)
+		num(uint64(f.badSize))
+		b = append(b, "\ttype\t"...)
+		num(uint64(f.badHash))
 		b = append(b, '\n')
 	} else if f.next != f.objs.n || captureMem.allocs.n != f.nallocs {
 		b = append(b, "diverged\tallocations\t"...)
