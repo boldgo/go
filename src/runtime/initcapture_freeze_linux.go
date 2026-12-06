@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"internal/runtime/syscall/linux"
+	"internal/stringslite"
 	"unsafe"
 )
 
@@ -20,16 +21,16 @@ import (
 // While a function the image holds runs, the pages of what is frozen by
 // then are closed, and its first touch of them is what it did.
 //
-// The plan's lines are "n allocations", "a from seq size" for each frozen
-// object, by seq, "k fn ..." for each function that runs at startup, in
-// order, and "g from name" for the linker. Functions are numbered in the
-// order they run.
+// The plan's lines are "n allocations", "a from seq size hash" for each
+// frozen object, by seq, with the hash of its type, "k fn ..." for each
+// function that runs at startup, in order, and "g from name" for the
+// linker. Functions are numbered in the order they run.
 
 // captureFrozen, which the linker sets, holds triples: from, start, end.
 var captureFrozen []uintptr
 
 type captureFrozenObj struct {
-	seq, from, size uintptr
+	seq, from, size, hash uintptr
 }
 
 type captureFrozenRange struct {
@@ -47,8 +48,8 @@ var captureFreeze struct {
 	kept    captureTable // of uintptr, in order
 	kpos    uintptr
 	ranges  captureTable // of captureFrozenRange
-	// bad is one more than the first frozen object whose size is not
-	// the plan's: this run went another way.
+	// bad is one more than the first frozen object whose size or type is
+	// not the plan's: this run went another way.
 	bad uintptr
 }
 
@@ -61,6 +62,14 @@ func captureFreezeBegin() {
 	path := gogetenv("GOINITCAPTUREFREEZE")
 	if path == "" {
 		return
+	}
+	// The program sees the environment of the run the plan came from.
+	for i, kv := range envs {
+		if stringslite.HasPrefix(kv, "GOINITCAPTUREFREEZE=") {
+			copy(envs[i:], envs[i+1:])
+			envs = envs[:len(envs)-1]
+			break
+		}
 	}
 	if physPageSize > pageSize || !captureMem.on {
 		throw("initcapture: cannot freeze on this system")
@@ -75,13 +84,14 @@ func captureFreezeBegin() {
 		}
 		a, rest := captureCut(rest, ' ')
 		b, rest := captureCut(rest, ' ')
-		c, _ := captureCut(rest, ' ')
+		c, rest := captureCut(rest, ' ')
+		d, _ := captureCut(rest, ' ')
 		switch kind[0] {
 		case 'n':
 			f.nallocs = captureAtou(a)
 		case 'a':
 			o := (*captureFrozenObj)(f.objs.add())
-			o.from, o.seq, o.size = captureAtou(a), captureAtou(b), captureAtou(c)
+			o.from, o.seq, o.size, o.hash = captureAtou(a), captureAtou(b), captureAtou(c), captureAtou(d)
 		case 'k':
 			*(*uintptr)(f.kept.add()) = captureAtou(a)
 		}
@@ -167,7 +177,11 @@ func captureFrozenAlloc(size uintptr, typ *_type) unsafe.Pointer {
 			rec = o.size
 		}
 	}
-	if rec != o.size && f.bad == 0 {
+	var hash uintptr
+	if typ != nil {
+		hash = uintptr(typ.Hash)
+	}
+	if (rec != o.size || hash != o.hash) && f.bad == 0 {
 		f.bad = o.seq + 1
 	}
 	x, n := mallocgcLarge(size, typ, true)

@@ -745,7 +745,7 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 
 // writePlan writes what a run must close for each initializer, for the
 // linker (globals by name) and the runtime: "n allocations", "g from
-// name", "a from seq size" and "k fn why" for the initializers that run
+// name", "a from seq size hash" and "k fn why" for the initializers that run
 // at startup, which the next round reads back. Functions are numbered in
 // the order they run; one is frozen from that of the function after the
 // one that reaches it.
@@ -807,8 +807,8 @@ func (c *conv) writePlan(file string) error {
 		}
 	}
 	type oent struct {
-		from      int32
-		seq, size uint64
+		from            int32
+		seq, size, hash uint64
 	}
 	var objs []oent
 	for a, from := range rs.objs {
@@ -816,7 +816,13 @@ func (c *conv) writePlan(file string) error {
 			if t, err := c.typeAt(o.typ); err == nil && pool(t) {
 				continue
 			}
-			objs = append(objs, oent{from, o.seq, o.size})
+			// The run checks the object it lays out is the one meant, by
+			// its size and the hash of its type.
+			var hash uint64
+			if b := in.bytes(o.typ+16, 4); o.typ != 0 && b != nil {
+				hash = uint64(binary.LittleEndian.Uint32(b))
+			}
+			objs = append(objs, oent{from, o.seq, o.size, hash})
 		}
 	}
 	slices.SortFunc(objs, func(x, y oent) int {
@@ -829,7 +835,7 @@ func (c *conv) writePlan(file string) error {
 		return 0
 	})
 	for _, o := range objs {
-		fmt.Fprintf(w, "a %d %d %d\n", o.from, o.seq, o.size)
+		fmt.Fprintf(w, "a %d %d %d %d\n", o.from, o.seq, o.size, o.hash)
 	}
 	if why != nil {
 		for a := range rs.objs {
