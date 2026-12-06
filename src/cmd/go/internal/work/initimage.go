@@ -117,8 +117,8 @@ type initImageActor struct {
 }
 
 func (ia *initImageActor) Act(b *Builder, ctx context.Context, a *Action) error {
-	xvars := linkXVars(ia.link)
-	if b.useCache(a, b.initImageActionID(a, xvars), a.Target, !b.IsCmdList) || b.IsCmdList {
+	xvars, xsets := linkXVars(ia.link)
+	if b.useCache(a, b.initImageActionID(a, xvars, xsets), a.Target, !b.IsCmdList) || b.IsCmdList {
 		return nil
 	}
 	defer b.flushOutput(a)
@@ -269,8 +269,9 @@ func (ia *initImageActor) interpret(b *Builder, a *Action, sh *Shell, xvars []st
 
 // initImageActionID hashes what the image depends on: the source and
 // configuration of every package, which their build action IDs cover, the
-// tool, and the -X flags of the link.
-func (b *Builder) initImageActionID(a *Action, xvars []string) cache.ActionID {
+// tool, and the -X flags of the link, values and all, since a capture runs
+// the initializers with them.
+func (b *Builder) initImageActionID(a *Action, xvars, xsets []string) cache.ActionID {
 	h := cache.NewHash("init image")
 	fmt.Fprintf(h, "init image\n")
 	fmt.Fprintf(h, "initimage %s\n", b.toolID("initimage"))
@@ -281,6 +282,7 @@ func (b *Builder) initImageActionID(a *Action, xvars []string) cache.ActionID {
 	}
 	fmt.Fprintf(h, "goos %s goarch %s\n", cfg.Goos, cfg.Goarch)
 	fmt.Fprintf(h, "xvars %q\n", xvars)
+	fmt.Fprintf(h, "xsets %q\n", xsets)
 	for _, a1 := range a.Deps {
 		ea := exportOf(a1)
 		fmt.Fprintf(h, "package %s %s %x\n", a1.Package.ImportPath, pkgPath(ea), ea.actionID)
@@ -289,9 +291,9 @@ func (b *Builder) initImageActionID(a *Action, xvars []string) cache.ActionID {
 }
 
 // linkXVars returns the variables the link of root sets with -X, as
-// [gcToolchain.ld] passes them.
-func linkXVars(root *Action) []string {
-	var xs []string
+// [gcToolchain.ld] passes them, and the name=value settings of those
+// root's -ldflags and the forced flags set.
+func linkXVars(root *Action) (xs, sets []string) {
 	if root.Package.Goroot && strings.HasPrefix(root.Package.ImportPath, "cmd/") {
 		xs = append(xs, "cmd/internal/objabi.buildID")
 	}
@@ -314,7 +316,8 @@ func linkXVars(root *Action) []string {
 		}
 		if name, _, ok := strings.Cut(v, "="); ok {
 			xs = append(xs, name)
+			sets = append(sets, v)
 		}
 	}
-	return xs
+	return xs, sets
 }

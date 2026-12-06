@@ -20,14 +20,17 @@ stdout '^2 /$'
 stderr '^init example/table @'
 stderr '^init example/env @'
 
-# A string the link sets with -X keeps the initializer that reads it at
-# startup.
+# The initializers run with the strings the link sets with -X, and another
+# value makes another image.
 env GODEBUG=
 go build -initimage -ldflags=-X=example/table.Name=xyz -o prog3$GOEXE .
-env GODEBUG=inittrace=1
 exec ./prog3$GOEXE
 stdout '^5 /$'
-stderr '^init example/table @'
+go build -initimage -ldflags=-X=example/table.Name=xyzw -o prog4$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog4$GOEXE
+stdout '^6 /$'
+! stderr '^init example/table @'
 
 -- go.mod --
 module example
