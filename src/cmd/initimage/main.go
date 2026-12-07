@@ -242,25 +242,6 @@ func main() {
 	}
 }
 
-// memAvailable returns the memory the system has available for new
-// work, or 0 if it does not know.
-func memAvailable() int64 {
-	data, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return 0
-	}
-	for line := range strings.Lines(string(data)) {
-		if rest, ok := strings.CutPrefix(line, "MemAvailable:"); ok {
-			kb, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimSpace(rest), " kB"), 10, 64)
-			if err != nil {
-				return 0
-			}
-			return kb << 10
-		}
-	}
-	return 0
-}
-
 var start = time.Now()
 
 // phase reports, with -v, the time and memory a phase of the tool ends at.
