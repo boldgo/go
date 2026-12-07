@@ -31,6 +31,9 @@ func runtime_mapaccess2_fast32(typ *abi.MapType, m *Map, key uint32) (unsafe.Poi
 	}
 
 	if m.writing != 0 {
+		if m.writing != staticWriting {
+			fatal("concurrent map read and map write")
+		}
 		return m.staticGet32(typ, key)
 	}
 
@@ -193,6 +196,9 @@ func runtime_mapassign_fast32(typ *abi.MapType, m *Map, key uint32) unsafe.Point
 		race.WritePC(unsafe.Pointer(m), callerpc, pc)
 	}
 	if m.writing != 0 {
+		if m.writing != staticWriting {
+			fatal("concurrent map writes")
+		}
 		m.unstatic(typ)
 	}
 
@@ -342,6 +348,9 @@ func runtime_mapassign_fast32ptr(typ *abi.MapType, m *Map, key unsafe.Pointer) u
 		race.WritePC(unsafe.Pointer(m), callerpc, pc)
 	}
 	if m.writing != 0 {
+		if m.writing != staticWriting {
+			fatal("concurrent map writes")
+		}
 		m.unstatic(typ)
 	}
 

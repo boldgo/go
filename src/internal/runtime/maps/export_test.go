@@ -143,6 +143,7 @@ func (t *table) GroupsLength() uintptr {
 // NewStaticMap returns a static map of src's entries, laid out as an init
 // image lays one out. K must be a string or compared as plain memory.
 func NewStaticMap[K comparable, V any](src map[K]V) map[K]V {
+	keepStatic()
 	mt := newTestMapType[K, V]()
 	n := uintptr(len(src))
 	m := &Map{used: uint64(n), writing: staticWriting}
@@ -194,6 +195,22 @@ func NewStaticMap[K comparable, V any](src map[K]V) map[K]V {
 	}
 	m.dirPtr = unsafe.Pointer(s)
 	return *(*map[K]V)(unsafe.Pointer(&m))
+}
+
+// staticSupport holds the functions that serve static maps, which the
+// linker keeps only in a program linked with an init image, and in a
+// test's that makes static maps.
+var staticSupport []any
+
+func keepStatic() {
+	if staticSupport == nil {
+		staticSupport = []any{
+			(*Map).staticGet, (*Map).staticGetStr, (*Map).staticGet64,
+			(*Map).staticGet32, (*Map).staticGetWithKey, (*Map).unstatic,
+			(*Map).unstaticDelete, (*Map).unstaticClear,
+			(*Iter).initStatic, (*Iter).nextStatic,
+		}
+	}
 }
 
 func IsStatic[K comparable, V any](m map[K]V) bool {

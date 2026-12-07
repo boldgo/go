@@ -43,6 +43,68 @@ type deadcodePass struct {
 	methodsigstmp []methodsig // scratch buffer for decoding method signatures
 	pkginits      []loader.Sym
 	mapinitnoop   loader.Sym
+
+	// The entry functions of the features the program is linked without,
+	// and the calls of them that the program does not follow.
+	gates map[loader.Sym]bool
+	gated []gatedCall
+}
+
+// A linkFeature is runtime support that only programs linked a certain way
+// use. The runtime calls its entry functions only after testing that the
+// program uses it, so a program linked without it can do without them,
+// unless it can load a plugin, which may use it.
+type linkFeature struct {
+	on      func(*Link) bool
+	entries []string
+}
+
+var linkFeatures = []linkFeature{
+	// An init capture (-initcapture); capture.on gates the calls.
+	{func(*Link) bool { return *flagInitCapture != "" }, []string{
+		"runtime.captureBegin",
+		"runtime.captureStart",
+		"runtime.captureFn",
+		"runtime.captureFnDone",
+		"runtime.captureEnd",
+		"runtime.captureReport",
+		"runtime.captureFrozenAlloc",
+		"runtime.captureAlloc",
+		"runtime.captureFault",
+	}},
+	// Static maps, which only an init image (-initimage) holds; a map's
+	// writing field gates the calls.
+	{func(*Link) bool { return *flagInitImage != "" }, []string{
+		"internal/runtime/maps.(*Map).staticGet",
+		"internal/runtime/maps.(*Map).staticGetStr",
+		"internal/runtime/maps.(*Map).staticGet64",
+		"internal/runtime/maps.(*Map).staticGet32",
+		"internal/runtime/maps.(*Map).staticGetWithKey",
+		"internal/runtime/maps.(*Map).unstatic",
+		"internal/runtime/maps.(*Map).unstaticDelete",
+		"internal/runtime/maps.(*Map).unstaticClear",
+		"internal/runtime/maps.(*Iter).initStatic",
+		"internal/runtime/maps.(*Iter).nextStatic",
+	}},
+	// Compact function tables (-compactpclntab).
+	{func(ctxt *Link) bool { return ctxt.compactPclntab }, []string{
+		"runtime.(*moduledata).decodeFunc",
+		"runtime.(*moduledata).compactFuncName",
+		"runtime.compactInlTree",
+	}},
+	// Compressed function tables (-compresspclntab).
+	{func(ctxt *Link) bool { return ctxt.compressPclntab }, []string{
+		"runtime.(*moduledata).inflatedBase",
+		"runtime.(*moduledata).inflatedFuncnametab",
+		"runtime.(*moduledata).inflatedFileTabs",
+	}},
+}
+
+// A gatedCall is relocation r of s, a call of an entry function of a
+// feature the program is linked without.
+type gatedCall struct {
+	s loader.Sym
+	r int
 }
 
 func (d *deadcodePass) init() {
@@ -53,6 +115,19 @@ func (d *deadcodePass) init() {
 		d.ldr.Reachparent = make([]loader.Sym, d.ldr.NSym())
 	}
 	d.dynlink = d.ctxt.DynlinkingGo()
+	d.gates = map[loader.Sym]bool{}
+	for _, f := range linkFeatures {
+		if f.on(d.ctxt) {
+			continue
+		}
+		for _, name := range f.entries {
+			for _, v := range []int{0, abiInternalVer} {
+				if s := d.ldr.Lookup(name, v); s != 0 {
+					d.gates[s] = true
+				}
+			}
+		}
+	}
 
 	if d.ctxt.BuildMode == BuildModeShared {
 		// Mark all symbols defined in this library as reachable when
@@ -207,6 +282,10 @@ func (d *deadcodePass) flood() {
 				}
 			}
 			t := r.Type()
+			if t.IsDirectCallOrJump() && d.gates[r.Sym()] && !d.dynlink && !d.ctxt.canUsePlugins {
+				d.gated = append(d.gated, gatedCall{symIdx, i})
+				continue
+			}
 			switch t {
 			case objabi.R_METHODOFF:
 				if i+2 >= relocs.Count() {
@@ -384,6 +463,24 @@ func (d *deadcodePass) mapinitcleanup() {
 	}
 }
 
+// ungate points the calls of the entry functions of features the program
+// is linked without, which the program never makes, at
+// runtime.unreachableMethod, unless the program keeps the function in
+// some other way.
+func (d *deadcodePass) ungate() {
+	if len(d.gated) == 0 {
+		return
+	}
+	to := d.ldr.Lookup("runtime.unreachableMethod", abiInternalVer)
+	for _, c := range d.gated {
+		relocs := d.ldr.Relocs(c.s)
+		if d.ldr.AttrReachable(relocs.At(c.r).Sym()) {
+			continue
+		}
+		d.ldr.MakeSymbolUpdater(c.s).SetRelocSym(c.r, to)
+	}
+}
+
 func (d *deadcodePass) mark(symIdx, parent loader.Sym) {
 	if symIdx != 0 && !d.ldr.AttrReachable(symIdx) {
 		d.wq.push(symIdx)
@@ -521,6 +618,7 @@ func deadcode(ctxt *Link) {
 		}
 		d.flood()
 	}
+	d.ungate()
 	if *flagPruneWeakMap {
 		d.mapinitcleanup()
 	}

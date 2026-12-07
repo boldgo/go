@@ -2968,8 +2968,22 @@ func TestCompactPclntab(t *testing.T) {
 	if !strings.Contains(names[1], "\nmain.main ") || !strings.Contains(names[1], "\nruntime.main ") {
 		t.Errorf("with -compactpclntab, debug/gosym reports:\n%.2000s", names[1])
 	}
-	if names[0] != names[1] {
-		t.Errorf("debug/gosym reports different functions or lines with -compactpclntab")
+	// The program linked with -compactpclntab also has the runtime's
+	// functions that decode its tables.
+	compact := map[string]bool{}
+	for _, l := range strings.Split(names[1], "\n") {
+		compact[l] = true
+	}
+	for _, l := range strings.Split(names[0], "\n") {
+		if !compact[l] {
+			t.Errorf("with -compactpclntab, debug/gosym lacks %q", l)
+		}
+		delete(compact, l)
+	}
+	for l := range compact {
+		if !strings.HasPrefix(l, "runtime.") {
+			t.Errorf("with -compactpclntab, debug/gosym reports %q, which the program without it lacks", l)
+		}
 	}
 	if len(flags) > 2 && !strings.Contains(names[2], "/x.go:28\n") {
 		t.Errorf("with %s, debug/gosym reports:\n%.2000s", flags[2], names[2])
@@ -3038,5 +3052,57 @@ func main() {
 				t.Errorf("main.T.unusedMethod in binary: %v, want %v", got, test.keep)
 			}
 		})
+	}
+}
+
+func TestLinkFeatures(t *testing.T) {
+	// The runtime support for a way of linking stays out of programs
+	// linked another way.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	const src = `package main
+
+import "fmt"
+
+var m = map[string]int{"a": 1}
+
+func main() { fmt.Println(m["a"]) }
+`
+	tmpdir := t.TempDir()
+	srcFile := filepath.Join(tmpdir, "x.go")
+	if err := os.WriteFile(srcFile, []byte(src), 0666); err != nil {
+		t.Fatal(err)
+	}
+	entries := []string{
+		"runtime.captureReport",
+		"internal/runtime/maps.(*Map).staticGetStr",
+		"runtime.(*moduledata).decodeFunc",
+		"runtime.(*moduledata).inflatedBase",
+	}
+	for i, test := range []struct {
+		flag string
+		keep string
+	}{
+		{"", ""},
+		{"-compactpclntab", "runtime.(*moduledata).decodeFunc"},
+		{"-compresspclntab", "runtime.(*moduledata).inflatedBase"},
+	} {
+		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
+		if out, err := goCmd(t, "build", "-ldflags="+test.flag, "-o", exe, srcFile).CombinedOutput(); err != nil {
+			t.Fatalf("build with %q failed: %v\n%s", test.flag, err, out)
+		}
+		if out, err := testenv.Command(t, exe).CombinedOutput(); err != nil || string(out) != "1\n" {
+			t.Fatalf("with %q: program printed %q, %v", test.flag, out, err)
+		}
+		out, err := testenv.Command(t, testenv.GoToolPath(t), "tool", "nm", exe).CombinedOutput()
+		if err != nil {
+			t.Fatalf("go tool nm failed: %v\n%s", err, out)
+		}
+		for _, e := range entries {
+			if got, want := bytes.Contains(out, []byte(" "+e+"\n")), e == test.keep; got != want {
+				t.Errorf("with %q: %s in binary: %v, want %v", test.flag, e, got, want)
+			}
+		}
 	}
 }

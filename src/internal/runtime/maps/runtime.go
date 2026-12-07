@@ -100,6 +100,9 @@ func runtime_mapaccess2(typ *abi.MapType, m *Map, key unsafe.Pointer) (unsafe.Po
 	}
 
 	if m.writing != 0 {
+		if m.writing != staticWriting {
+			fatal("concurrent map read and map write")
+		}
 		return m.staticGet(typ, key)
 	}
 
@@ -175,6 +178,9 @@ func runtime_mapassign(typ *abi.MapType, m *Map, key unsafe.Pointer) unsafe.Poin
 		asan.Read(key, typ.Key.Size_)
 	}
 	if m.writing != 0 {
+		if m.writing != staticWriting {
+			fatal("concurrent map writes")
+		}
 		m.unstatic(typ)
 	}
 
