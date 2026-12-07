@@ -77,10 +77,13 @@ func (d *deadcodePass) captureGraph() {
 		refs, ifaces, calls, named, methods = refs[:0], ifaces[:0], calls[:0], named[:0], methods[:0]
 		isType := ldr.IsGoType(s)
 		used := isType && ldr.AttrUsedInIface(s)
+		isText := ldr.SymType(s).IsText()
 		relocs := ldr.Relocs(s)
 		for i := 0; i < relocs.Count(); i++ {
 			r := relocs.At(i)
-			if r.Weak() {
+			// A weak call, a package's init calling a map's, still
+			// runs when its target is kept.
+			if r.Weak() && !isText {
 				continue
 			}
 			switch r.Type() {
@@ -90,7 +93,8 @@ func (d *deadcodePass) captureGraph() {
 				}
 				i += 2
 				continue
-			case objabi.R_USETYPE, objabi.R_INITORDER:
+			case objabi.R_USETYPE, objabi.R_INITORDER, objabi.R_KEEP:
+				// Only keep their targets; nothing loads or calls them.
 				continue
 			case objabi.R_USEIFACE:
 				rs := r.Sym()
@@ -155,6 +159,66 @@ func (d *deadcodePass) captureGraph() {
 			u32(id(m.typ))
 			u32(id(relocs.At(methods[i].r + 1).Sym()))
 			u32(id(relocs.At(methods[i].r + 2).Sym()))
+		}
+	}
+	if err := w.Flush(); err != nil {
+		Exitf("-initcapture: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		Exitf("-initcapture: %v", err)
+	}
+	d.captureEffects(syms, id)
+}
+
+// captureEffects writes the effect summaries (cmd/internal/effsum) of the
+// graph's functions to the report's file plus ".effects":
+// "initcapture effects 1\n", the number of summaries, then each: its
+// function's number in the graph, the summary's data, and its references
+// as the offset in the data and the number of the symbol (1<<32-1 for one
+// the link dropped). Numbers are little-endian uint32s; the data and the
+// references are a count then the items.
+func (d *deadcodePass) captureEffects(syms []loader.Sym, id func(loader.Sym) uint32) {
+	ldr := d.ldr
+	f, err := os.Create(*flagInitCapture + ".effects")
+	if err != nil {
+		Exitf("-initcapture: %v", err)
+	}
+	w := bufio.NewWriterSize(f, 1<<20)
+	var tmp [4]byte
+	u32 := func(v uint32) {
+		binary.LittleEndian.PutUint32(tmp[:], v)
+		w.Write(tmp[:])
+	}
+	type summary struct {
+		fn  uint32
+		sum loader.Sym
+	}
+	var sums []summary
+	for i, s := range syms {
+		if !ldr.SymType(s).IsText() {
+			continue
+		}
+		if es := ldr.EffectsSym(s); es != 0 {
+			sums = append(sums, summary{uint32(i), es})
+		}
+	}
+	w.WriteString("initcapture effects 1\n")
+	u32(uint32(len(sums)))
+	var refs []uint32
+	for _, e := range sums {
+		data := ldr.Data(e.sum)
+		u32(e.fn)
+		u32(uint32(len(data)))
+		w.Write(data)
+		relocs := ldr.Relocs(e.sum)
+		refs = refs[:0]
+		for i := 0; i < relocs.Count(); i++ {
+			r := relocs.At(i)
+			refs = append(refs, uint32(r.Off()), id(r.Sym()))
+		}
+		u32(uint32(len(refs) / 2))
+		for _, v := range refs {
+			u32(v)
 		}
 	}
 	if err := w.Flush(); err != nil {

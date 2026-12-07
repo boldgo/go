@@ -305,15 +305,17 @@ func (ctxt *Link) NumberSyms() {
 	// A flow summary may name a closure the compiler did not emit (dead
 	// after inlining). Closures are content-addressable, and only defined
 	// ones can be referenced, so drop those references.
-	for _, fs := range ctxt.FlowSyms {
-		r := fs.R[:0]
-		for _, x := range fs.R {
-			if x.Sym != nil && x.Sym.ContentAddressable() && !x.Sym.OnList() {
-				continue
+	for _, syms := range []map[*LSym]*LSym{ctxt.FlowSyms, ctxt.EffectSyms} {
+		for _, fs := range syms {
+			r := fs.R[:0]
+			for _, x := range fs.R {
+				if x.Sym != nil && x.Sym.ContentAddressable() && !x.Sym.OnList() {
+					continue
+				}
+				r = append(r, x)
 			}
-			r = append(r, x)
+			fs.R = r
 		}
-		fs.R = r
 	}
 
 	ctxt.pkgIdx = make(map[string]int32)
@@ -550,7 +552,7 @@ func (ctxt *Link) traverseFuncAux(flag traverseFlag, fsym *LSym, fn func(parent 
 		}
 	}
 
-	auxsyms := []*LSym{fninfo.dwarfRangesSym, fninfo.dwarfLocSym, fninfo.dwarfDebugLinesSym, fninfo.dwarfInfoSym, fninfo.sehUnwindInfoSym, ctxt.FlowSyms[fsym]}
+	auxsyms := []*LSym{fninfo.dwarfRangesSym, fninfo.dwarfLocSym, fninfo.dwarfDebugLinesSym, fninfo.dwarfInfoSym, fninfo.sehUnwindInfoSym, ctxt.FlowSyms[fsym], ctxt.EffectSyms[fsym]}
 	if wi := fninfo.WasmImport; wi != nil {
 		auxsyms = append(auxsyms, wi.AuxSym)
 	}

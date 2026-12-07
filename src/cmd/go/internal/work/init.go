@@ -351,7 +351,7 @@ func buildModeInit() {
 		// Each package variable's initializer is a function of its own,
 		// so that one that must run at startup keeps no other there. The
 		// interpreter names a package's from its source, as init.
-		forcedGcflags = append(forcedGcflags, "-d=initsplit=1")
+		forcedGcflags = append(forcedGcflags, "-d=initsplit=1", "-d=effects=1")
 	}
 
 	switch cfg.BuildMod {

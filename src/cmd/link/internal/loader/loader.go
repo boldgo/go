@@ -1776,6 +1776,12 @@ func (l *Loader) FlowSym(fnSymIdx Sym) Sym {
 	return l.aux1(fnSymIdx, goobj.AuxFlow)
 }
 
+// EffectsSym returns the effect summary symbol (cmd/internal/effsum) of
+// the function symbol fnSymIdx, or 0.
+func (l *Loader) EffectsSym(fnSymIdx Sym) Sym {
+	return l.aux1(fnSymIdx, goobj.AuxEffects)
+}
+
 // SEHUnwindSym returns the auxiliary SEH unwind symbol associated with
 // a given function symbol.
 func (l *Loader) SEHUnwindSym(fnSymIdx Sym) Sym {

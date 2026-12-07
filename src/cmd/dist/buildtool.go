@@ -91,6 +91,7 @@ var bootstrapDirs = []string{
 	"cmd/internal/codesign",
 	"cmd/internal/dwarf",
 	"cmd/internal/edit",
+	"cmd/internal/effsum",
 	"cmd/internal/flowsum",
 	"cmd/internal/gcprog",
 	"cmd/internal/goobj",

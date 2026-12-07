@@ -634,6 +634,9 @@ func (w *writer) Aux(s *LSym) {
 		if fs := w.ctxt.FlowSyms[s]; fs != nil {
 			w.aux1(goobj.AuxFlow, fs)
 		}
+		if es := w.ctxt.EffectSyms[s]; es != nil {
+			w.aux1(goobj.AuxEffects, es)
+		}
 		for _, pcSym := range fn.Pcln.Pcdata {
 			w.aux1(goobj.AuxPcdata, pcSym)
 		}
@@ -750,6 +753,9 @@ func nAuxSym(ctxt *Link, s *LSym) int {
 			n++
 		}
 		if ctxt.FlowSyms[s] != nil {
+			n++
+		}
+		if ctxt.EffectSyms[s] != nil {
 			n++
 		}
 		n += len(fn.Pcln.Pcdata)

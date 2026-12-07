@@ -37,6 +37,7 @@ type DebugFlags struct {
 	EscapeDebug           int    `help:"print information about escape analysis and resulting optimizations" concurrent:"ok"`
 	EscapeAlias           int    `help:"print information about alias analysis" concurrent:"ok"`
 	EscapeAliasCheck      int    `help:"enable additional validation for alias analysis" concurrent:"ok"`
+	Effects               int    `help:"write effect summaries for the init image tool (1, 2: and print them)" concurrent:"ok"`
 	Export                int    `help:"print export data"`
 	FIPSHash              string `help:"hash value for FIPS debugging" concurrent:"ok"`
 	FlowSum               int    `help:"write flow summaries for the linker (1: dynamic types, 2: and strings, 3: and print them)" concurrent:"ok"`

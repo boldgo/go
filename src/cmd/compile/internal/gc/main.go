@@ -12,6 +12,7 @@ import (
 	"cmd/compile/internal/coverage"
 	"cmd/compile/internal/deadlocals"
 	"cmd/compile/internal/dwarfgen"
+	"cmd/compile/internal/effects"
 	"cmd/compile/internal/escape"
 	"cmd/compile/internal/flow"
 	"cmd/compile/internal/inline"
@@ -305,6 +306,8 @@ func Main(archInit func(*ssagen.ArchInfo)) {
 	slice.Funcs(typecheck.Target.Funcs)
 
 	flow.Funcs(typecheck.Target.Funcs)
+
+	effects.Funcs(typecheck.Target.Funcs)
 
 	loopvar.LogTransformations(transformed)
 

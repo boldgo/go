@@ -306,10 +306,10 @@ func (d *deadcodePass) flood() {
 		naux := d.ldr.NAux(symIdx)
 		for i := 0; i < naux; i++ {
 			a := d.ldr.Aux(symIdx, i)
-			if a.Type() == goobj.AuxGotype || a.Type() == goobj.AuxFlow {
+			if a.Type() == goobj.AuxGotype || a.Type() == goobj.AuxFlow || a.Type() == goobj.AuxEffects {
 				// A symbol being reachable doesn't imply we need its
-				// type descriptor. Don't mark it. A flow summary is
-				// read by the linker and never emitted.
+				// type descriptor. Don't mark it. Flow and effect
+				// summaries are read by the linker and never emitted.
 				continue
 			}
 			d.mark(a.Sym(), symIdx)

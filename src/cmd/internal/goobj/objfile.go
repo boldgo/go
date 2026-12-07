@@ -457,6 +457,7 @@ const (
 	AuxWasmType
 	AuxSehUnwindInfo
 	AuxFlow
+	AuxEffects
 )
 
 func (a *Aux) Type() uint8 { return a[0] }

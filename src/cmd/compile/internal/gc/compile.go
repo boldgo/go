@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"cmd/compile/internal/base"
+	"cmd/compile/internal/effects"
 	"cmd/compile/internal/ir"
 	"cmd/compile/internal/liveness"
 	"cmd/compile/internal/objw"
@@ -79,6 +80,7 @@ func enqueueFunc(fn *ir.Func, symABIs *ssagen.SymABIs) {
 		next := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
 
+		effects.Late(next)
 		prepareFunc(next)
 		todo = append(todo, next.Closures...)
 	}

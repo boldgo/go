@@ -1247,6 +1247,10 @@ type Link struct {
 	// (cmd/internal/flowsum), written as its AuxFlow symbol.
 	FlowSyms map[*LSym]*LSym
 
+	// EffectSyms holds the effect summary of a function's text symbol
+	// (cmd/internal/effsum), written as its AuxEffects symbol.
+	EffectSyms map[*LSym]*LSym
+
 	// pkgIdx maps package path to index. The index is used for
 	// symbol reference in the object file.
 	pkgIdx map[string]int32
