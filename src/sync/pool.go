@@ -288,12 +288,17 @@ var (
 	// allPools is the set of pools that have non-empty primary
 	// caches. Protected by either 1) allPoolsMu and pinning or 2)
 	// STW.
-	allPools []*Pool
+	allPools poolList
 
 	// oldPools is the set of pools that may have non-empty victim
 	// caches. Protected by STW.
-	oldPools []*Pool
+	oldPools poolList
 )
+
+// A poolList holds Pools whose caches may hold objects, for poolCleanup.
+// It is no state of its own: an init image (go build -initimage), which
+// empties every Pool, leaves every poolList empty.
+type poolList []*Pool
 
 func init() {
 	runtime_registerPoolCleanup(poolCleanup)

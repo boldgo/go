@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"encoding"
 	"errors"
+	isync "internal/sync"
 	"io"
 	"reflect"
 	"sync"
@@ -641,7 +642,7 @@ type unmarshaler struct {
 	nonDefault bool
 }
 
-var lookupMarshalerCache sync.Map // map[reflect.Type]*marshaler
+var lookupMarshalerCache isync.Cache // map[reflect.Type]*marshaler
 
 func lookupMarshaler(t reflect.Type) *marshaler {
 	if v, ok := lookupMarshalerCache.Load(t); ok {
@@ -657,7 +658,7 @@ func lookupMarshaler(t reflect.Type) *marshaler {
 	return v.(*marshaler)
 }
 
-var lookupUnmarshalerCache sync.Map // map[reflect.Type]*unmarshaler
+var lookupUnmarshalerCache isync.Cache // map[reflect.Type]*unmarshaler
 
 func lookupUnmarshaler(t reflect.Type) *unmarshaler {
 	if v, ok := lookupUnmarshalerCache.Load(t); ok {

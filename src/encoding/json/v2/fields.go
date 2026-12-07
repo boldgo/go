@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	isync "internal/sync"
 	"io"
 	"reflect"
 	"slices"
@@ -83,7 +84,7 @@ type structFieldsCacheEntry struct {
 	err    *SemanticError
 }
 
-var structFieldsCache sync.Map // map[reflect.Type]*structFieldsCacheEntry
+var structFieldsCache isync.Cache // map[reflect.Type]*structFieldsCacheEntry
 
 func lookupStructFields(t reflect.Type) (*structFields, *SemanticError) {
 	entry, _ := structFieldsCache.LoadOrStore(t, new(structFieldsCacheEntry))

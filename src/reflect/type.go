@@ -19,6 +19,7 @@ import (
 	"internal/abi"
 	"internal/bytealg"
 	"internal/goarch"
+	isync "internal/sync"
 	"iter"
 	"runtime"
 	"strconv"
@@ -1404,7 +1405,7 @@ func rtypeOf(i any) *abi.Type {
 }
 
 // ptrMap is the cache for PointerTo.
-var ptrMap sync.Map // map[*rtype]*ptrType
+var ptrMap isync.Cache // map[*rtype]*ptrType
 
 // PtrTo returns the pointer type with element t.
 // For example, if t represents type Foo, PtrTo(t) represents *Foo.
@@ -1815,7 +1816,7 @@ func typesByString(s string) []*abi.Type {
 }
 
 // The lookupCache caches ArrayOf, ChanOf, MapOf and SliceOf lookups.
-var lookupCache sync.Map // map[cacheKey]*rtype
+var lookupCache isync.Cache // map[cacheKey]*rtype
 
 // A cacheKey is the key for use in the lookupCache.
 // Four values describe any of the types we are looking for:
@@ -1830,13 +1831,10 @@ type cacheKey struct {
 // The funcLookupCache caches FuncOf lookups.
 // FuncOf does not share the common lookupCache since cacheKey is not
 // sufficient to represent functions unambiguously.
-var funcLookupCache struct {
-	sync.Mutex // Guards stores (but not loads) on m.
-
-	// m is a map[uint32][]*rtype keyed by the hash calculated in FuncOf.
-	// Elements of m are append-only and thus safe for concurrent reading.
-	m sync.Map
-}
+// It is a map[uint32][]*rtype keyed by the hash calculated in FuncOf; its
+// lock guards stores (but not loads). Its elements are append-only and
+// thus safe for concurrent reading.
+var funcLookupCache isync.Cache
 
 // ChanOf returns the channel type with the given direction and element type.
 // For example, if t represents int, ChanOf(RecvDir, t) represents <-chan int.
@@ -1981,7 +1979,7 @@ func FuncOf(in, out []Type, variadic bool) Type {
 	}
 
 	// Look in cache.
-	if ts, ok := funcLookupCache.m.Load(hash); ok {
+	if ts, ok := funcLookupCache.Load(hash); ok {
 		for _, t := range ts.([]*abi.Type) {
 			if haveIdenticalUnderlyingType(&ft.Type, t, true) {
 				return toRType(t)
@@ -1992,7 +1990,7 @@ func FuncOf(in, out []Type, variadic bool) Type {
 	// Not in cache, lock and retry.
 	funcLookupCache.Lock()
 	defer funcLookupCache.Unlock()
-	if ts, ok := funcLookupCache.m.Load(hash); ok {
+	if ts, ok := funcLookupCache.Load(hash); ok {
 		for _, t := range ts.([]*abi.Type) {
 			if haveIdenticalUnderlyingType(&ft.Type, t, true) {
 				return toRType(t)
@@ -2002,10 +2000,10 @@ func FuncOf(in, out []Type, variadic bool) Type {
 
 	addToCache := func(tt *abi.Type) Type {
 		var rts []*abi.Type
-		if rti, ok := funcLookupCache.m.Load(hash); ok {
+		if rti, ok := funcLookupCache.Load(hash); ok {
 			rts = rti.([]*abi.Type)
 		}
-		funcLookupCache.m.Store(hash, append(rts, tt))
+		funcLookupCache.Store(hash, append(rts, tt))
 		return toType(tt)
 	}
 
@@ -2188,13 +2186,10 @@ func SliceOf(t Type) Type {
 // The structLookupCache caches StructOf lookups.
 // StructOf does not share the common lookupCache since we need to pin
 // the memory associated with *structTypeFixedN.
-var structLookupCache struct {
-	sync.Mutex // Guards stores (but not loads) on m.
-
-	// m is a map[uint32][]Type keyed by the hash calculated in StructOf.
-	// Elements in m are append-only and thus safe for concurrent reading.
-	m sync.Map
-}
+// It is a map[uint32][]Type keyed by the hash calculated in StructOf; its
+// lock guards stores (but not loads). Its elements are append-only and
+// thus safe for concurrent reading.
+var structLookupCache isync.Cache
 
 type structTypeUncommon struct {
 	structType
@@ -2519,7 +2514,7 @@ func StructOf(fields []StructField) Type {
 	}
 
 	// Look in cache.
-	if ts, ok := structLookupCache.m.Load(hash); ok {
+	if ts, ok := structLookupCache.Load(hash); ok {
 		for _, st := range ts.([]Type) {
 			t := st.common()
 			if haveIdenticalUnderlyingType(&typ.Type, t, true) {
@@ -2531,7 +2526,7 @@ func StructOf(fields []StructField) Type {
 	// Not in cache, lock and retry.
 	structLookupCache.Lock()
 	defer structLookupCache.Unlock()
-	if ts, ok := structLookupCache.m.Load(hash); ok {
+	if ts, ok := structLookupCache.Load(hash); ok {
 		for _, st := range ts.([]Type) {
 			t := st.common()
 			if haveIdenticalUnderlyingType(&typ.Type, t, true) {
@@ -2542,10 +2537,10 @@ func StructOf(fields []StructField) Type {
 
 	addToCache := func(t Type) Type {
 		var ts []Type
-		if ti, ok := structLookupCache.m.Load(hash); ok {
+		if ti, ok := structLookupCache.Load(hash); ok {
 			ts = ti.([]Type)
 		}
-		structLookupCache.m.Store(hash, append(ts, t))
+		structLookupCache.Store(hash, append(ts, t))
 		return t
 	}
 
@@ -2861,7 +2856,7 @@ type layoutType struct {
 	abid      abiDesc
 }
 
-var layoutCache sync.Map // map[layoutKey]layoutType
+var layoutCache isync.Cache // map[layoutKey]layoutType
 
 // funcLayout computes a struct type representing the layout of the
 // stack-assigned function arguments and return values for the function

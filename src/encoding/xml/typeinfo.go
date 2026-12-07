@@ -6,9 +6,9 @@ package xml
 
 import (
 	"fmt"
+	isync "internal/sync"
 	"reflect"
 	"strings"
-	"sync"
 )
 
 // typeInfo holds details for the xml representation of a type.
@@ -44,7 +44,7 @@ const (
 	xmlName = "XMLName"
 )
 
-var tinfoMap sync.Map // map[reflect.Type]*typeInfo
+var tinfoMap isync.Cache // map[reflect.Type]*typeInfo
 
 var nameType = reflect.TypeFor[Name]()
 

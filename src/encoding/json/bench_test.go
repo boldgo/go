@@ -570,7 +570,7 @@ func BenchmarkTypeFieldsCache(b *testing.B) {
 
 	// clearClear clears the cache. Other JSON operations, must not be running.
 	clearCache := func() {
-		fieldCache = sync.Map{}
+		fieldCache.Clear()
 	}
 
 	// MissTypes tests the performance of repeated cache misses.

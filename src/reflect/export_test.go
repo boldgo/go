@@ -7,7 +7,6 @@ package reflect
 import (
 	"internal/abi"
 	"internal/goarch"
-	"sync"
 	"unsafe"
 )
 
@@ -139,7 +138,7 @@ type Buffer struct {
 }
 
 func clearLayoutCache() {
-	layoutCache = sync.Map{}
+	layoutCache.Clear()
 }
 
 func SetArgRegs(ints, floats int, floatSize uintptr) (oldInts, oldFloats int, oldFloatSize uintptr) {
