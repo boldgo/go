@@ -4,22 +4,16 @@
 
 package interp
 
-// sync.Map: the interpreter keeps a Map's entries in a hashmap beside it,
-// by the address of its first cell, which the census owns as it owns the
-// Map. An image holds a Map that is empty, or that is one of syncCaches,
-// caches of what a pure function computes, whose entries it drops.
+// sync.Map and internal/sync.Cache: the interpreter keeps their entries in
+// a hashmap beside them, by the address of their first cell. The census
+// owns a Map's as it owns the Map, and an image holds a Map that is empty.
+// A Cache holds only values its users make again: an image holds it empty
+// and drops its entries.
 
 import (
 	"go/token"
 	"go/types"
-	"slices"
 )
-
-var syncCaches = []string{
-	"encoding/xml.tinfoMap",
-	"encoding/json.fieldCache",
-	"encoding/json.encoderCache",
-}
 
 type syncMap struct {
 	h     *hashmap
@@ -27,27 +21,20 @@ type syncMap struct {
 }
 
 var (
-	syncMaps   map[*value]*syncMap
-	cacheCells map[*value]bool
-	anyType    = types.NewInterfaceType(nil, nil)
+	syncMaps map[*value]*syncMap
+	anyType  = types.NewInterfaceType(nil, nil)
 )
 
-func syncMapInit(i *interpreter) {
+func syncMapInit(*interpreter) {
 	syncMaps = map[*value]*syncMap{}
-	cacheCells = map[*value]bool{}
-	for g, cell := range i.globals {
-		if g.Pkg != nil && slices.Contains(syncCaches, g.Pkg.Pkg.Path()+"."+g.Name()) {
-			cacheCells[cell] = true
-		}
-	}
 }
 
-// syncTable returns the entries of the Map that p points to.
-func syncTable(p *value) *syncMap {
+// syncTable returns the entries of the Map or Cache that p points to.
+func syncTable(p *value, cache bool) *syncMap {
 	key := &(*p).(structure)[0]
 	t := syncMaps[key]
 	if t == nil {
-		t = &syncMap{h: makeMap(anyType, 0).(*hashmap), cache: cacheCells[p]}
+		t = &syncMap{h: makeMap(anyType, 0).(*hashmap), cache: cache}
 		syncMaps[key] = t
 		if cs == nil || t.cache {
 			return t
@@ -171,7 +158,10 @@ func init() {
 	}
 	for name, m := range ms {
 		externals["(*sync.Map)."+name] = func(fr *frame, args []value) value {
-			return m(fr, syncTable(args[0].(*value)).h, args[1:])
+			return m(fr, syncTable(args[0].(*value), false).h, args[1:])
+		}
+		externals["(*internal/sync.Cache)."+name] = func(fr *frame, args []value) value {
+			return m(fr, syncTable(args[0].(*value), true).h, args[1:])
 		}
 	}
 }

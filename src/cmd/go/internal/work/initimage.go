@@ -174,7 +174,7 @@ func (ia *initImageActor) capture(b *Builder, a *Action, sh *Shell, xvars []stri
 		next := fmt.Sprintf("%splan%d", dir, i)
 		p.Internal.Ldflags = append(slices.Clip(ia.main.Internal.Ldflags), "-buildmode=exe", "-initcapture="+report)
 		var env []string
-		args := []string{"-capture", report, "-binary", bin, "-plan", next, "-o", a.Target}
+		args := []string{"-capture", report, "-binary", bin, "-plan", next, "-composed", dir + "composed", "-o", a.Target}
 		if plan != "" {
 			p.Internal.Ldflags = append(p.Internal.Ldflags, "-initcapturefreeze="+plan)
 			env = []string{"GOINITCAPTUREFREEZE=" + plan}

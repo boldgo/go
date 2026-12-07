@@ -1,0 +1,261 @@
+# An initializer that runs at startup can write a table by many paths:
+# through a copy of the slice, a map, append into spare capacity,
+# reflection, a closure, a method value, an interface's method, what a
+# function returns, a global it was stored in, even one that holds
+# something else by the end, or the method of a field of what a function
+# returns. Each initializer after it that reads such a
+# table runs at startup too; one that reads a table nothing writes goes in
+# the image, even when a global's map literal holds it.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog$GOEXE
+stdout '^1 1 0 1 1 1 1 1 1 1 1 1 1$'
+stderr '^init example/k @'
+stderr '^init example/r1 @'
+stderr '^init example/r2 @'
+stderr '^init example/r3 @'
+stderr '^init example/r4 @'
+stderr '^init example/r5 @'
+stderr '^init example/r6 @'
+stderr '^init example/r7 @'
+stderr '^init example/r8 @'
+! stderr '^init example/r9 @'
+stderr '^init example/r10 @'
+stderr '^init example/r11 @'
+! stderr '^init example/r12 @'
+stderr '^init example/r13 @'
+
+env GODEBUG=
+env INITIMAGE_TEST_WRITE=1
+exec ./prog$GOEXE
+stdout '^9 9 9 9 9 9 9 9 1 9 9 1 9$'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/r1"
+	"example/r2"
+	"example/r3"
+	"example/r4"
+	"example/r5"
+	"example/r6"
+	"example/r7"
+	"example/r8"
+	"example/r10"
+	"example/r11"
+	"example/r12"
+	"example/r13"
+	"example/r9"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(r1.V, r2.V, r3.V, r4.V, r5.V, r6.V, r7.V, r8.V, r9.V, r10.V, r11.V, r12.V, r13.V)
+}
+-- shared/shared.go --
+package shared
+
+var (
+	T1  = []int{1, 2}
+	T2  = map[string][]int{"a": {1}}
+	T3  = make([]int, 1, 4)
+	T4  = []int{1}
+	T5  = []int{1}
+	T6  = &Box{N: 1}
+	T7  = &Box{N: 1}
+	T8  = []int{1}
+	T9  = []int{1}
+	T10 = []int{1}
+	T11 = []int{1}
+	T12 = []int{1}
+
+	H struct{ S []int }
+	M map[string][]int
+
+	g13 = 1
+	G13 = &g13
+)
+
+type Box struct{ N int }
+
+func (b *Box) Set(n int) { b.N = n }
+
+type Setter interface{ Set(int) }
+
+func Get8() []int { return T8 }
+
+type F13 struct{ P *int }
+
+func (f *F13) Set(n int) { *f.P = n }
+
+type W13 struct{ F F13 }
+-- k/k.go --
+package k
+
+import (
+	"example/shared"
+	"os"
+	"reflect"
+)
+
+//go:noinline
+func call(f func()) { f() }
+
+//go:noinline
+func get13() any { return &shared.W13{F: shared.F13{P: shared.G13}} }
+
+//go:noinline
+func set(s shared.Setter) { s.Set(9) }
+
+func init() {
+	shared.M = map[string][]int{"x": shared.T12}
+	if os.Getenv("INITIMAGE_TEST_WRITE") == "" {
+		_ = shared.T9[0]
+		return
+	}
+	s := shared.T1
+	s[0] = 9
+	shared.T2["a"][0] = 9
+	_ = append(shared.T3, 9)
+	reflect.ValueOf(shared.T4).Index(0).SetInt(9)
+	s5 := shared.T5
+	call(func() { s5[0] = 9 })
+	setN := shared.T6.Set
+	setN(9)
+	var i shared.Setter = shared.T7
+	i.Set(9)
+	shared.Get8()[0] = 9
+	shared.H.S = shared.T10
+	shared.H.S[0] = 9
+	shared.H.S = shared.T11
+	shared.H.S[0] = 9
+	shared.H.S = nil
+	w := get13().(*shared.W13)
+	set(&w.F)
+}
+-- r1/r1.go --
+package r1
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T1[0]
+-- r2/r2.go --
+package r2
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T2["a"][0]
+-- r3/r3.go --
+package r3
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T3[:2][1]
+-- r4/r4.go --
+package r4
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T4[0]
+-- r5/r5.go --
+package r5
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T5[0]
+-- r6/r6.go --
+package r6
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T6.N
+-- r7/r7.go --
+package r7
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T7.N
+-- r8/r8.go --
+package r8
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T8[0]
+-- r9/r9.go --
+package r9
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T9[0]
+-- r10/r10.go --
+package r10
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T10[0]
+-- r11/r11.go --
+package r11
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T11[0]
+-- r12/r12.go --
+package r12
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = shared.T12[0]
+-- r13/r13.go --
+package r13
+
+import (
+	_ "example/k"
+	"example/shared"
+)
+
+var V = *shared.G13

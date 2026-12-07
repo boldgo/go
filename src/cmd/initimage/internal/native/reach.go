@@ -58,10 +58,7 @@ const (
 	gUsed    = 2
 	gReflect = 4
 	gText    = 8
-	// gInitOnly marks state that startup initializers cannot change,
-	// which the flood does not follow but to code.
-	gInitOnly = 16
-	gNone     = ^uint32(0)
+	gNone    = ^uint32(0)
 )
 
 type graph struct {
@@ -242,11 +239,7 @@ func (f *flood) run() {
 			}
 			isType := gs.flags&gType != 0
 			used := isType && f.used[s]
-			initOnly := gs.flags&gInitOnly != 0
 			for _, r := range gs.refs {
-				if initOnly && f.g.syms[r].flags&gText == 0 {
-					continue
-				}
 				if used && f.g.syms[r].flags&gType != 0 {
 					// Reflection gets from a type in an interface to its
 					// parts.
@@ -270,7 +263,7 @@ func (f *flood) run() {
 					f.pending = append(f.pending, pendingMethod{m, s})
 				}
 			}
-			if gs.flags&(gType|gText) == 0 && !used && !initOnly {
+			if gs.flags&(gType|gText) == 0 && !used {
 				f.globals = append(f.globals, s)
 			}
 		}
@@ -318,6 +311,8 @@ type reach struct {
 	via  map[uint64]uint64
 	gsym map[uint64]uint32
 	from uint64
+	// nw is what the code reached writes, with effect summaries.
+	nw *needWalk
 }
 
 type reachItem struct {
@@ -333,6 +328,9 @@ func (c *conv) reachPass() {
 	rs := &reach{f: newFlood(c.graph), globals: map[uint64]int32{}, objs: map[uint64]int32{}, written: map[uint64]int32{},
 		pools: map[uint64]bool{}, via: map[uint64]uint64{}, gsym: map[uint64]uint32{}}
 	c.reach = rs
+	if c.fx != nil {
+		rs.nw = newNeedWalk()
+	}
 	c.floodSeen = map[string]bool{}
 	for i := len(in.writes) - 1; i >= 0; i-- {
 		c.put(in.writes[i].addr, in.writes[i].old)
@@ -395,6 +393,9 @@ func (c *conv) reachPass() {
 		slices.Sort(dirty)
 		for _, a := range slices.Compact(dirty) {
 			c.reachAgain(a)
+			if rs.nw != nil {
+				c.needAgain(a)
+			}
 		}
 		c.reachDrain()
 	}
@@ -520,6 +521,32 @@ func (c *conv) reachDrain() {
 		rs.f.run()
 		rs.from = 0
 		for _, t := range rs.f.newTexts {
+			if c.fx != nil {
+				rs.nw.text = t
+				if ge, ok := c.fx.ge(t); ok {
+					for g, e := range ge {
+						c.needGlobal(g, e)
+					}
+					c.fx.stores(t, c.needLinkTo)
+					for i, e := range c.fx.nodeEffects(t) {
+						c.addNeed(nodeAddrBase|uint64(i), e.depths(), true)
+					}
+					continue
+				}
+				// Code without a summary writes what it stores to and
+				// what it lets the address of escape, and through what
+				// it loads, below anything it refers to.
+				addrs, ok := c.globalWrites(rs.f.g.syms[t].name)
+				if ok {
+					c.needRefs(t, 1)
+				} else {
+					c.needRefs(t, 0)
+				}
+				for _, a := range addrs {
+					c.needPtr(a, allDepths)
+				}
+				continue
+			}
 			addrs, ok := c.globalWrites(rs.f.g.syms[t].name)
 			if !ok {
 				c.refsWritten(t)
@@ -529,9 +556,12 @@ func (c *conv) reachDrain() {
 			}
 		}
 		rs.f.newTexts = rs.f.newTexts[:0]
-		for _, g := range rs.f.globals {
-			// Data that holds the address of a global lets code write it.
-			c.refsWritten(g)
+		if c.fx == nil {
+			for _, g := range rs.f.globals {
+				// Data that holds the address of a global lets code
+				// write it.
+				c.refsWritten(g)
+			}
 		}
 		for _, g := range rs.f.globals {
 			if i, ok := c.in.byName[rs.f.g.syms[g].name]; ok {
@@ -541,6 +571,9 @@ func (c *conv) reachDrain() {
 			}
 		}
 		rs.f.globals = rs.f.globals[:0]
+		if rs.nw != nil {
+			c.needDrain()
+		}
 		if len(rs.work) == 0 {
 			return
 		}
@@ -577,7 +610,7 @@ func (c *conv) refsWritten(s uint32) {
 func (c *conv) reachGlobal(s *symInfo) bool {
 	rs := c.reach
 	sec := c.in.section(s.addr)
-	if sec == nil || !sec.write || c.transparent(s.addr) || c.initOnlyAt[s.addr] {
+	if sec == nil || !sec.write || c.transparentGlobal(s) {
 		return false
 	}
 	if _, ok := rs.globals[s.addr]; ok {
@@ -644,12 +677,17 @@ func (c *conv) reachPtr(p uint64) {
 	// Static data refers to what the graph has; a global is also state,
 	// which the code that gets its address can write.
 	c.reach.f.markFrom(s.name, c.reach.from)
-	c.writable(s.addr)
+	if c.reach.nw == nil {
+		c.writable(s.addr)
+	}
 	c.reachGlobal(s)
 }
 
 // reachVal adds what the value of type t at a points to.
 func (c *conv) reachVal(a uint64, t *rtype) {
+	if resetType(t) {
+		return
+	}
 	c.layout(t)
 	if len(t.ptrs) == 0 && !t.closure {
 		return
@@ -706,7 +744,9 @@ func (c *conv) reachVal(a uint64, t *rtype) {
 				f.useFrom(s, a)
 			}
 		}
-		if dw == 0 {
+		if dw == 0 || dyn.size == 0 {
+			// A zero-size value is at an address another symbol can
+			// start at.
 			return
 		}
 		if dyn.tflag&abi.TFlagDirectIface != 0 {
@@ -766,9 +806,22 @@ func (c *conv) writePlan(file string) error {
 	// A pool is the runtime's cache, and its New is set once; what an
 	// initializer gets from one is as good as what it got in the run.
 	pool := func(t *rtype) bool { return t != nil && t.name == "sync.Pool" }
+	if rs.nw != nil {
+		for a, n := range rs.nw.need {
+			if n&1 == 0 || in.isHeap(a) {
+				continue
+			}
+			if s, _ := in.symAt(a); s != nil && s.addr == a && !pool(c.globalType(s)) {
+				gs = append(gs, ent{rs.nw.from[a], s.name})
+				if c.opt.Log != nil {
+					fmt.Fprintf(c.opt.Log, "effects close: %s%s\n", s.name, c.whyWritten(a))
+				}
+			}
+		}
+	}
 	for a := range rs.globals {
 		from, ok := rs.written[a]
-		if !ok {
+		if !ok || rs.nw != nil {
 			continue
 		}
 		if s, _ := in.symAt(a); s != nil && !pool(c.globalType(s)) {
@@ -811,7 +864,25 @@ func (c *conv) writePlan(file string) error {
 		seq, size, hash uint64
 	}
 	var objs []oent
-	for a, from := range rs.objs {
+	closed := rs.objs
+	if rs.nw != nil {
+		// What the code reached writes, and what the initializers that
+		// run at startup allocate again there.
+		closed = map[uint64]int32{}
+		for a, n := range rs.nw.need {
+			if n&1 != 0 && in.isHeap(a) {
+				closed[a] = rs.nw.from[a]
+			}
+		}
+		for a, from := range rs.objs {
+			if o, _ := in.object(a); o != nil && o.fn >= 0 && in.fns[o.fn].kept {
+				if old, ok := closed[a]; !ok || from < old {
+					closed[a] = from
+				}
+			}
+		}
+	}
+	for a, from := range closed {
 		if o, _ := in.object(a); o != nil {
 			if t, err := c.typeAt(o.typ); err == nil && pool(t) {
 				continue

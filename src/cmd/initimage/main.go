@@ -99,26 +99,9 @@ func main() {
 	keepFrom := flag.String("keep", "", "with -capture, leave to startup what the image `file` leaves to it")
 	plan := flag.String("plan", "", "with -capture, write to `file` what the next capture run must close, for each initializer")
 	after := flag.String("after", "", "with -capture, the plan `file` the capture ran with")
+	composed := flag.String("composed", "", "with -capture, read the composition of the effect summaries from `file` if an earlier run made it of the same ones, and write it there otherwise")
 	flag.Usage = usage
 	flag.Parse()
-	if *capture != "" {
-		if *binary == "" || *out == "" || flag.NArg() != 0 {
-			usage()
-		}
-		captureImage(*capture, *binary, *keepFrom, *plan, *after, *out)
-		return
-	}
-	if flag.NArg() != 1 || *out == "" {
-		usage()
-	}
-	switch {
-	case *memory > 0:
-		debug.SetMemoryLimit(*memory << 20)
-	case os.Getenv("GOMEMLIMIT") == "":
-		if n := memAvailable(); n > 0 {
-			debug.SetMemoryLimit(n / 4 * 3)
-		}
-	}
 	if *cpuprofile != "" {
 		f, err := os.Create(*cpuprofile)
 		if err != nil {
@@ -128,6 +111,24 @@ func main() {
 			log.Fatal(err)
 		}
 		defer pprof.StopCPUProfile()
+	}
+	switch {
+	case *memory > 0:
+		debug.SetMemoryLimit(*memory << 20)
+	case os.Getenv("GOMEMLIMIT") == "":
+		if n := memAvailable(); n > 0 {
+			debug.SetMemoryLimit(n / 4 * 3)
+		}
+	}
+	if *capture != "" {
+		if *binary == "" || *out == "" || flag.NArg() != 0 {
+			usage()
+		}
+		captureImage(*capture, *binary, *keepFrom, *plan, *after, *composed, *out)
+		return
+	}
+	if flag.NArg() != 1 || *out == "" {
+		usage()
 	}
 	data, err := os.ReadFile(flag.Arg(0))
 	if err != nil {
@@ -865,8 +866,8 @@ func setXRead(r interp.Result, xset map[string]bool) string {
 }
 
 // captureImage writes the image of a capture's run.
-func captureImage(report, binary, keepFrom, plan, after, out string) {
-	opt := native.Options{Plan: plan, After: after}
+func captureImage(report, binary, keepFrom, plan, after, composed, out string) {
+	opt := native.Options{Plan: plan, After: after, Composed: composed}
 	if *verbose {
 		opt.Log = os.Stderr
 	}

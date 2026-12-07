@@ -64,6 +64,9 @@ type Options struct {
 	// for each initializer, for reads of the reach of those that run at
 	// startup.
 	Plan string
+	// Composed, if set, is the file to keep the composition of the
+	// capture's effect summaries in, for the build's later runs.
+	Composed string
 	// After, if set, is the plan the capture ran with, from the round
 	// before, whose initializers that run at startup still do.
 	After string
@@ -73,6 +76,7 @@ type conv struct {
 	in    *input
 	opt   Options
 	graph *graph // nil without the linker's graph
+	fx    *effects
 	reach *reach
 	types map[uint64]*rtype
 	// patched holds the words the undo of the startup initializers'
@@ -92,19 +96,16 @@ type conv struct {
 	// keep is what this pass found must run at startup, and why.
 	keep  map[int32]string
 	paths map[int32]string // how what a kept one writes is reached, for the log
-	// initOnlyAt holds the globals of initOnlyState the program does not
-	// write but in their initializers; texts are functions by name.
-	initOnlyAt map[uint64]bool
-	texts      map[string][]*symInfo
-	gwrites    map[string]gwrites
-	floodSeen  map[string]bool // for the log
+	// texts are functions by name.
+	texts     map[string][]*symInfo
+	gwrites   map[string]gwrites
+	floodSeen map[string]bool // for the log
 	// planWhy is how the round before reached what it froze, by plan
 	// key, for the log.
-	planWhy   map[string]string
-	unblamed  []string
-	semantic  map[string]bool
-	transpSym map[string]bool
-	rtTypes   map[uint64]bool // types of the runtime's own objects
+	planWhy  map[string]string
+	unblamed []string
+	semantic map[string]bool
+	rtTypes  map[uint64]bool // types of the runtime's own objects
 }
 
 type root struct {
@@ -134,17 +135,6 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		gwrites: map[string]gwrites{},
 		// Settings of the runtime a program sets as variables.
 		semantic: map[string]bool{"runtime.MemProfileRate": true},
-		// Registries of state the runtime's users keep for themselves
-		// and rebuild: pools, and caches of reflect and of what the
-		// encoders make of a type.
-		transpSym: map[string]bool{
-			"sync.allPools": true, "sync.oldPools": true,
-			"reflect.ptrMap": true, "reflect.lookupCache": true, "reflect.funcLookupCache": true,
-			"reflect.layoutCache":        true,
-			"encoding/json.encoderCache": true, "encoding/json.fieldCache": true,
-			"encoding/json/v2.lookupMarshalerCache": true, "encoding/json/v2.lookupUnmarshalerCache": true,
-			"encoding/json/v2.structFieldsCache": true, "encoding/xml.tinfoMap": true,
-		},
 	}
 	if in.diverged != "" {
 		return nil, fmt.Errorf("%s: the run went another way than the one its plan came from (%s)", report, in.diverged)
@@ -172,7 +162,11 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 		if c.graph, err = readGraph(report + ".graph"); err != nil {
 			return nil, err
 		}
-		c.initOnly()
+		if _, err := os.Stat(report + ".effects"); err == nil {
+			if c.fx, err = c.composeEffects(report+".effects", report+".graph"); err != nil {
+				return nil, err
+			}
+		}
 	}
 	c.paths = map[int32]string{}
 	for pass := 1; ; pass++ {
@@ -237,17 +231,29 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 }
 
 // transparent reports whether a write at a is not program state: the
-// runtime's own, a registry its users rebuild, or an object from before
+// runtime's own, in a value an image resets, or in an object from before
 // the initializers ran.
 func (c *conv) transparent(a uint64) bool {
 	if r := c.in.region(a); r != nil && r.heap {
 		o, _ := c.in.object(a)
-		return o == nil || o.fn < 0 || c.runtimeObj(o)
+		if o == nil || o.fn < 0 || c.runtimeObj(o) {
+			return true
+		}
+		if o.typ == 0 {
+			return false
+		}
+		t, err := c.typeAt(o.typ)
+		return err == nil && t.size > 0 && resetAt(t, (a-o.addr)%t.size)
 	}
 	s, _ := c.in.symAt(a)
 	if s == nil {
 		return true
 	}
+	return c.transparentGlobal(s) || !c.semantic[s.name] && resetAt(c.globalType(s), a-s.addr)
+}
+
+// transparentGlobal reports whether none of the global s is program state.
+func (c *conv) transparentGlobal(s *symInfo) bool {
 	if c.semantic[s.name] {
 		return false
 	}
@@ -255,7 +261,44 @@ func (c *conv) transparent(a uint64) bool {
 		// The runtime's caches of type switches and assertions.
 		return true
 	}
-	return runtimePkg(s.pkg) || c.transpSym[s.name]
+	return runtimePkg(s.pkg) || resetType(c.globalType(s))
+}
+
+// resetType reports whether an image leaves values of type t zero, as
+// their package documents: an internal/sync.Cache holds only values its
+// users make again, and sync's lists of Pools hold only Pools, which an
+// image empties.
+func resetType(t *rtype) bool {
+	return t != nil && (t.name == "internal/sync.Cache" || t.name == "sync.poolList")
+}
+
+// resetAt reports whether the byte at off in a value of type t is in a
+// value an image resets.
+func resetAt(t *rtype, off uint64) bool {
+	for t != nil {
+		if resetType(t) {
+			return true
+		}
+		switch t.kind {
+		case abi.Array:
+			if t.elem == nil || t.elem.size == 0 {
+				return false
+			}
+			t, off = t.elem, off%t.elem.size
+		case abi.Struct:
+			var in *rtype
+			for _, f := range t.fields {
+				if off >= f.off && off < f.off+f.typ.size {
+					in, off = f.typ, off-f.off
+					break
+				}
+			}
+			t = in
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // runtimeObj reports whether o is one the runtime allocated for itself
@@ -458,6 +501,10 @@ func reloc(s *ImageSym, off uint64, sym string, add int64, kind string) {
 // fix writes into s at off what the image needs for the value of type t
 // at a: relocations for its pointers, and the objects they point to.
 func (c *conv) fix(s *ImageSym, off, a uint64, t *rtype) {
+	if resetType(t) {
+		clear(s.Data[off : off+t.size])
+		return
+	}
 	c.layout(t)
 	if len(t.ptrs) == 0 && !t.ints {
 		return

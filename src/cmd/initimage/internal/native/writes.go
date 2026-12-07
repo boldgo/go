@@ -262,3 +262,18 @@ func gpr(r x86asm.Reg) (int, bool) {
 	}
 	return 0, false
 }
+
+// textByName returns the functions of a name; a content-addressed one may
+// have several copies.
+func (c *conv) textByName(name string) []*symInfo {
+	if c.texts == nil {
+		c.texts = map[string][]*symInfo{}
+		for i := range c.in.syms {
+			s := &c.in.syms[i]
+			if sec := c.in.section(s.addr); sec != nil && sec.exec && s.size > 0 {
+				c.texts[s.name] = append(c.texts[s.name], s)
+			}
+		}
+	}
+	return c.texts[name]
+}
