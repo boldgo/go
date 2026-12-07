@@ -173,6 +173,17 @@ func (t *ternaryFlag) String() string {
 
 func (t *ternaryFlag) IsBoolFlag() bool { return true } // parse like a boolean flag
 
+// isFlagSet reports whether the command line sets the flag name.
+func isFlagSet(name string) bool {
+	set := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
+}
+
 // Main is the main entry point for the linker code.
 func Main(arch *sys.Arch, theArch Arch) {
 	log.SetPrefix("link: ")
@@ -222,7 +233,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 	flag.Var(&ctxt.BuildMode, "buildmode", "set build `mode`")
 	flag.BoolVar(&ctxt.compressDWARF, "compressdwarf", true, "compress DWARF if possible")
 	flag.BoolVar(&ctxt.compressPclntab, "compresspclntab", false, "compress the function name and file/line tables, which tracebacks inflate on first use")
-	flag.BoolVar(&ctxt.compactPclntab, "compactpclntab", false, "write the function names front-coded and the function records varint-coded, which the runtime decodes on first use")
+	flag.BoolVar(&ctxt.compactPclntab, "compactpclntab", buildcfg.GOARCH == "wasm", "write the function names front-coded and the function records varint-coded, which the runtime decodes on first use (the default on wasm, whose binaries are downloaded)")
 	objabi.Flagfn1("L", "add specified `directory` to library path", func(a string) { Lflag(ctxt, a) })
 	objabi.AddVersionFlag() // -V
 	objabi.Flagfn1("X", "add string value `definition` of the form importpath.name=value", func(s string) { addstrdata1(ctxt, s) })
@@ -294,7 +305,11 @@ func Main(arch *sys.Arch, theArch Arch) {
 		}
 	}
 	if ctxt.compressPclntab && ctxt.compactPclntab {
-		Exitf("-compresspclntab and -compactpclntab do not go together")
+		if !isFlagSet("compactpclntab") {
+			ctxt.compactPclntab = false
+		} else {
+			Exitf("-compresspclntab and -compactpclntab do not go together")
+		}
 	}
 	if *flagInitCapture != "" {
 		// A capture binary runs once, for its report, which needs no DWARF.

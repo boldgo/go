@@ -3106,3 +3106,40 @@ func main() { fmt.Println(m["a"]) }
 		}
 	}
 }
+
+func TestWasmCompactPclntab(t *testing.T) {
+	// A wasm program is linked with compact tables unless it asks for
+	// other ones.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	srcFile := filepath.Join(tmpdir, "x.go")
+	if err := os.WriteFile(srcFile, []byte("package main\n\nfunc main() { println(\"hello\") }\n"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	for i, test := range []struct {
+		flag  string
+		magic abi.PCLnTabMagic
+	}{
+		{"", abi.CompactPCLnTabMagic},
+		{"-compactpclntab=false", abi.Go120PCLnTabMagic},
+		{"-compresspclntab", abi.CompressedPCLnTabMagic},
+	} {
+		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.wasm", i))
+		cmd := goCmd(t, "build", "-ldflags="+test.flag, "-o", exe, srcFile)
+		cmd.Env = append(cmd.Env, "GOOS=wasip1", "GOARCH=wasm")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("build with %q failed: %v\n%s", test.flag, err, out)
+		}
+		data, err := os.ReadFile(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The header: magic, two zero pads, the pc quantum, the pointer size.
+		hdr := append(binary.LittleEndian.AppendUint32(nil, uint32(test.magic)), 0, 0, 1, 8)
+		if !bytes.Contains(data, hdr) {
+			t.Errorf("with %q: no table with magic %#x", test.flag, test.magic)
+		}
+	}
+}
