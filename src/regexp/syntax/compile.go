@@ -83,9 +83,6 @@ func (c *compiler) init() {
 	c.inst(InstFail)
 }
 
-var anyRuneNotNL = []rune{0, '\n' - 1, '\n' + 1, unicode.MaxRune}
-var anyRune = []rune{0, unicode.MaxRune}
-
 func (c *compiler) compile(re *Regexp) frag {
 	switch re.Op {
 	case OpNoMatch:
@@ -109,9 +106,9 @@ func (c *compiler) compile(re *Regexp) frag {
 	case OpCharClass:
 		return c.rune(re.Rune, re.Flags)
 	case OpAnyCharNotNL:
-		return c.rune(anyRuneNotNL, 0)
+		return c.rune([]rune{0, '\n' - 1, '\n' + 1, unicode.MaxRune}, 0)
 	case OpAnyChar:
-		return c.rune(anyRune, 0)
+		return c.rune([]rune{0, unicode.MaxRune}, 0)
 	case OpBeginLine:
 		return c.empty(EmptyBeginLine)
 	case OpEndLine:
