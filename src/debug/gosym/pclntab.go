@@ -74,9 +74,10 @@ type LineTable struct {
 	// its name, from 1.
 	compactNames []string
 	// compactFuncs is set for such a table, whose function records are
-	// compact too.
-	compactFuncs bool
-	strings      map[uint32]string // interned substrings of Data, keyed by offset
+	// compact too, and compactFuncdata holds its funcdata.
+	compactFuncs    bool
+	compactFuncdata []byte
+	strings         map[uint32]string // interned substrings of Data, keyed by offset
 	// fileMap varies depending on the version of the object file.
 	// For ver12, it maps the name to the index in the file table.
 	// For ver116, it maps the name to the offset in filetab.
@@ -295,8 +296,11 @@ func (t *LineTable) parsePclnTab() {
 		if compressed && !t.inflateTables(offset) {
 			return
 		}
-		if compact && !t.decodeNames() {
-			return
+		if compact {
+			if !t.decodeNames() || offset(11) > uint64(len(t.Data)) {
+				return
+			}
+			t.compactFuncdata = data(11)
 		}
 		t.compactFuncs = compact
 	case ver116:
@@ -565,9 +569,16 @@ func (t *LineTable) funcData(i uint32) funcData {
 	return funcData{t: t, data: data}
 }
 
+// compactOwnFile marks the pcfile of a compact function record whose
+// function has no pc-file table; the rest of it is the function's file.
+// Keep in sync with runtime/symtabcompact.go.
+const compactOwnFile = 1 << 31
+
 // expandFunc returns the fields of the compact function record rec, whose
 // entry offset is entryOff, as they are laid out in other tables, up to
-// startLine. Keep in sync with runtime/symtabcompact.go.
+// startLine, followed by the offsets of its pc-inline table and of its
+// inline tree, or 0 and ^0 if it has none. Keep in sync with
+// runtime/symtabcompact.go.
 func (t *LineTable) expandFunc(entryOff uint32, rec []byte) []byte {
 	p := 0
 	uv := func() uint32 {
@@ -582,20 +593,73 @@ func (t *LineTable) expandFunc(entryOff uint32, rec []byte) []byte {
 		u := uv()
 		return uint32(int32(u>>1) ^ -int32(u&1))
 	}
-	var f [10]uint32
+	var f [12]uint32
 	f[0] = entryOff
-	f[1] = uv()        // nameOff
-	f[2] = zz()        // args
-	f[3] = uv()        // deferreturn
-	f[4] = uv()        // pcsp
-	f[5] = f[4] + zz() // pcfile
-	f[6] = f[5] + zz() // pcln
-	f[7] = uv()        // npcdata
-	for range f[7] {
-		uv()
+	f[1] = uv() // nameOff
+	if p >= len(rec) {
+		panic("bad compact function record")
 	}
-	f[8] = uv() - 1 // cuOffset
-	f[9] = zz()     // startLine
+	h := rec[p]
+	p++
+	f[7] = uint32(h & 7) // npcdata
+	if f[7] == 7 {
+		f[7] = uv()
+	}
+	f[2] = zz() // args
+	if h&(1<<3) != 0 {
+		f[3] = uv() // deferreturn
+	}
+	f[4] = uv() // pcsp
+	prev := f[4]
+	if v := uv(); v&1 != 0 {
+		f[5] = compactOwnFile | v>>1 // file
+	} else {
+		f[5] = f[4] + uint32(int32(v>>2)^-int32(v>>1&1)) // pcfile
+		prev = f[5]
+	}
+	f[6] = prev + zz() // pcln
+	prev = f[6]
+	for j := range f[7] {
+		v := uint32(0)
+		if d := uv(); d != 0 {
+			d--
+			v = prev + uint32(int32(d>>1)^-int32(d&1))
+			prev = v
+		}
+		if j == abi.PCDATA_InlTreeIndex {
+			if h&(1<<7) != 0 {
+				v = f[6] // joint with pcln
+			}
+			f[10] = v
+		}
+	}
+	f[8] = ^uint32(0) // cuOffset
+	if h&(1<<6) != 0 {
+		f[8] = 0
+	}
+	f[9] = zz()               // startLine
+	p += int(h>>4&1 + h>>5&1) // funcID, flag
+	if p > len(rec) {
+		panic("bad compact function record")
+	}
+	present := uv()
+	f[11] = ^uint32(0)
+	first := true
+	for j := 0; present>>j != 0; j++ {
+		if present&(1<<j) == 0 {
+			continue
+		}
+		var v uint32
+		if first {
+			v, first = uv(), false
+		} else {
+			v = prev + zz()
+		}
+		prev = v
+		if j == abi.FUNCDATA_InlTree {
+			f[11] = v
+		}
+	}
 	out := make([]byte, 4*len(f))
 	for j, v := range f {
 		t.binary.PutUint32(out[4*j:], v)
@@ -625,6 +689,13 @@ func (f funcData) deferreturn() uint32 { return f.field(3) }
 func (f funcData) pcfile() uint32      { return f.field(5) }
 func (f funcData) pcln() uint32        { return f.field(6) }
 func (f funcData) cuOffset() uint32    { return f.field(8) }
+func (f funcData) startLine() int32    { return int32(f.field(9)) }
+
+// compactInline returns the offsets of the pc-inline table and of the
+// inline tree of f, a function of a compact table.
+func (f funcData) compactInline() (pcinline, tree uint32) {
+	return f.t.binary.Uint32(f.data[40:]), f.t.binary.Uint32(f.data[44:])
+}
 
 // field returns the nth field of the _func struct.
 // It panics if n == 0 or n > 9; for n == 0, call f.entryPC.
@@ -676,6 +747,184 @@ func (t *LineTable) pcvalue(off uint32, entry, targetpc uint64) int32 {
 		}
 	}
 	return -1
+}
+
+// pcvalueOK is pcvalue for tables whose values may be -1: it also reports
+// whether the table has a value for targetpc.
+func (t *LineTable) pcvalueOK(off uint32, entry, targetpc uint64) (int32, bool) {
+	if off == 0 {
+		return -1, false
+	}
+	p := t.pctab[off:]
+	val := int32(-1)
+	pc := entry
+	for t.step(&p, &pc, &val, pc == entry) {
+		if targetpc < pc {
+			return val, true
+		}
+	}
+	return -1, false
+}
+
+// compactInl returns the start lines of the entries of the compact inline
+// tree at off in the funcdata, and their files if files is set. Keep in
+// sync with runtime/symtabcompact.go.
+func (t *LineTable) compactInl(off uint32, files bool) (starts, fileOf []int32) {
+	b := t.compactFuncdata[off:]
+	uv := func() uint32 {
+		v, k := binary.Uvarint(b)
+		if k <= 0 {
+			panic("bad compact inline tree")
+		}
+		b = b[k:]
+		return uint32(v)
+	}
+	zz := func() int32 {
+		u := uv()
+		return int32(u>>1) ^ -int32(u&1)
+	}
+	n := uv()
+	if n > 1<<20 {
+		panic("bad compact inline tree")
+	}
+	starts = make([]int32, n)
+	if files {
+		fileOf = make([]int32, n)
+	}
+	for i := range n {
+		if v := uv(); v&1 != 0 {
+			k := v >> 1
+			starts[i] = starts[k]
+			if files {
+				fileOf[i] = fileOf[k]
+			}
+		} else {
+			if v&2 != 0 {
+				b = b[1:] // funcID
+			}
+			starts[i] = zz()
+			if files {
+				fileOf[i] = int32(uv())
+			}
+		}
+		zz() // parentPc
+	}
+	return starts, fileOf
+}
+
+// compactFileLine returns the file number and the line of pc in f, a
+// function of a compact table, and whether it has them: its line table
+// holds lines relative to the start line of the function a pc is in, and
+// it may have no file table. See runtime/symtabcompact.go.
+func (t *LineTable) compactFileLine(f funcData, pc uint64) (fileno, line int32, ok bool) {
+	entry := f.entryPC()
+	rel, idx, ok := t.compactLineInl(f, pc)
+	if !ok {
+		return 0, 0, false
+	}
+	base := f.startLine()
+	own := f.pcfile()&compactOwnFile != 0
+	fileno = int32(f.pcfile() &^ compactOwnFile)
+	if _, tree := f.compactInline(); idx >= 0 {
+		starts, files := t.compactInl(tree, own)
+		base = starts[idx]
+		if own {
+			fileno = files[idx]
+		}
+	}
+	if !own {
+		if fileno, ok = t.pcvalueOK(f.pcfile(), entry, pc); !ok || fileno < 0 {
+			return 0, 0, false
+		}
+	}
+	return fileno, base + rel, true
+}
+
+// compactJoint reports whether f, a function of a compact table, has a
+// joint pc-line table, which holds its pc-inline table too.
+func compactJoint(f funcData) bool {
+	inl, _ := f.compactInline()
+	return inl != 0 && inl == f.pcln()
+}
+
+// jointStep is step for a joint pc-line table, whose values are a line
+// and an inline index. See runtime/symtabcompact.go.
+func (t *LineTable) jointStep(p *[]byte, pc *uint64, line, inl *int32, first bool) bool {
+	w := t.readvarint(p)
+	if w == 0 && !first {
+		return false
+	}
+	*line += int32(-(w >> 1 & 1) ^ (w >> 2))
+	if w&1 != 0 {
+		d := t.readvarint(p)
+		*inl += int32(-(d & 1) ^ (d >> 1))
+	}
+	*pc += uint64(t.readvarint(p) * t.quantum)
+	return true
+}
+
+// compactLineInl returns the values of the pc-line and pc-inline tables
+// of f, a function of a compact table, at pc, and whether the pc-line
+// table has a value there.
+func (t *LineTable) compactLineInl(f funcData, pc uint64) (line, inl int32, ok bool) {
+	entry := f.entryPC()
+	off, _ := f.compactInline()
+	if !compactJoint(f) {
+		if line, ok = t.pcvalueOK(f.pcln(), entry, pc); !ok {
+			return 0, -1, false
+		}
+		inl = -1
+		if v, ok := t.pcvalueOK(off, entry, pc); ok {
+			inl = v
+		}
+		return line, inl, true
+	}
+	p := t.pctab[off:]
+	cur := entry
+	line, inl = -1, -1
+	for t.jointStep(&p, &cur, &line, &inl, cur == entry) {
+		if pc < cur {
+			return line, inl, true
+		}
+	}
+	return 0, -1, false
+}
+
+// compactFindFileLine is findFileLine for f, a function of a compact
+// table.
+func (t *LineTable) compactFindFileLine(f funcData, filenum, line int32, cutab []byte) uint64 {
+	entry := f.entryPC()
+	inl, _ := f.compactInline()
+	var bounds []uint64
+	for _, off := range []uint32{f.pcln(), inl, f.pcfile()} {
+		if off == 0 || off&compactOwnFile != 0 {
+			continue
+		}
+		p := t.pctab[off:]
+		val, inl := int32(-1), int32(-1)
+		pc := entry
+		if off == f.pcln() && compactJoint(f) {
+			for t.jointStep(&p, &pc, &val, &inl, pc == entry) {
+				bounds = append(bounds, pc)
+			}
+			continue
+		}
+		for t.step(&p, &pc, &val, pc == entry) {
+			bounds = append(bounds, pc)
+		}
+	}
+	sort.Slice(bounds, func(i, j int) bool { return bounds[i] < bounds[j] })
+	start := entry
+	for _, end := range bounds {
+		if end == start {
+			continue
+		}
+		if fileno, l, ok := t.compactFileLine(f, start); ok && l == line && int32(t.binary.Uint32(cutab[fileno*4:])) == filenum {
+			return start
+		}
+		start = end
+	}
+	return 0
 }
 
 // findFileLine scans one function in the binary looking for a
@@ -737,6 +986,13 @@ func (t *LineTable) go12PCToLine(pc uint64) (line int) {
 	if f.IsZero() {
 		return -1
 	}
+	if t.compactFuncs {
+		_, line, ok := t.compactFileLine(f, pc)
+		if !ok {
+			return -1
+		}
+		return int(line)
+	}
 	entry := f.entryPC()
 	linetab := f.pcln()
 	return int(t.pcvalue(linetab, entry, pc))
@@ -754,9 +1010,15 @@ func (t *LineTable) go12PCToFile(pc uint64) (file string) {
 	if f.IsZero() {
 		return ""
 	}
-	entry := f.entryPC()
-	filetab := f.pcfile()
-	fno := t.pcvalue(filetab, entry, pc)
+	var fno int32
+	if t.compactFuncs {
+		var ok bool
+		if fno, _, ok = t.compactFileLine(f, pc); !ok {
+			return ""
+		}
+	} else {
+		fno = t.pcvalue(f.pcfile(), f.entryPC(), pc)
+	}
 	if t.version == ver12 {
 		if fno <= 0 {
 			return ""
@@ -803,6 +1065,12 @@ func (t *LineTable) go12LineToPC(file string, line int) (pc uint64) {
 				continue
 			}
 			cutab = t.cutab[f.cuOffset()*4:]
+		}
+		if t.compactFuncs {
+			if pc := t.compactFindFileLine(f, int32(filenum), int32(line), cutab); pc != 0 {
+				return pc
+			}
+			continue
 		}
 		pc := t.findFileLine(entry, filetab, linetab, int32(filenum), int32(line), cutab)
 		if pc != 0 {

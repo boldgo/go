@@ -1242,6 +1242,9 @@ func funcline1(f funcInfo, targetpc uintptr, strict bool) (file string, line int
 	if !f.valid() {
 		return "?", 0
 	}
+	if datap.compactTabs() {
+		return compactFuncline(f, targetpc, strict)
+	}
 	fileno, _ := pcvalue(f, f.pcfile, targetpc, strict)
 	line, _ = pcvalue(f, f.pcln, targetpc, strict)
 	filetab := datap.filetab
@@ -1302,7 +1305,13 @@ func pcdatavalue1(f funcInfo, table uint32, targetpc uintptr, strict bool) int32
 	if table >= f.npcdata {
 		return -1
 	}
-	r, _ := pcvalue(f, pcdatastart(f, table), targetpc, strict)
+	off := pcdatastart(f, table)
+	if table == abi.PCDATA_InlTreeIndex && off == f.pcln && off != 0 && f.datap.compactTabs() {
+		// A joint pc-line table: see symtabcompact.go.
+		_, inl, _ := compactLineInl(f, targetpc, strict)
+		return inl
+	}
+	r, _ := pcvalue(f, off, targetpc, strict)
 	return r
 }
 

@@ -111,6 +111,8 @@ var linkFeatures = []linkFeature{
 		"runtime.(*moduledata).decodeFunc",
 		"runtime.(*moduledata).compactFuncName",
 		"runtime.compactInlTree",
+		"runtime.compactFuncline",
+		"runtime.compactLineInl",
 	}},
 	// Compressed function tables (-compresspclntab).
 	{on: func(ctxt *Link) bool { return ctxt.compressPclntab }, entries: []string{

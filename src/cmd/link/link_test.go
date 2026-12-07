@@ -2891,6 +2891,16 @@ func f(n int) {
 
 func main() {
 	f(2)
+	g()
+}
+
+// g's code is in two files.
+//
+//go:noinline
+func g() {
+	println("x.go")
+//line other.go:100
+	println("other.go")
 }
 `
 
@@ -2916,6 +2926,7 @@ func TestCompactPclntab(t *testing.T) {
 	}
 	outs := make([]string, len(flags))
 	names := make([]string, len(flags))
+	lines := make([]map[string]string, len(flags))
 	sizes := make([]int64, len(flags))
 	for i, flag := range flags {
 		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
@@ -2946,6 +2957,33 @@ func TestCompactPclntab(t *testing.T) {
 			file, line, _ := gt.PCToLine(fn.Entry)
 			fns = append(fns, fmt.Sprintf("%s %s:%d", fn.Name, file, line))
 		}
+		// The files and lines of pcs throughout each function, inlined
+		// code's too, and the pcs of x.go's lines.
+		lines[i] = map[string]string{}
+		for _, fn := range gt.Funcs {
+			var b strings.Builder
+			step := uint64(13)
+			if strings.HasPrefix(fn.Name, "main.") {
+				step = 1
+			}
+			for pc := fn.Entry; pc < fn.End; pc += step {
+				if file, line, _ := gt.PCToLine(pc); line > 0 {
+					fmt.Fprintf(&b, " %d:%s:%d", pc-fn.Entry, file, line)
+				}
+			}
+			if _, ok := lines[i][fn.Name]; ok {
+				// An external linker's build has ABI wrappers of the
+				// same name.
+				b.Reset()
+				b.WriteString("ambiguous")
+			}
+			lines[i][fn.Name] = b.String()
+		}
+		for line := range 50 {
+			if pc, fn, err := gt.LineToPC(src, line); err == nil {
+				lines[i][fmt.Sprintf("x.go:%d", line)] = fmt.Sprintf("%s+%d", fn.Name, pc-fn.Entry)
+			}
+		}
 		f.Close()
 		names[i] = strings.Join(fns, "\n")
 
@@ -2964,6 +3002,14 @@ func TestCompactPclntab(t *testing.T) {
 		if outs[i] != outs[0] {
 			t.Errorf("output differs with %s:\n%s\n=== without:\n%s", flags[i], outs[i], outs[0])
 		}
+		for k, want := range lines[0] {
+			if got, ok := lines[i][k]; ok && got != want && got != "ambiguous" && want != "ambiguous" || !ok && strings.HasPrefix(k, "x.go:") {
+				t.Errorf("with %s, debug/gosym reports for %s %q, without %q", flags[i], k, got, want)
+			}
+		}
+	}
+	if g := lines[0]["main.g"]; !strings.Contains(g, "/x.go:") || !strings.Contains(g, "/other.go:100") {
+		t.Errorf("debug/gosym reports for main.g: %s", g)
 	}
 	if !strings.Contains(names[1], "\nmain.main ") || !strings.Contains(names[1], "\nruntime.main ") {
 		t.Errorf("with -compactpclntab, debug/gosym reports:\n%.2000s", names[1])
@@ -3109,6 +3155,8 @@ func main() { fmt.Println(m["a"]) }
 		for _, p := range [][2]string{
 			{"runtime.freegcCheckVerify", "runtime.freegc"},
 			{"runtime.(*mcache).releaseFreed", "runtime.freegc"},
+			{"runtime.compactFuncline", "runtime.(*moduledata).decodeFunc"},
+			{"runtime.compactLineInl", "runtime.(*moduledata).decodeFunc"},
 		} {
 			if got, want := has(p[0]), has(p[1]); got != want {
 				t.Errorf("with %q: %s in binary: %v, %s: %v", test.flag, p[0], got, p[1], want)

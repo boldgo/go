@@ -31,21 +31,30 @@ import (
 // form, entryOff left out:
 //
 //	nameOff      uvarint
+//	h            a byte: npcdata, or 7 for a uvarint npcdata after h, in
+//	             bits 0-2; if bit 3, deferreturn is not 0; if bits 4 and
+//	             5, funcID and flag are not 0; cuOffset is 0 if bit 6,
+//	             else ^0; if bit 7, the pc-line table is joint (below)
 //	args         zigzag varint
-//	deferreturn  uvarint
+//	deferreturn  uvarint, if h says
 //	pcsp         uvarint
-//	pcfile       zigzag varint, from pcsp
-//	pcln         zigzag varint, from pcfile
-//	npcdata      uvarint
+//	file         uvarint v: if v&1, the function has no pc-file table
+//	             and v>>1 is its file; otherwise v>>1 is the zigzag of
+//	             pcfile's distance from pcsp
+//	pcln         zigzag varint, from pcfile, or from pcsp if no pcfile
 //	pcdata       uvarint each: 0 for none, else 1 + the zigzag of its
 //	             distance from the last one present, or from pcln
-//	cuOffset     uvarint, plus 1
 //	startLine    zigzag varint
-//	funcID, flag a byte each
-//	nfuncdata    uvarint
-//	present      uvarint, a bit for each funcdata that is not ^0
+//	funcID, flag a byte each, if h says
+//	present      uvarint, a bit for each funcdata that is not ^0, the
+//	             last of which is the last funcdata
 //	funcdata     each present one: the first a uvarint, the others the
 //	             zigzag varint of their distance from the one before
+//
+// The linker lays out a function's pc-value tables in the order of these
+// fields, so their distances are short. It numbers files across the
+// program, the most used first, rather than in each CU: the cutab holds
+// the offset in the filetab of each file, and functions have the one CU.
 //
 // findfunc decodes a function's record into an _func of the usual layout
 // the first time it is asked for it, in memory outside the heap that it
@@ -56,10 +65,29 @@ import (
 // An inline tree is the number of entries, a uvarint, then for each entry
 // a uvarint v: if v&1, the entry calls the function an earlier entry,
 // v>>1, calls; otherwise v>>2 is the nameOff of the function it calls,
-// a funcID byte follows if v&2, then its startLine, a zigzag varint.
-// The parentPc follows, the zigzag varint of its distance from the last
-// entry's. newInlineUnwinder decodes a tree on first use, as findfunc
-// does a record.
+// a funcID byte follows if v&2, then its startLine, a zigzag varint, and
+// if the function has no pc-file table, the file of the function it
+// calls, a uvarint. The parentPc follows, the zigzag varint of its
+// distance from the last entry's. newInlineUnwinder decodes a tree on
+// first use, as findfunc does a record, into the usual layout, after the
+// files of its entries in reverse order.
+//
+// The value of the pc-line table at a pc is the line relative to the
+// start line of the function the pc is in: the innermost function
+// inlined there, by the pc-inline table, or the function itself. A
+// function without a pc-file table has its code, at every pc, in the file
+// of the function the pc is in. Most do, and their lines vary less this
+// way.
+//
+// A function with an inline tree has a joint pc-line table, which holds
+// its pc-inline table too, so that the two share the pcs where values
+// change: for each change a uvarint w, the zigzag of the line's change
+// shifted left 1 and ORed with 1 if the inline index changes too, then if
+// it does the zigzag varint of that change, then the uvarint length of the
+// run, as in other tables; the line and the index start at -1, and w is 0
+// only at the start or the end. Its decoded record has pcdata
+// PCDATA_InlTreeIndex equal to pcln, and pcdatavalue1 reads the index from
+// the joint table.
 //
 // The linker leaves a table in .noptrbss for the addresses of the decoded
 // records and names: a uintptr for each function, at funcsOffset from the
@@ -70,10 +98,15 @@ import (
 // abi.CompactPCLnTabMagic. Keep in sync with cmd/link and debug/gosym.
 type pcHeaderCompact struct {
 	pcHeader
-	funcsOffset uintptr // offset to the decoded records from moduledata.noptrbss
-	namesOffset uintptr // offset to the decoded names from moduledata.noptrbss
-	nnames      uintptr // number of names
+	funcsOffset    uintptr // offset to the decoded records from moduledata.noptrbss
+	namesOffset    uintptr // offset to the decoded names from moduledata.noptrbss
+	nnames         uintptr // number of names
+	funcdataOffset uintptr // offset to the funcdata from pcHeader, for debug/gosym
 }
+
+// compactOwnFile marks the pcfile of a decoded record whose function has
+// no pc-file table; the rest of it is the function's file.
+const compactOwnFile = 1 << 31
 
 // decodeFunc decodes the record of function idx of md, which has compact
 // tables, and publishes it in slot, unless another decoder has. It returns
@@ -81,12 +114,25 @@ type pcHeaderCompact struct {
 func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 	r := compactReader{b: md.pclntable, p: uintptr(md.ftab[idx].funcoff)}
 	nameOff := int32(r.uvarint())
+	h := r.byte()
+	npcdata := uint32(h & 7)
+	if npcdata == 7 {
+		npcdata = r.uvarint()
+	}
 	args := r.varint()
-	deferreturn := r.uvarint()
+	var deferreturn uint32
+	if h&(1<<3) != 0 {
+		deferreturn = r.uvarint()
+	}
 	pcsp := r.uvarint()
-	pcfile := pcsp + uint32(r.varint())
-	pcln := pcfile + uint32(r.varint())
-	npcdata := r.uvarint()
+	pcfile, prevTab := pcsp, pcsp
+	if v := r.uvarint(); v&1 != 0 {
+		pcfile = compactOwnFile | v>>1
+	} else {
+		pcfile += uint32(int32(v>>2) ^ -int32(v>>1&1))
+		prevTab = pcfile
+	}
+	pcln := prevTab + uint32(r.varint())
 	if r.bad || npcdata > 1<<10 {
 		return nil
 	}
@@ -94,13 +140,22 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 	for range npcdata {
 		r.uvarint()
 	}
-	cuOffset := r.uvarint() - 1
+	cuOffset := ^uint32(0)
+	if h&(1<<6) != 0 {
+		cuOffset = 0
+	}
 	startLine := r.varint()
-	funcID := abi.FuncID(r.byte())
-	flag := abi.FuncFlag(r.byte())
-	nfuncdata := r.uvarint()
+	var funcID abi.FuncID
+	if h&(1<<4) != 0 {
+		funcID = abi.FuncID(r.byte())
+	}
+	var flag abi.FuncFlag
+	if h&(1<<5) != 0 {
+		flag = abi.FuncFlag(r.byte())
+	}
 	present := r.uvarint()
-	if r.bad || nfuncdata > 32 {
+	nfuncdata := uint32(sys.Len64(uint64(present)))
+	if r.bad {
 		return nil
 	}
 
@@ -127,12 +182,15 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 	funcdata := r.p
 	r.p = pcdata
 	prev := pcln
-	for range npcdata {
+	for i := range npcdata {
 		v := uint32(0)
 		if d := r.uvarint(); d != 0 {
 			d--
 			v = prev + uint32(int32(d>>1)^-int32(d&1))
 			prev = v
+		}
+		if i == abi.PCDATA_InlTreeIndex && h&(1<<7) != 0 {
+			v = pcln
 		}
 		*(*uint32)(unsafe.Pointer(w)) = v
 		w += 4
@@ -184,11 +242,16 @@ func compactInlTree(f funcInfo, p unsafe.Pointer) *[1 << 20]inlinedCall {
 	if r.bad || n == 0 || n > 1<<20 {
 		return nil
 	}
-	mem := compactAlloc(uintptr(n) * unsafe.Sizeof(inlinedCall{}))
+	files := f.pcfile&compactOwnFile != 0
+	var filesSize uintptr
+	if files {
+		filesSize = uintptr(n) * 4
+	}
+	mem := compactAlloc(filesSize + uintptr(n)*unsafe.Sizeof(inlinedCall{}))
 	if mem == 0 {
 		return nil
 	}
-	t := (*[1 << 20]inlinedCall)(unsafe.Pointer(mem))
+	t := (*[1 << 20]inlinedCall)(unsafe.Pointer(mem + filesSize))
 	var pc int32
 	for i := range n {
 		c := &t[i]
@@ -199,12 +262,18 @@ func compactInlTree(f funcInfo, p unsafe.Pointer) *[1 << 20]inlinedCall {
 				return nil
 			}
 			c.funcID, c.nameOff, c.startLine = t[k].funcID, t[k].nameOff, t[k].startLine
+			if files {
+				*compactInlFile(t, int32(i)) = *compactInlFile(t, int32(k))
+			}
 		} else {
 			c.nameOff = int32(v >> 2)
 			if v&2 != 0 {
 				c.funcID = abi.FuncID(r.byte())
 			}
 			c.startLine = r.varint()
+			if files {
+				*compactInlFile(t, int32(i)) = int32(r.uvarint())
+			}
 		}
 		pc += r.varint()
 		c.parentPc = pc
@@ -212,10 +281,76 @@ func compactInlTree(f funcInfo, p unsafe.Pointer) *[1 << 20]inlinedCall {
 	if r.bad {
 		return nil
 	}
-	if !atomic.Casuintptr(slot, 0, mem) {
+	if !atomic.Casuintptr(slot, 0, uintptr(unsafe.Pointer(t))) {
 		return (*[1 << 20]inlinedCall)(unsafe.Pointer(atomic.Loaduintptr(slot)))
 	}
 	return t
+}
+
+// compactInlFile returns the file of entry i of t, a decoded inline tree
+// of a function without a pc-file table.
+func compactInlFile(t *[1 << 20]inlinedCall, i int32) *int32 {
+	return (*int32)(unsafe.Add(unsafe.Pointer(t), -4*(int(i)+1)))
+}
+
+// compactFuncline is funcline1 for a module with compact tables.
+func compactFuncline(f funcInfo, targetpc uintptr, strict bool) (file string, line int32) {
+	rel, idx, ok := compactLineInl(f, targetpc, strict)
+	if !ok {
+		return "?", 0
+	}
+	base := f.startLine
+	ownFile := f.pcfile&compactOwnFile != 0
+	fileno := int32(f.pcfile &^ compactOwnFile)
+	if idx >= 0 {
+		t := compactInlTree(f, funcdata(f, abi.FUNCDATA_InlTree))
+		if t == nil {
+			return "?", 0
+		}
+		base = t[idx].startLine
+		if ownFile {
+			fileno = *compactInlFile(t, idx)
+		}
+	}
+	if !ownFile {
+		fileno, _ = pcvalue(f, f.pcfile, targetpc, strict)
+	}
+	if fileno < 0 {
+		return "?", 0
+	}
+	return funcfile(f, fileno), base + rel
+}
+
+// compactLineInl returns the values of the pc-line and pc-inline tables
+// of f, whose module has compact tables, at targetpc, and whether the
+// pc-line table has a value there.
+func compactLineInl(f funcInfo, targetpc uintptr, strict bool) (line, inl int32, ok bool) {
+	if f.npcdata <= abi.PCDATA_InlTreeIndex || f.pcln == 0 || pcdatastart(f, abi.PCDATA_InlTreeIndex) != f.pcln {
+		line, pc := pcvalue(f, f.pcln, targetpc, strict)
+		return line, pcdatavalue1(f, abi.PCDATA_InlTreeIndex, targetpc, false), pc != 0
+	}
+	p := f.datap.pctab[f.pcln:]
+	pc := f.entry()
+	line, inl = -1, -1
+	for first := true; ; first = false {
+		n, w := readvarint(p)
+		if w == 0 && !first {
+			return 0, -1, false
+		}
+		p = p[n:]
+		line += int32(-(w >> 1 & 1) ^ (w >> 2))
+		if w&1 != 0 {
+			n, d := readvarint(p)
+			p = p[n:]
+			inl += int32(-(d & 1) ^ (d >> 1))
+		}
+		n, d := readvarint(p)
+		p = p[n:]
+		pc += uintptr(d * sys.PCQuantum)
+		if targetpc < pc {
+			return line, inl, true
+		}
+	}
 }
 
 // compactReader reads a compact table; bad records that it ran off it.
