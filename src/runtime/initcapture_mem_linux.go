@@ -109,7 +109,9 @@ func captureMemBegin() {
 	md := &firstmoduledata
 	lo := alignDown(min(md.noptrdata, md.data, md.bss, md.noptrbss), physPageSize)
 	hi := alignUp(max(md.enoptrdata, md.edata, md.ebss, md.enoptrbss), physPageSize)
-	m.shadow(lo, hi-lo, true)
+	// A page of them not touched yet holds the binary's contents, not
+	// zeros: copy every one, which maps those.
+	memmove(m.shadow(lo, hi-lo, false).copy, unsafe.Pointer(lo), hi-lo)
 	m.ndata = m.nshadows
 	for _, ai := range mheap_.heapArenas {
 		m.shadow(arenaBase(ai), heapArenaBytes, true)
@@ -120,7 +122,7 @@ func captureMemBegin() {
 
 // shadow adds a shadow copy of the n bytes at base, of the pages present
 // there now if fill, or zero.
-func (m *captureMemState) shadow(base, n uintptr, fill bool) {
+func (m *captureMemState) shadow(base, n uintptr, fill bool) *captureShadow {
 	if m.nshadows == len(m.shadows) {
 		throw("initcapture: too many arenas")
 	}
@@ -141,6 +143,7 @@ func (m *captureMemState) shadow(base, n uintptr, fill bool) {
 		}
 		off += uintptr(len(pm)) * physPageSize
 	}
+	return s
 }
 
 // read returns the pagemap entries of up to n pages from p.
