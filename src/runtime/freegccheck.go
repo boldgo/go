@@ -27,12 +27,14 @@ package runtime
 
 import (
 	"internal/goarch"
+	"internal/runtime/atomic"
 	"unsafe"
 )
 
 const freegcCheckEntries = 4096
 
 type freegcCheckEntry struct {
+	_ [0]func() // nothing compares entries
 	// addr is a uintptr so that recording an object does not keep it alive.
 	addr uintptr
 	size uintptr
@@ -66,6 +68,12 @@ type freegcCheckBuf struct {
 // freegcCheckReported counts objects reported by freegccheck=2.
 var freegcCheckReported uint64
 
+// freegcChecking is set once a free is recorded, which only happens with
+// freegccheck set. The calls of freegcCheckVerify and
+// freegcCheckConservative test it, so that a program that never calls
+// freegc is linked without them.
+var freegcChecking atomic.Bool
+
 // freegcCheckRecord records an object passed to freegc instead of making it
 // reusable. It must be called with mp.mallocing set, from the freegc call.
 func freegcCheckRecord(c *mcache, ptr unsafe.Pointer, size uintptr) {
@@ -73,6 +81,7 @@ func freegcCheckRecord(c *mcache, ptr unsafe.Pointer, size uintptr) {
 	if b == nil {
 		b = (*freegcCheckBuf)(persistentalloc(unsafe.Sizeof(freegcCheckBuf{}), goarch.PtrSize, &memstats.other_sys))
 		c.freegcCheck = b
+		freegcChecking.Store(true)
 	}
 	if b.n < len(b.entries) {
 		b.n++
@@ -143,6 +152,8 @@ func freegcCheckVerify() {
 // at obj, of the given size, so that a recorded free of it is not reported
 // in this cycle. The entries belong to other Ps, which may be recording
 // concurrently; a lost or misplaced flag only moves a check by one cycle.
+//
+//go:noinline
 func freegcCheckConservative(obj, size uintptr) {
 	for _, pp := range allp {
 		c := pp.mcache

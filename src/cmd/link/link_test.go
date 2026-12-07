@@ -3099,9 +3099,19 @@ func main() { fmt.Println(m["a"]) }
 		if err != nil {
 			t.Fatalf("go tool nm failed: %v\n%s", err, out)
 		}
+		has := func(name string) bool { return bytes.Contains(out, []byte(" "+name+"\n")) }
 		for _, e := range entries {
-			if got, want := bytes.Contains(out, []byte(" "+e+"\n")), e == test.keep; got != want {
+			if got, want := has(e), e == test.keep; got != want {
 				t.Errorf("with %q: %s in binary: %v, want %v", test.flag, e, got, want)
+			}
+		}
+		// The support for what a function does is linked with it.
+		for _, p := range [][2]string{
+			{"runtime.freegcCheckVerify", "runtime.freegc"},
+			{"runtime.(*mcache).releaseFreed", "runtime.freegc"},
+		} {
+			if got, want := has(p[0]), has(p[1]); got != want {
+				t.Errorf("with %q: %s in binary: %v, %s: %v", test.flag, p[0], got, p[1], want)
 			}
 		}
 	}

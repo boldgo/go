@@ -60,6 +60,10 @@ type mcache struct {
 	reusableListsScan reusableListsScan
 	// reusableCountsScan contains counts of reusable scan objects, indexed by spanClass.
 	reusableCountsScan [gc.NumSizeClasses]int8
+	// freegcCreditGen is the sweep cycle of freegcCredit. It sits here to
+	// leave no padding in mcache, so that its equality is a plain memory
+	// comparison.
+	freegcCreditGen uint32
 	// reusableLinkCache is a cache of *reusableLink not currently in use.
 	// This helps reduce use of fixalloc..
 	reusableLinkCache *reusableLink
@@ -72,8 +76,7 @@ type mcache struct {
 	// freegcCredit is the heapLive adjustment in bytes, not yet applied,
 	// for objects freed by freegc and reused during sweep cycle
 	// freegcCreditGen. See creditHeapLive.
-	freegcCredit    int64
-	freegcCreditGen uint32
+	freegcCredit int64
 
 	// Counts of objects freed by freegc and of allocations satisfied by
 	// reusing them, along with their slot sizes in bytes. Flushed to
@@ -150,7 +153,9 @@ func freemcache(c *mcache) {
 	systemstack(func() {
 		c.releaseAll()
 		stackcache_clear(c)
-		c.freeReusableLinks()
+		if c.reusableLinkCache != nil {
+			c.freeReusableLinks()
+		}
 
 		// NOTE(rsc,rlh): If gcworkbuffree comes back, we need to coordinate
 		// with the stealing of gcworkbufs during garbage collection to avoid
@@ -393,32 +398,45 @@ func (c *mcache) releaseAll() {
 	c.tiny = 0
 	c.tinyoffset = 0
 
-	// Flush tinyAllocs and the explicit free and reuse counts (see countExplicitReuse).
+	// Flush tinyAllocs.
 	stats := memstats.heapStats.acquire()
 	atomic.Xadd64(&stats.tinyAllocCount, int64(c.tinyAllocs))
 	c.tinyAllocs = 0
+	memstats.heapStats.release()
+
+	if freegcCalled.Load() {
+		dHeapLive += c.releaseFreed()
+	}
+
+	// Update heapLive and heapScan.
+	gcController.update(dHeapLive, scanAlloc)
+}
+
+// releaseFreed flushes the explicit free and reuse counts (see
+// countExplicitReuse), drops the reusable objects and returns the
+// heapLive credit of c. Only a program that has called freegc has any.
+func (c *mcache) releaseFreed() int64 {
 	if c.explicitFrees != 0 || c.explicitReuses != 0 {
+		stats := memstats.heapStats.acquire()
 		atomic.Xadd64(&stats.explicitFreeCount, int64(c.explicitFrees))
 		atomic.Xadd64(&stats.explicitFree, int64(c.explicitFreeBytes))
 		atomic.Xadd64(&stats.explicitReuseCount, int64(c.explicitReuses))
 		atomic.Xadd64(&stats.explicitReuse, int64(c.explicitReuseBytes))
+		memstats.heapStats.release()
 		c.explicitFrees, c.explicitFreeBytes = 0, 0
 		c.explicitReuses, c.explicitReuseBytes = 0, 0
 	}
-	memstats.heapStats.release()
 
-	// Clear the reusable linked lists.
 	c.dropReusableLists()
 
 	// A credit from before the last mark termination is already reflected
 	// in the heapLive it recomputed.
+	credit := int64(0)
 	if c.freegcCreditGen == mheap_.sweepgen {
-		dHeapLive += c.freegcCredit
+		credit = c.freegcCredit
 	}
 	c.freegcCredit = 0
-
-	// Update heapLive and heapScan.
-	gcController.update(dHeapLive, scanAlloc)
+	return credit
 }
 
 // prepareForSweep flushes c if the system has entered a new sweep phase
@@ -549,7 +567,7 @@ type reusableLink struct {
 	// next points to the next reusableLink in the list.
 	next *reusableLink
 	// len is the number of reusable objects in this link.
-	len int32
+	len int
 	// ptrs contains pointers to reusable objects.
 	// The pointer is to the base of the heap object.
 	// The 14 here gives 128 bytes today on 64-bit systems,
@@ -646,7 +664,7 @@ func (c *mcache) addReusableScan(spc spanClass, ptr uintptr) {
 	}
 
 	rl := c.reusableListsScan.head(spc)
-	if rl == nil || rl.len == int32(len(rl.ptrs)) {
+	if rl == nil || rl.len == len(rl.ptrs) {
 		sizeclass := spc.sizeclass()
 		if c.reusableCountsScan[sizeclass] == maxReusableLinksPerSpanClass {
 			// Currently conservatively allow at most 2 links per span class.
@@ -701,7 +719,7 @@ func (c *mcache) reusableLinkWithObjects(spc spanClass) *reusableLink {
 	if next == nil {
 		throw("reusableLinkWithObjects: no reusableLink with reusable objects")
 	}
-	if next.len != int32(len(next.ptrs)) {
+	if next.len != len(next.ptrs) {
 		throw("reusableLinkWithObjects: next reusable link is not full")
 	}
 

@@ -996,6 +996,11 @@ const sizeSpecializedMallocEnabled = GOOS != "plan9" && !asanenabled && !raceena
 // there might not be any canned tests in tree for Go's integration with Valgrind.
 const runtimeFreegcEnabled = goexperiment.RuntimeFreegc && !asanenabled && !msanenabled && !valgrindenabled
 
+// freegcCalled is set by the first call of freegc. The calls of the
+// functions that drop what freegc left test it, so that a program that
+// never calls freegc is linked without them.
+var freegcCalled atomic.Bool
+
 // Allocate an object of size bytes.
 // Small objects are allocated from the per-P cache's free lists.
 // Large objects (> 32 kB) are allocated straight from the heap.
@@ -2026,6 +2031,9 @@ func freegc(ptr unsafe.Pointer, size uintptr, noscan bool) {
 	if !runtimeFreegcEnabled || capture.on {
 		// A capture's record of memory needs objects never reused.
 		return
+	}
+	if !freegcCalled.Load() {
+		freegcCalled.Store(true)
 	}
 	// For scan objects, we make this this a no-op if the write barrier is enabled
 	// to avoid complications for example with conservative scanning.

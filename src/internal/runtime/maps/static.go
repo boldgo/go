@@ -206,9 +206,13 @@ func (s *staticTable) find(typ *abi.MapType, key unsafe.Pointer) (uintptr, bool)
 	return 0, false
 }
 
-// The staticGet functions are lookups in a non-empty static map.
+// The staticGet functions are lookups in a non-empty map whose writing
+// field is set: a static map, or else a map being written, which fails.
 
 func (m *Map) staticGet(typ *abi.MapType, key unsafe.Pointer) (unsafe.Pointer, bool) {
+	if m.writing != staticWriting {
+		fatal("concurrent map read and map write")
+	}
 	s := (*staticTable)(m.dirPtr)
 	if i, ok := s.find(typ, key); ok {
 		return s.elem(typ, i), true
@@ -217,6 +221,9 @@ func (m *Map) staticGet(typ *abi.MapType, key unsafe.Pointer) (unsafe.Pointer, b
 }
 
 func (m *Map) staticGetStr(typ *abi.MapType, key string) (unsafe.Pointer, bool) {
+	if m.writing != staticWriting {
+		fatal("concurrent map read and map write")
+	}
 	s := (*staticTable)(m.dirPtr)
 	h := staticHashStr(key)
 	t := uint8(h >> 56)
@@ -230,6 +237,9 @@ func (m *Map) staticGetStr(typ *abi.MapType, key string) (unsafe.Pointer, bool) 
 }
 
 func (m *Map) staticGet64(typ *abi.MapType, key uint64) (unsafe.Pointer, bool) {
+	if m.writing != staticWriting {
+		fatal("concurrent map read and map write")
+	}
 	s := (*staticTable)(m.dirPtr)
 	lo, hi := s.bucket(staticHash64(key))
 	for e := lo; e < hi; e++ {
@@ -241,6 +251,9 @@ func (m *Map) staticGet64(typ *abi.MapType, key uint64) (unsafe.Pointer, bool) {
 }
 
 func (m *Map) staticGet32(typ *abi.MapType, key uint32) (unsafe.Pointer, bool) {
+	if m.writing != staticWriting {
+		fatal("concurrent map read and map write")
+	}
 	s := (*staticTable)(m.dirPtr)
 	lo, hi := s.bucket(staticHash32(key))
 	for e := lo; e < hi; e++ {
@@ -252,6 +265,9 @@ func (m *Map) staticGet32(typ *abi.MapType, key uint32) (unsafe.Pointer, bool) {
 }
 
 func (m *Map) staticGetWithKey(typ *abi.MapType, key unsafe.Pointer) (unsafe.Pointer, unsafe.Pointer, bool) {
+	if m.writing != staticWriting {
+		fatal("concurrent map read and map write")
+	}
 	s := (*staticTable)(m.dirPtr)
 	if i, ok := s.find(typ, key); ok {
 		return s.key(typ, i), s.elem(typ, i), true
@@ -259,9 +275,13 @@ func (m *Map) staticGetWithKey(typ *abi.MapType, key unsafe.Pointer) (unsafe.Poi
 	return nil, nil, false
 }
 
-// unstatic is called by a write to a static map: it makes the map an
-// ordinary one holding the same entries.
+// unstatic is called by a write to a map whose writing field is set: it
+// makes a static map an ordinary one holding the same entries, and fails
+// for a map being written.
 func (m *Map) unstatic(typ *abi.MapType) {
+	if m.writing != staticWriting {
+		fatal("concurrent map writes")
+	}
 	s := (*staticTable)(m.dirPtr)
 	*m = Map{}
 	if s == nil {
@@ -278,6 +298,9 @@ func (m *Map) unstatic(typ *abi.MapType) {
 // static map without key stays as it is. It reports whether the delete
 // has work left.
 func (m *Map) unstaticDelete(typ *abi.MapType, key unsafe.Pointer) bool {
+	if m.writing != staticWriting {
+		fatal("concurrent map writes")
+	}
 	if _, ok := (*staticTable)(m.dirPtr).find(typ, key); !ok {
 		return false
 	}
@@ -287,6 +310,9 @@ func (m *Map) unstaticDelete(typ *abi.MapType, key unsafe.Pointer) bool {
 
 // unstaticClear is unstatic for a clear, which leaves an ordinary empty map.
 func (m *Map) unstaticClear() {
+	if m.writing != staticWriting {
+		fatal("concurrent map writes")
+	}
 	*m = Map{seed: uintptr(rand()), clearSeq: m.clearSeq + 1}
 }
 
@@ -320,4 +346,15 @@ func (it *Iter) nextStatic() {
 	}
 	it.key = nil
 	it.elem = nil
+}
+
+// fatalReadWrite and fatalWrites stand in for the staticGet functions and
+// for those that write a static map in a program without static maps,
+// which calls them only for a map being written.
+func fatalReadWrite() {
+	fatal("concurrent map read and map write")
+}
+
+func fatalWrites() {
+	fatal("concurrent map writes")
 }

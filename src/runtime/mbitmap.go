@@ -155,25 +155,7 @@ func (span *mspan) typePointersOfUnchecked(addr uintptr) typePointers {
 		typ = *(**_type)(unsafe.Pointer(addr))
 		addr += gc.MallocHeaderSize
 		if typ == nil {
-			// TODO: prior to adjusting mallocgcSmallScanHeader to leave the
-			// header alone when zeroing a reusued object, we could get a nil typ here.
-			// See related comment in mallocgcSmallScanHeader.
-			//
-			// Example prior failure:
-			//     === RUN   TestFreeSized/ptrs=true/size=27264
-			//     typePointersOfUnchecked: typ is nil
-			//      addr=0xc0004de008 base=0xc0004de000
-			//      span.base()=0xc0004de000 span.limit=0xc0004ec000 span.state=mSpanInUse
-			//      span.elemsize=28672 span.nelems=2
-			//      span.spanclass=132 noscan=false
-			//      span.allocCount=2 nalloc=2 nfreed=0
-			//      span.sweepgen=5508 mheap.sweepgen=5508
-			//     fatal error: typePointersOfUnchecked: typ is nil
-			//
-			println("typePointersOfUnchecked: typ is nil")
-			print(" addr=", hex(addr), " objBase=", hex(span.objBase(addr)), "\n")
-			dumpSpan(span)
-			throw("typePointersOfUnchecked: typ is nil")
+			typePointersNilType(span, addr)
 		}
 	} else {
 		// Synchronize with allocator, in case this came from the conservative scanner.
@@ -1082,6 +1064,31 @@ func dumpTypePointers(tp typePointers) {
 		}
 	}
 	println()
+}
+
+// typePointersNilType reports an object whose header has no type, which
+// only a reused object could have, and throws. It is called only from a
+// program that calls freegc.
+func typePointersNilType(span *mspan, addr uintptr) {
+	// TODO: prior to adjusting mallocgcSmallScanHeader to leave the
+	// header alone when zeroing a reusued object, we could get a nil typ here.
+	// See related comment in mallocgcSmallScanHeader.
+	//
+	// Example prior failure:
+	//     === RUN   TestFreeSized/ptrs=true/size=27264
+	//     typePointersOfUnchecked: typ is nil
+	//      addr=0xc0004de008 base=0xc0004de000
+	//      span.base()=0xc0004de000 span.limit=0xc0004ec000 span.state=mSpanInUse
+	//      span.elemsize=28672 span.nelems=2
+	//      span.spanclass=132 noscan=false
+	//      span.allocCount=2 nalloc=2 nfreed=0
+	//      span.sweepgen=5508 mheap.sweepgen=5508
+	//     fatal error: typePointersOfUnchecked: typ is nil
+	//
+	println("typePointersOfUnchecked: typ is nil")
+	print(" addr=", hex(addr), " objBase=", hex(span.objBase(addr)), "\n")
+	dumpSpan(span)
+	throw("typePointersOfUnchecked: typ is nil")
 }
 
 // TODO(thepudds): does something like already exist?

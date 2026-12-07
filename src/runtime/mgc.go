@@ -1414,7 +1414,7 @@ func gcMarkTermination(stw worldStop) {
 		if debug.checkfinalizers > 0 {
 			checkFinalizersAndCleanups()
 		}
-		if debug.freegccheck > 0 {
+		if freegcChecking.Load() {
 			freegcCheckVerify()
 		}
 

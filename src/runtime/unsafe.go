@@ -43,10 +43,14 @@ func unsafestringcheckptr(ptr unsafe.Pointer, len64 int64) {
 	}
 }
 
+// panicunsafestringlen is panicunsafestringlen1 for compiler-generated
+// code, whose caller is the source of the panic. It does not call
+// panicunsafestringlen1, which only checkptr builds need.
+//
+//go:yeswritebarrierrec
 func panicunsafestringlen() {
-	// This is called only from compiler-generated code, so we can get the
-	// source of the panic.
-	panicunsafestringlen1(sys.GetCallerPC())
+	panicCheck1(sys.GetCallerPC(), "unsafe.String: len out of range")
+	panic(errorString("unsafe.String: len out of range"))
 }
 
 //go:yeswritebarrierrec
@@ -55,10 +59,13 @@ func panicunsafestringlen1(pc uintptr) {
 	panic(errorString("unsafe.String: len out of range"))
 }
 
+// panicunsafestringnilptr is panicunsafestringnilptr1 for
+// compiler-generated code; see panicunsafestringlen.
+//
+//go:yeswritebarrierrec
 func panicunsafestringnilptr() {
-	// This is called only from compiler-generated code, so we can get the
-	// source of the panic.
-	panicunsafestringnilptr1(sys.GetCallerPC())
+	panicCheck1(sys.GetCallerPC(), "unsafe.String: ptr is nil and len is not zero")
+	panic(errorString("unsafe.String: ptr is nil and len is not zero"))
 }
 
 //go:yeswritebarrierrec

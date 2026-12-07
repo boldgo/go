@@ -398,9 +398,6 @@ func (m *Map) Grow(typ *abi.MapType, n uintptr) {
 // grow is Grow with an explicit allocation limit, for tests.
 func (m *Map) grow(typ *abi.MapType, n uintptr, maxAlloc uintptr) {
 	if m.writing != 0 {
-		if m.writing != staticWriting {
-			fatal("concurrent map writes")
-		}
 		m.unstatic(typ)
 	}
 
@@ -605,9 +602,6 @@ func (m *Map) getWithKey(typ *abi.MapType, key unsafe.Pointer) (unsafe.Pointer, 
 	}
 
 	if m.writing != 0 {
-		if m.writing != staticWriting {
-			fatal("concurrent map read and map write")
-		}
 		return m.staticGetWithKey(typ, key)
 	}
 
@@ -627,9 +621,6 @@ func (m *Map) getWithoutKey(typ *abi.MapType, key unsafe.Pointer) (unsafe.Pointe
 	}
 
 	if m.writing != 0 {
-		if m.writing != staticWriting {
-			fatal("concurrent map read and map write")
-		}
 		_, elem, ok := m.staticGetWithKey(typ, key)
 		return elem, ok
 	}
@@ -687,9 +678,6 @@ func (m *Map) Put(typ *abi.MapType, key, elem unsafe.Pointer) {
 // PutSlot never returns nil.
 func (m *Map) PutSlot(typ *abi.MapType, key unsafe.Pointer) unsafe.Pointer {
 	if m.writing != 0 {
-		if m.writing != staticWriting {
-			fatal("concurrent map writes")
-		}
 		m.unstatic(typ)
 	}
 
@@ -860,9 +848,6 @@ func (m *Map) Delete(typ *abi.MapType, key unsafe.Pointer) {
 	}
 
 	if m.writing != 0 {
-		if m.writing != staticWriting {
-			fatal("concurrent map writes")
-		}
 		if !m.unstaticDelete(typ, key) {
 			return
 		}
@@ -950,9 +935,6 @@ func (m *Map) Clear(typ *abi.MapType) {
 	}
 
 	if m.writing != 0 {
-		if m.writing != staticWriting {
-			fatal("concurrent map writes")
-		}
 		m.unstaticClear()
 		return
 	}

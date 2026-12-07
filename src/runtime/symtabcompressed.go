@@ -132,6 +132,11 @@ func (md *moduledata) pcTable(off uint32) []byte {
 	if !md.compressedTabs() {
 		return md.pctab[off:]
 	}
+	return md.compressedPcTable(off)
+}
+
+// compressedPcTable is pcTable for a module with compressed tables.
+func (md *moduledata) compressedPcTable(off uint32) []byte {
 	h := md.compressedHeader()
 	if uintptr(off) < h.linetabBase {
 		return md.pctab[off:]
