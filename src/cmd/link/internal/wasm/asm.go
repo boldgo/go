@@ -49,6 +49,7 @@ const (
 )
 
 func gentext(ctxt *ld.Link, ldr *loader.Loader) {
+	orderText(ctxt, ldr)
 }
 
 type wasmFunc struct {
