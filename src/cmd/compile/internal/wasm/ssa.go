@@ -288,17 +288,26 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 		p.To = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: ir.Syms.GCWriteBarrier[v.AuxInt-1]}
 		setReg(s, v.Reg0()) // move result from wasm stack to register local
 
-	case ssaop.OpWasmI64Store8, ssaop.OpWasmI64Store16, ssaop.OpWasmI64Store32, ssaop.OpWasmI64Store, ssaop.OpWasmF32Store, ssaop.OpWasmF64Store:
-		getValue32(s, v.Args[0])
-		getValue64(s, v.Args[1])
+	case ssaop.OpWasmI64Store8, ssaop.OpWasmI64Store16, ssaop.OpWasmI64Store32, ssaop.OpWasmI64Store, ssaop.OpWasmF32Store, ssaop.OpWasmF64Store,
+		ssaop.OpWasmV128Store:
+		to, slot := stackSlot(s, v.Args[0], v.AuxInt)
+		if slot {
+			p := s.Prog(wasm.AGet)
+			p.From = obj.Addr{Type: obj.TYPE_REG, Reg: wasm.REG_SP}
+			if to.Name != obj.NAME_NONE {
+				p.Mark = wasm.SlotBase
+			}
+		} else {
+			getValue32(s, v.Args[0])
+			to = obj.Addr{Type: obj.TYPE_CONST, Offset: v.AuxInt}
+		}
+		if v.Op == ssaop.OpWasmV128Store {
+			getValue128(s, v.Args[1])
+		} else {
+			getValue64(s, v.Args[1])
+		}
 		p := s.Prog(v.Op.Asm())
-		p.To = obj.Addr{Type: obj.TYPE_CONST, Offset: v.AuxInt}
-
-	case ssaop.OpWasmV128Store:
-		getValue32(s, v.Args[0])
-		getValue128(s, v.Args[1])
-		p := s.Prog(v.Op.Asm())
-		p.To = obj.Addr{Type: obj.TYPE_CONST, Offset: v.AuxInt}
+		p.To = to
 
 	case ssaop.OpStoreReg:
 		getReg(s, wasm.REG_SP)
@@ -405,6 +414,11 @@ func ssaGenValueOnStack(s *ssagen.State, v *ssa.Value, extend bool) {
 
 	case ssaop.OpWasmI64Load8U, ssaop.OpWasmI64Load8S, ssaop.OpWasmI64Load16U, ssaop.OpWasmI64Load16S,
 		ssaop.OpWasmI64Load32U, ssaop.OpWasmI64Load32S, ssaop.OpWasmI64Load, ssaop.OpWasmF32Load, ssaop.OpWasmF64Load, ssaop.OpWasmV128Load:
+		if from, ok := stackSlot(s, v.Args[0], v.AuxInt); ok {
+			p := s.Prog(v.Op.Asm())
+			p.From = from
+			break
+		}
 		getValue32(s, v.Args[0])
 		p := s.Prog(v.Op.Asm())
 		p.From = obj.Addr{Type: obj.TYPE_CONST, Offset: v.AuxInt}
@@ -510,6 +524,35 @@ func isAlready32(v *ssa.Value) bool {
 	default:
 		return false
 	}
+}
+
+// stackSlot reports whether ptr, plus off, addresses a stack slot from SP
+// right where it is used, and returns the slot as a memory operand for a
+// load or store to name instead of computing ptr: the slot's offset from SP
+// then goes into the load or store, which takes SP as its address.
+func stackSlot(s *ssagen.State, ptr *ssa.Value, off int64) (obj.Addr, bool) {
+	if ptr.Op != ssaop.OpWasmLoweredAddr || !ptr.OnWasmStack {
+		return obj.Addr{}, false
+	}
+	a := obj.Addr{Type: obj.TYPE_MEM, Reg: wasm.REG_SP}
+	switch ptr.Aux.(type) {
+	case nil:
+		if ptr.Args[0].Op != ssaop.OpSP {
+			return obj.Addr{}, false
+		}
+	case *ir.Name:
+		if ptr.Args[0].Reg() != wasm.REG_SP {
+			return obj.Addr{}, false
+		}
+	default:
+		return obj.Addr{}, false
+	}
+	ssagen.AddAux2(&a, ptr, ptr.AuxInt+off)
+	if a.Offset < 0 && a.Name == obj.NAME_NONE {
+		return obj.Addr{}, false
+	}
+	s.OnWasmStackSkipped--
+	return a, true
 }
 
 func getValue32(s *ssagen.State, v *ssa.Value) {

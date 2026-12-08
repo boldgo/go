@@ -165,6 +165,9 @@ const (
 	// LocalSP marks a Set of SP that sets only the local copy of SP, as
 	// wasm_push_retaddr has set SP.
 	LocalSP = 1 << 2
+	// SlotBase marks a Get of SP that is the address of a store naming a
+	// parameter or local, which adds the offset of that to SP.
+	SlotBase = 1 << 3
 )
 
 const (
@@ -925,7 +928,7 @@ func keepsNoRetAddr(s *obj.LSym, framesize int64) bool {
 				}
 			case obj.NAME_AUTO:
 			default:
-				if a.Reg == REG_SP {
+				if a.Reg == REG_SP && p.Mark&SlotBase == 0 {
 					return false
 				}
 			}
