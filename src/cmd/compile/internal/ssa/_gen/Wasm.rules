@@ -80,6 +80,14 @@
 (Select0 <t> (Mul64uhilo x y)) => (Hmul64u <t> x y)
 (Select1 <t> (Mul64uhilo x y)) => (I64Mul x y)
 
+// As math/bits.Add64 and Sub64 do.
+(Select0 (Add64carry x y c)) => (I64Add (I64Add x y) c)
+(Select1 (Add64carry x y c)) =>
+	(I64ShrU (I64Or (I64And x y) (I64And (I64Or x y) (I64Xor (I64Add (I64Add x y) c) (I64Const [-1])))) (I64Const [63]))
+(Select0 (Sub64borrow x y c)) => (I64Sub (I64Sub x y) c)
+(Select1 (Sub64borrow x y c)) =>
+	(I64ShrU (I64Or (I64And (I64Xor x (I64Const [-1])) y) (I64And (I64Xor (I64Xor x y) (I64Const [-1])) (I64Sub (I64Sub x y) c))) (I64Const [63]))
+
 // Lowering pointer arithmetic
 (OffPtr ...) => (I64AddConst ...)
 

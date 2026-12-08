@@ -4397,6 +4397,8 @@ func rewriteValue_OpRsh8x8(v *ssa.Value) bool {
 }
 func rewriteValue_OpSelect0(v *ssa.Value) bool {
 	v_0 := v.Args[0]
+	b := v.Block
+	typ := &b.Func.Config.Types
 	// match: (Select0 <t> (Mul64uhilo x y))
 	// result: (Hmul64u <t> x y)
 	for {
@@ -4411,10 +4413,42 @@ func rewriteValue_OpSelect0(v *ssa.Value) bool {
 		v.AddArg2(x, y)
 		return true
 	}
+	// match: (Select0 (Add64carry x y c))
+	// result: (I64Add (I64Add x y) c)
+	for {
+		if v_0.Op != ssaop.OpAdd64carry {
+			break
+		}
+		c := v_0.Args[2]
+		x := v_0.Args[0]
+		y := v_0.Args[1]
+		v.Reset(ssaop.OpWasmI64Add)
+		v0 := b.NewValue0(v.Pos, ssaop.OpWasmI64Add, typ.Int64)
+		v0.AddArg2(x, y)
+		v.AddArg2(v0, c)
+		return true
+	}
+	// match: (Select0 (Sub64borrow x y c))
+	// result: (I64Sub (I64Sub x y) c)
+	for {
+		if v_0.Op != ssaop.OpSub64borrow {
+			break
+		}
+		c := v_0.Args[2]
+		x := v_0.Args[0]
+		y := v_0.Args[1]
+		v.Reset(ssaop.OpWasmI64Sub)
+		v0 := b.NewValue0(v.Pos, ssaop.OpWasmI64Sub, typ.Int64)
+		v0.AddArg2(x, y)
+		v.AddArg2(v0, c)
+		return true
+	}
 	return false
 }
 func rewriteValue_OpSelect1(v *ssa.Value) bool {
 	v_0 := v.Args[0]
+	b := v.Block
+	typ := &b.Func.Config.Types
 	// match: (Select1 <t> (Mul64uhilo x y))
 	// result: (I64Mul x y)
 	for {
@@ -4425,6 +4459,70 @@ func rewriteValue_OpSelect1(v *ssa.Value) bool {
 		x := v_0.Args[0]
 		v.Reset(ssaop.OpWasmI64Mul)
 		v.AddArg2(x, y)
+		return true
+	}
+	// match: (Select1 (Add64carry x y c))
+	// result: (I64ShrU (I64Or (I64And x y) (I64And (I64Or x y) (I64Xor (I64Add (I64Add x y) c) (I64Const [-1])))) (I64Const [63]))
+	for {
+		if v_0.Op != ssaop.OpAdd64carry {
+			break
+		}
+		c := v_0.Args[2]
+		x := v_0.Args[0]
+		y := v_0.Args[1]
+		v.Reset(ssaop.OpWasmI64ShrU)
+		v0 := b.NewValue0(v.Pos, ssaop.OpWasmI64Or, typ.Int64)
+		v1 := b.NewValue0(v.Pos, ssaop.OpWasmI64And, typ.Int64)
+		v1.AddArg2(x, y)
+		v2 := b.NewValue0(v.Pos, ssaop.OpWasmI64And, typ.Int64)
+		v3 := b.NewValue0(v.Pos, ssaop.OpWasmI64Or, typ.Int64)
+		v3.AddArg2(x, y)
+		v4 := b.NewValue0(v.Pos, ssaop.OpWasmI64Xor, typ.Int64)
+		v5 := b.NewValue0(v.Pos, ssaop.OpWasmI64Add, typ.Int64)
+		v6 := b.NewValue0(v.Pos, ssaop.OpWasmI64Add, typ.Int64)
+		v6.AddArg2(x, y)
+		v5.AddArg2(v6, c)
+		v7 := b.NewValue0(v.Pos, ssaop.OpWasmI64Const, typ.Int64)
+		v7.AuxInt = ssa.Int64ToAuxInt(-1)
+		v4.AddArg2(v5, v7)
+		v2.AddArg2(v3, v4)
+		v0.AddArg2(v1, v2)
+		v8 := b.NewValue0(v.Pos, ssaop.OpWasmI64Const, typ.Int64)
+		v8.AuxInt = ssa.Int64ToAuxInt(63)
+		v.AddArg2(v0, v8)
+		return true
+	}
+	// match: (Select1 (Sub64borrow x y c))
+	// result: (I64ShrU (I64Or (I64And (I64Xor x (I64Const [-1])) y) (I64And (I64Xor (I64Xor x y) (I64Const [-1])) (I64Sub (I64Sub x y) c))) (I64Const [63]))
+	for {
+		if v_0.Op != ssaop.OpSub64borrow {
+			break
+		}
+		c := v_0.Args[2]
+		x := v_0.Args[0]
+		y := v_0.Args[1]
+		v.Reset(ssaop.OpWasmI64ShrU)
+		v0 := b.NewValue0(v.Pos, ssaop.OpWasmI64Or, typ.Int64)
+		v1 := b.NewValue0(v.Pos, ssaop.OpWasmI64And, typ.Int64)
+		v2 := b.NewValue0(v.Pos, ssaop.OpWasmI64Xor, typ.Int64)
+		v3 := b.NewValue0(v.Pos, ssaop.OpWasmI64Const, typ.Int64)
+		v3.AuxInt = ssa.Int64ToAuxInt(-1)
+		v2.AddArg2(x, v3)
+		v1.AddArg2(v2, y)
+		v4 := b.NewValue0(v.Pos, ssaop.OpWasmI64And, typ.Int64)
+		v5 := b.NewValue0(v.Pos, ssaop.OpWasmI64Xor, typ.Int64)
+		v6 := b.NewValue0(v.Pos, ssaop.OpWasmI64Xor, typ.Int64)
+		v6.AddArg2(x, y)
+		v5.AddArg2(v6, v3)
+		v7 := b.NewValue0(v.Pos, ssaop.OpWasmI64Sub, typ.Int64)
+		v8 := b.NewValue0(v.Pos, ssaop.OpWasmI64Sub, typ.Int64)
+		v8.AddArg2(x, y)
+		v7.AddArg2(v8, c)
+		v4.AddArg2(v5, v7)
+		v0.AddArg2(v1, v4)
+		v9 := b.NewValue0(v.Pos, ssaop.OpWasmI64Const, typ.Int64)
+		v9.AuxInt = ssa.Int64ToAuxInt(63)
+		v.AddArg2(v0, v9)
 		return true
 	}
 	return false
