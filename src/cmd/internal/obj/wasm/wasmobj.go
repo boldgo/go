@@ -857,6 +857,20 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		s.Func().Text.Spadj = -8
 	}
 
+	// An If around a Br to an enclosing block is a BrIf.
+	for p := s.Func().Text; p != nil; p = p.Link {
+		if p.As != AIf || p.From.Offset != 0 {
+			continue
+		}
+		br := p.Link
+		if br == nil || br.As != ABr || br.To.Type != obj.TYPE_CONST || br.To.Offset < 1 || br.Link == nil || br.Link.As != AEnd {
+			continue
+		}
+		p.As = ABrIf
+		p.To = constAddr(br.To.Offset - 1)
+		p.Link = br.Link.Link
+	}
+
 	currentDepth := 0
 	blockDepths := make(map[*obj.Prog]int)
 	for p := s.Func().Text; p != nil; p = p.Link {
