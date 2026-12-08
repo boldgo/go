@@ -27,3 +27,22 @@ var i any
 func init() {
 	i = Bar{1, nil, "first"}
 }
+
+// A wrapper of a value method jumps to the method too if the method's
+// receiver fits where the wrapper's pointer was, as a one-word Small does
+// and a [3]int, which goes on the stack, does not.
+
+type Small int // ERROR "tail call emitted for the method Small.Double wrapper"
+
+//go:noinline
+func (s Small) Double() int { return int(s) * 2 }
+
+type Big [3]int
+
+//go:noinline
+func (b Big) Sum() int { return b[0] + b[1] + b[2] }
+
+var (
+	j interface{ Double() int } = new(Small)
+	k interface{ Sum() int }    = new(Big)
+)

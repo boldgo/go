@@ -22,6 +22,7 @@ import (
 	"cmd/compile/internal/objw"
 	"cmd/compile/internal/pgoir"
 	"cmd/compile/internal/reflectdata"
+	"cmd/compile/internal/ssagen"
 	"cmd/compile/internal/staticinit"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
@@ -4366,6 +4367,24 @@ func addTailCall(pos src.XPos, fn *ir.Func, recv ir.Node, method *types.Field) {
 			base.WarnfAt(fn.Nname.Type().Recv().Type.Elem().Pos(), "tail call emitted for the method %v wrapper", method.Nname)
 		}
 		// Prefer OTAILCALL to reduce code size (except the case when the called method can be inlined).
+		fn.Body.Append(ir.NewTailCallStmt(pos, call))
+		return
+	}
+
+	// A wrapper of a value method that it does not inline loads the
+	// receiver and jumps to the method, if the method's arguments fit
+	// where the wrapper's are.
+	if !types.IsInterfaceMethod(method.Type) && !method.Type.Recv().Type.IsPtr() &&
+		!unifiedHaveInlineBody(ir.MethodExprName(dot).Func) &&
+		!((base.Ctxt.Arch.Name == "ppc64le" || base.Ctxt.Arch.Name == "ppc64") && base.Ctxt.Flag_dynlink) &&
+		ssagen.TailCallFits(fn.Type(), method.Type) {
+		if base.Debug.TailCall != 0 {
+			t := fn.Nname.Type().Recv().Type
+			if t.IsPtr() {
+				t = t.Elem()
+			}
+			base.WarnfAt(t.Pos(), "tail call emitted for the method %v wrapper", method.Nname)
+		}
 		fn.Body.Append(ir.NewTailCallStmt(pos, call))
 		return
 	}

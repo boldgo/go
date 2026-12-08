@@ -241,6 +241,35 @@ func AbiForBodylessFuncStackMap(fn *ir.Func) *abi.ABIConfig {
 	return ssaConfig.ABI0
 }
 
+// TailCallFits reports whether a Go function of type caller can tail-call
+// one of type callee with the same parameters after the receiver and the
+// same results: each of the callee's parameters and results that is on the
+// stack is where the caller's is, and no larger, and the callee's spill
+// slots fit in the caller's, which the caller's caller allocated.
+func TailCallFits(caller, callee *types.Type) bool {
+	a, b := ssaConfig.ABI1.ABIAnalyzeFuncType(caller), ssaConfig.ABI1.ABIAnalyzeFuncType(callee)
+	if len(a.InParams()) != len(b.InParams()) || len(a.OutParams()) != len(b.OutParams()) {
+		return false
+	}
+	fits := func(p, q *abi.ABIParamAssignment) bool {
+		if len(q.Registers) > 0 || q.Type.Size() == 0 {
+			return true
+		}
+		return len(p.Registers) == 0 && p.Offset() == q.Offset() && q.Type.Size() <= p.Type.Size()
+	}
+	for i := range b.InParams() {
+		if !fits(a.InParam(i), b.InParam(i)) {
+			return false
+		}
+	}
+	for i := range b.OutParams() {
+		if !fits(a.OutParam(i), b.OutParam(i)) {
+			return false
+		}
+	}
+	return b.SpillAreaSize() == 0 || b.SpillAreaOffset() == a.SpillAreaOffset() && b.SpillAreaSize() <= a.SpillAreaSize()
+}
+
 // abiForFunc implements ABI policy for a function.
 // Passing a nil function returns the default ABI based on experiment configuration.
 func abiForFunc(fn *ir.Func, abi0, abi1 *abi.ABIConfig) *abi.ABIConfig {
