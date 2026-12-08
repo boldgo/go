@@ -227,7 +227,11 @@ func asmb2(ctxt *ld.Link, ldr *loader.Loader) {
 				rs := r.Sym()
 				switch r.Type() {
 				case objabi.R_ADDR:
-					writeSleb128(wfn, ldr.SymValue(rs)+r.Add())
+					v := ldr.SymValue(rs) + r.Add()
+					if P[r.Off()-1] == 0x41 { // i32.const
+						v = int64(int32(v))
+					}
+					writeSleb128(wfn, v)
 				case objabi.R_CALL:
 					writeUleb128(wfn, uint64(len(hostImports))+uint64(uint32(uint64(ldr.SymValue(rs))>>16)))
 				case objabi.R_WASMIMPORT:

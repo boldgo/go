@@ -935,6 +935,26 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		p.Link = br.Link.Link
 	}
 
+	// An integer comparison followed by an I32Eqz is the opposite comparison,
+	// and an I64Const followed by an I32WrapI64 is an I32Const.
+	for p := s.Func().Text; p != nil; p = p.Link {
+		q := p.Link
+		if q == nil {
+			break
+		}
+		if as, ok := oppositeCmp[p.As]; ok && q.As == AI32Eqz {
+			p.As = as
+			p.Link = q.Link
+		}
+		if p.As == AI64Const && q.As == AI32WrapI64 && p.Mark&ReturnAddress == 0 {
+			p.As = AI32Const
+			if p.From.Name != obj.NAME_EXTERN {
+				p.From.Offset = int64(int32(p.From.Offset))
+			}
+			p.Link = q.Link
+		}
+	}
+
 	currentDepth := 0
 	blockDepths := make(map[*obj.Prog]int)
 	for p := s.Func().Text; p != nil; p = p.Link {
@@ -968,6 +988,20 @@ var stacklessHelpers = map[string]bool{
 	"memeqbody":          true,
 	"memcmp":             true,
 	"memchr":             true,
+}
+
+// oppositeCmp maps each integer comparison to its opposite.
+var oppositeCmp = map[obj.As]obj.As{
+	AI32Eq: AI32Ne, AI32Ne: AI32Eq,
+	AI32LtS: AI32GeS, AI32GeS: AI32LtS,
+	AI32LtU: AI32GeU, AI32GeU: AI32LtU,
+	AI32GtS: AI32LeS, AI32LeS: AI32GtS,
+	AI32GtU: AI32LeU, AI32LeU: AI32GtU,
+	AI64Eq: AI64Ne, AI64Ne: AI64Eq,
+	AI64LtS: AI64GeS, AI64GeS: AI64LtS,
+	AI64LtU: AI64GeU, AI64GeU: AI64LtU,
+	AI64GtS: AI64LeS, AI64LeS: AI64GtS,
+	AI64GtU: AI64LeU, AI64LeU: AI64GtU,
 }
 
 // keepsNoRetAddr reports whether s needs no return address on the Go stack.
