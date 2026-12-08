@@ -110,6 +110,9 @@ import (
       - subtract frame size from SP
       - note that arguments now start at SP+framesize+8
 
+   A function with no frame that calls no Go function keeps no return
+   address on the Go stack: its arguments start at SP+0.
+
    Normal epilogue:
     - pop frame and return address from Go stack
     - push 0 (type i32) on the Wasm stack

@@ -234,6 +234,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	s.Func().Args = s.Func().Text.To.Val.(int32)
 	s.Func().Locals = int32(framesize)
 
+	// The parameters are above the frame and the return address, if the
+	// function keeps one on the Go stack.
+	retAddrSize := int64(8)
+	noRetAddr := keepsNoRetAddr(s, framesize)
+	if noRetAddr {
+		retAddrSize = 0
+	}
+
 	// If the function exists just to call out to a wasmimport, then
 	// generate the code to translate from our internal Go-stack
 	// based call convention to the native webassembly call convention.
@@ -585,11 +593,13 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				// p.Spadj = int32(-framesize)
 			}
 
-			// SP += 8
-			p = appendp(p, AGet, regAddr(REG_SP))
-			p = appendp(p, AI32Const, constAddr(8))
-			p = appendp(p, AI32Add)
-			p = appendp(p, ASet, regAddr(REG_SP))
+			if !noRetAddr {
+				// SP += 8
+				p = appendp(p, AGet, regAddr(REG_SP))
+				p = appendp(p, AI32Const, constAddr(8))
+				p = appendp(p, AI32Add)
+				p = appendp(p, ASet, regAddr(REG_SP))
+			}
 
 			if ret.As == ARETUNWIND {
 				// function needs to unwind the WebAssembly stack, return 1
@@ -610,7 +620,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			p.From.Offset += framesize
 		case obj.NAME_PARAM:
 			p.From.Reg = REG_SP
-			p.From.Offset += framesize + 8 // parameters are after the frame and the 8-byte return address
+			p.From.Offset += framesize + retAddrSize
 		}
 
 		switch p.To.Name {
@@ -618,7 +628,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			p.To.Offset += framesize
 		case obj.NAME_PARAM:
 			p.To.Reg = REG_SP
-			p.To.Offset += framesize + 8 // parameters are after the frame and the 8-byte return address
+			p.To.Offset += framesize + retAddrSize
 		}
 
 		switch p.As {
@@ -760,7 +770,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// runtime's entry code passes zero, the entry of a function with
 		// resume points, to have the word at 0(SP) taken as the return
 		// address where it need not be one.
-		goABI := !notUsePC_B[s.Name] && s.Func().WasmExport == nil
+		goABI := !notUsePC_B[s.Name] && s.Func().WasmExport == nil && !noRetAddr
 		push := func(p *obj.Prog) *obj.Prog {
 			p = appendp(p, AGet, regAddr(REG_ENTRY))
 			p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmPushRetAddr})
@@ -769,7 +779,16 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			return p
 		}
 		if goABI {
-			if numResumePoints == 0 {
+			if numResumePoints == 0 && needMoreStack {
+				// morestack enters the function again with a zero
+				// ENTRY, the return address on the stack already.
+				p = appendp(p, AGet, regAddr(REG_ENTRY))
+				p = appendp(p, AI64Eqz)
+				p = appendp(p, AI32Eqz)
+				p = appendp(p, AIf)
+				p = push(p)
+				p = appendp(p, AEnd)
+			} else if numResumePoints == 0 {
 				p = push(p)
 			} else {
 				// Rotated right by one bit, the parameter is the resume
@@ -829,6 +848,12 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		}
 	}
 
+	if noRetAddr {
+		// The caller's SP, the SP delta plus the return address size
+		// above SP, is SP itself.
+		s.Func().Text.Spadj = -8
+	}
+
 	currentDepth := 0
 	blockDepths := make(map[*obj.Prog]int)
 	for p := s.Func().Text; p != nil; p = p.Link {
@@ -851,6 +876,62 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 		}
 	}
+}
+
+// stacklessHelpers are functions that a Call leaves the Go stack to.
+var stacklessHelpers = map[string]bool{
+	"runtime.wasmDiv":    true,
+	"runtime.wasmTruncS": true,
+	"runtime.wasmTruncU": true,
+	"cmpbody":            true,
+	"memeqbody":          true,
+	"memcmp":             true,
+	"memchr":             true,
+}
+
+// keepsNoRetAddr reports whether s needs no return address on the Go stack.
+// The runtime looks at a goroutine's stack only in calls, so a function that
+// has no frame and calls nothing but stackless helpers is never looked at
+// while it runs, and is never resumed. Without the return address, its
+// parameters begin at 0(SP). It must not use SP otherwise, nor read its
+// return address. The runtime's special functions are left out: it puts the
+// PCs of some on stacks as return addresses (see systemstack).
+func keepsNoRetAddr(s *obj.LSym, framesize int64) bool {
+	if framesize != 0 || s.Func().FuncID != abi.FuncIDNormal || notUsePC_B[s.Name] || s.Func().WasmImport != nil || s.Func().WasmExport != nil {
+		return false
+	}
+	for p := s.Func().Text.Link; p != nil; p = p.Link {
+		switch p.As {
+		case obj.ACALL, ACALLNORESUME, ACallIndirect, AReturn, ARETUNWIND:
+			return false
+		case ACall:
+			if p.To.Sym == nil || !stacklessHelpers[p.To.Sym.Name] {
+				return false
+			}
+		case obj.AJMP:
+			if p.To.Type != obj.TYPE_BRANCH {
+				return false
+			}
+		case obj.ARET:
+			if p.To.Type != obj.TYPE_NONE {
+				return false
+			}
+		}
+		for _, a := range [...]*obj.Addr{&p.From, &p.To} {
+			switch a.Name {
+			case obj.NAME_PARAM:
+				if a.Offset < 0 {
+					return false
+				}
+			case obj.NAME_AUTO:
+			default:
+				if a.Reg == REG_SP {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // Generate function body for wasmimport wrapper function.
@@ -1428,7 +1509,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					Siz:  1, // actually variable sized
 					Sym:  p.To.Sym,
 				})
-				if hasLocalSP {
+				if hasLocalSP && p.To.Sym != wasmPushRetAddr && !stacklessHelpers[p.To.Sym.Name] {
 					// The stack may have moved, which changes SP. Update the local SP variable.
 					updateLocalSP(w)
 				}

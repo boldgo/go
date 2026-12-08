@@ -15,7 +15,6 @@ TEXT ·IndexByte(SB), NOSPLIT, $0-40
 	I64ExtendI32U
 	Set R0
 
-	Get SP
 	I64Const $-1
 	Get R0
 	I64Load b_base+0(FP)
@@ -23,12 +22,12 @@ TEXT ·IndexByte(SB), NOSPLIT, $0-40
 	Get R0
 	I64Eqz $0
 	Select
-	I64Store ret+32(FP)
+	Set R0
+	MOVD R0, ret+32(FP)
 
 	RET
 
 TEXT ·IndexByteString(SB), NOSPLIT, $0-32
-	Get SP
 	I64Load s_base+0(FP)
 	I32WrapI64
 	I32Load8U c+16(FP)
@@ -45,7 +44,8 @@ TEXT ·IndexByteString(SB), NOSPLIT, $0-32
 	Get R0
 	I64Eqz $0
 	Select
-	I64Store ret+24(FP)
+	Set R0
+	MOVD R0, ret+24(FP)
 
 	RET
 

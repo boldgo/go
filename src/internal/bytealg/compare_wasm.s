@@ -6,23 +6,23 @@
 #include "textflag.h"
 
 TEXT ·Compare(SB), NOSPLIT, $0-56
-	Get SP
 	I64Load a_base+0(FP)
 	I64Load a_len+8(FP)
 	I64Load b_base+24(FP)
 	I64Load b_len+32(FP)
 	Call cmpbody<>(SB)
-	I64Store ret+48(FP)
+	Set R0
+	MOVD R0, ret+48(FP)
 	RET
 
 TEXT runtime·cmpstring(SB), NOSPLIT, $0-40
-	Get SP
 	I64Load a_base+0(FP)
 	I64Load a_len+8(FP)
 	I64Load b_base+16(FP)
 	I64Load b_len+24(FP)
 	Call cmpbody<>(SB)
-	I64Store ret+32(FP)
+	Set R0
+	MOVD R0, ret+32(FP)
 	RET
 
 // params: a, alen, b, blen
