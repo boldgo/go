@@ -48,6 +48,8 @@
 (Com(64|32|16|8) x) => (I64Xor x (I64Const [-1]))
 
 (Not ...) => (I64Eqz ...)
+(I64Eqz (I64Eqz x)) && x.Type.IsBoolean() => x
+(If (I64Eqz cond) yes no) && cond.Type.IsBoolean() => (If cond no yes)
 
 (Avg64u x y) => (I64Add (I64ShrU (I64Sub x y) (I64Const [1])) y)
 

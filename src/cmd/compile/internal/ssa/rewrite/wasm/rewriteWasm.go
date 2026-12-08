@@ -4,6 +4,7 @@ package wasm
 
 import "math"
 import "cmd/compile/internal/types"
+import "cmd/compile/internal/ssa/block"
 import "cmd/compile/internal/ssa/ssaop"
 import "cmd/compile/internal/ssa"
 
@@ -6309,6 +6310,20 @@ func rewriteValue_OpWasmI64Eq(v *ssa.Value) bool {
 }
 func rewriteValue_OpWasmI64Eqz(v *ssa.Value) bool {
 	v_0 := v.Args[0]
+	// match: (I64Eqz (I64Eqz x))
+	// cond: x.Type.IsBoolean()
+	// result: x
+	for {
+		if v_0.Op != ssaop.OpWasmI64Eqz {
+			break
+		}
+		x := v_0.Args[0]
+		if !(x.Type.IsBoolean()) {
+			break
+		}
+		v.CopyOf(x)
+		return true
+	}
 	// match: (I64Eqz (I64Eqz (I64Eqz x)))
 	// result: (I64Eqz x)
 	for {
@@ -7792,5 +7807,21 @@ func rewriteValue_OpZeroExt8to64(v *ssa.Value) bool {
 	}
 }
 func RewriteBlock(b *ssa.Block) bool {
+	switch b.Kind {
+	case block.BlockIf:
+		// match: (If (I64Eqz cond) yes no)
+		// cond: cond.Type.IsBoolean()
+		// result: (If cond no yes)
+		for b.Controls[0].Op == ssaop.OpWasmI64Eqz {
+			v_0 := b.Controls[0]
+			cond := v_0.Args[0]
+			if !(cond.Type.IsBoolean()) {
+				break
+			}
+			b.ResetWithControl(block.BlockIf, cond)
+			b.SwapSuccessors()
+			return true
+		}
+	}
 	return false
 }
