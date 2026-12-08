@@ -60,8 +60,8 @@ import (
    the Wasm stack each time we want to switch goroutines.
 
    To support unwinding a stack, each function call returns on the Wasm
-   stack a boolean that tells the function whether it should return
-   immediately or not. When returning immediately, a return address
+   stack the stack pointer, or zero to tell the function to return
+   immediately. When returning immediately, a return address
    is left on the top of the Go stack indicating where the goroutine
    should be resumed.
 
@@ -74,7 +74,7 @@ import (
 
    Functions cache the global stack pointer in a local variable for
    faster access, but any changes must be spilled to the global variable
-   before any call and restored from the global variable after any call.
+   before any call, and the call returns it, as the stack may have moved.
 
    Calling convention:
 
@@ -88,15 +88,15 @@ import (
    is the return address of the call rotated left by one bit, which is
    odd; or, when resuming, the block ID shifted left by one bit; or zero
    to enter at block 0 with the return address on the Go stack already.
-   The return value is the exit immediately flag.
+   The return value is SP, or zero to exit immediately.
 
    Callsite:
     - write arguments to the Go stack (starting at SP+0)
     - write local SP to global SP
     - push the rotated return address (type i64) to Wasm stack
     - issue Call
-    - restore local SP from global SP
-    - pop int32 from top of Wasm stack. If nonzero, exit function immediately.
+    - pop int32 from top of Wasm stack into local SP. If zero, exit function
+      immediately.
     - use results from Go stack (starting at SP+sizeof(args))
        - note that the callee will have popped the return address
 
@@ -115,10 +115,10 @@ import (
 
    Normal epilogue:
     - pop frame and return address from Go stack
-    - push 0 (type i32) on the Wasm stack
+    - push SP (type i32) on the Wasm stack
     - return
    Exit immediately epilogue:
-    - push 1 (type i32) on the Wasm stack
+    - push 0 (type i32) on the Wasm stack
     - return
     - note that the return address and stack frame are left on the Go stack
 

@@ -236,7 +236,7 @@ func asmb2(ctxt *ld.Link, ldr *loader.Loader) {
 					writeUleb128(wfn, uint64(len(hostImports))+uint64(uint32(uint64(ldr.SymValue(rs))>>16)))
 					if r.Add() > 0 && ldr.IsLeaf(rs) {
 						// A leaf neither moves the stack nor unwinds:
-						// drop its result instead of reloading SP and
+						// drop the SP it returns instead of keeping and
 						// checking it (see R_CALL in cmd/internal/obj/wasm).
 						wfn.WriteByte(0x1a) // drop
 						off += int32(r.Add())

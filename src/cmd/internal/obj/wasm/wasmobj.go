@@ -628,17 +628,22 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				panic("bad target for CALL")
 			}
 
-			// return value of call is on the top of the stack, indicating whether to unwind the WebAssembly stack
+			// The return value of the call is on the top of the stack: SP,
+			// or zero to unwind the WebAssembly stack.
 			if call.Mark&NoReturn != 0 || call.To.Sym == sigpanic {
-				// The call can only unwind the WebAssembly stack: return 1 as it does.
+				// The call can only unwind the WebAssembly stack: return 0 as it does.
 				p = appendp(p, AReturn)
-			} else if call.As == ACALLNORESUME {
+				break
+			}
+			p = appendp(p, ATee, regAddr(REG_SP))
+			p = appendp(p, AI32Eqz)
+			if call.As == ACALLNORESUME {
 				// trying to unwind WebAssembly stack but call has no resume point, terminate with error
 				p = appendp(p, AIf)
 				p = appendp(p, obj.AUNDEF)
 				p = appendp(p, AEnd)
 			} else {
-				// unwinding WebAssembly stack to switch goroutine, return 1
+				// unwinding WebAssembly stack to switch goroutine, return 0
 				p = appendp(p, ABrIf)
 				unwindExitBranches = append(unwindExitBranches, p)
 			}
@@ -668,14 +673,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 
 			if ret.As == ARETUNWIND {
-				// function needs to unwind the WebAssembly stack, return 1
-				p = appendp(p, AI32Const, constAddr(1))
+				// function needs to unwind the WebAssembly stack, return 0
+				p = appendp(p, AI32Const, constAddr(0))
 				p = appendp(p, AReturn)
 				break
 			}
 
-			// not unwinding the WebAssembly stack, return 0
-			p = appendp(p, AI32Const, constAddr(0))
+			// not unwinding the WebAssembly stack, return SP
+			p = appendp(p, AGet, regAddr(REG_SP))
 			p = appendp(p, AReturn)
 		}
 	}
@@ -867,7 +872,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 		}
 		if len(unwindExitBranches) > 0 {
-			p = appendp(p, ABlock) // unwindExit, used to return 1 when unwinding the stack
+			p = appendp(p, ABlock) // unwindExit, used to return 0 when unwinding the stack
 			for _, b := range unwindExitBranches {
 				b.To = obj.Addr{Type: obj.TYPE_BRANCH, Val: p}
 			}
@@ -911,7 +916,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		p = appendp(p, obj.AUNDEF)
 		if len(unwindExitBranches) > 0 {
 			p = appendp(p, AEnd) // end of unwindExit
-			p = appendp(p, AI32Const, constAddr(1))
+			p = appendp(p, AI32Const, constAddr(0))
 		}
 	}
 
@@ -1271,9 +1276,10 @@ func genWasmExportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 	p = appendp(p, AI64Const, retAddr)
 	p.Mark = ReturnAddress
 	p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: we.WrappedSym})
-	// Return value is on the top of the stack, indicating whether to unwind the Wasm stack.
+	// Return value is on the top of the stack: SP, or zero to unwind the Wasm stack.
 	// In the unwinding case, we call wasm_pc_f_loop_export to handle stack switch and rewinding,
 	// until a normal return (non-unwinding) back to this function.
+	p = appendp(p, AI32Eqz)
 	p = appendp(p, AIf)
 	p = appendp(p, AI64Const, retAddr)
 	p = appendp(p, AI64Const, constAddr(16))
@@ -1506,7 +1512,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if v == nil {
 				panic("bad Get: invalid register")
 			}
-			if reg == REG_SP && hasLocalSP {
+			if reg == REG_SP && hasLocalSP && (p.Link == nil || p.Link.As != AReturn) {
 				writeOpcode(w, ALocalGet)
 				writeUleb128(w, 1) // local SP
 				continue
@@ -1534,7 +1540,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					writeUleb128(w, 1) // local SP
 					continue
 				}
-				if q := p.Link; q == nil || q.As != AI32Const || q.Link == nil || q.Link.As != AReturn {
+				if q := p.Link; q == nil || q.As != AI32Const && (q.As != AGet || q.From.Reg != REG_SP) || q.Link == nil || q.Link.As != AReturn {
 					writeOpcode(w, ALocalTee)
 					writeUleb128(w, 1) // local SP
 				}
@@ -1560,6 +1566,14 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			v := regVars[reg-MINREG]
 			if v == nil {
 				panic("bad Tee: invalid register")
+			}
+			if reg == REG_SP {
+				// The SP that a call returns: the stack may have moved.
+				if hasLocalSP {
+					writeOpcode(w, ALocalTee)
+					writeUleb128(w, 1) // local SP
+				}
+				continue
 			}
 			writeOpcode(w, ALocalTee)
 			writeUleb128(w, v.index)
@@ -1651,11 +1665,11 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					Siz:  1, // actually variable sized
 					Sym:  p.To.Sym,
 				})
-				if hasLocalSP && p.To.Sym != wasmPushRetAddr && !stacklessHelpers[p.To.Sym.Name] && (p.Link == nil || p.Link.As != AReturn) {
+				if hasLocalSP && p.To.Sym != wasmPushRetAddr && !stacklessHelpers[p.To.Sym.Name] && !returnsSP(p) {
 					// The stack may have moved, which changes SP. Update the local SP variable.
 					updateLocalSP(w)
 				}
-				if typ == objabi.R_CALL && p.Link != nil && p.Link.As == ABrIf {
+				if q := p.Link; typ == objabi.R_CALL && returnsSP(p) && q.As == ATee && q.Link.Link.As == ABrIf {
 					// The Add of the R_CALL is the size of what follows the
 					// call up to its BrIf to the unwind exit, for the linker
 					// to replace with a Drop if the callee is a leaf, which
@@ -1686,7 +1700,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		case ACallIndirect:
 			writeUleb128(w, uint64(p.To.Offset))
 			w.WriteByte(0x00) // reserved value
-			if hasLocalSP {
+			if hasLocalSP && !returnsSP(p) {
 				// The stack may have moved, which changes SP. Update the local SP variable.
 				updateLocalSP(w)
 			}
@@ -1786,6 +1800,16 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	w.WriteByte(0x0b) // end
 
 	s.P = w.Bytes()
+}
+
+// returnsSP reports whether call is followed by the Tee of the SP it returns
+// and the check for zero (see obj.ACALL in preprocess), or by a Return.
+func returnsSP(call *obj.Prog) bool {
+	q := call.Link
+	if q != nil && q.As == AReturn {
+		return true
+	}
+	return q != nil && q.As == ATee && q.To.Reg == REG_SP && q.Link != nil && q.Link.As == AI32Eqz && q.Link.Link != nil
 }
 
 func updateLocalSP(w *bytes.Buffer) {

@@ -51,7 +51,7 @@ TEXT runtime·gogo(SB), NOSPLIT, $0-8
 	MOVD $0, gobuf_sp(R0)
 	MOVD $0, gobuf_ctxt(R0)
 
-	I32Const $1
+	I32Const $0 // unwind the WebAssembly stack
 	Return
 
 // func mcall(fn func(*g))
@@ -564,9 +564,9 @@ TEXT wasm_pc_f_loop_export(SB),NOSPLIT,$0
 	I32Eqz
 outer:
 	If
-		// R1 is whether a function return normally (0) or unwinding (1).
-		// Start with unwinding.
-		I32Const $1
+		// R1 is what the function returned: SP if it returned normally,
+		// or zero if it unwound. Start with unwinding.
+		I32Const $0
 		Set R1
 	loop:
 		Loop
@@ -581,7 +581,6 @@ outer:
 			I32Eq
 			If // PC_F == R0, we're at the stop PC
 				Get R1
-				I32Eqz
 				// Break if it is a normal return
 				BrIf outer // actually jump to after the corresponding End
 			End
