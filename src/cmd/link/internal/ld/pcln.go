@@ -1424,7 +1424,8 @@ func (state *pclntab) generateCompactFunctab(ctxt *Link, funcs []loader.Sym, inl
 	}
 
 	startLocations := make([]uint32, len(funcs))
-	size := int64(len(funcs)*2*4 + 4)
+	ngroup := (len(funcs) + abi.CompactFuncGroup - 1) / abi.CompactFuncGroup
+	size := int64(len(funcs)+1+ngroup) * 4
 	var buf []byte
 	for i, s := range funcs {
 		startLocations[i] = uint32(size)
@@ -1516,16 +1517,27 @@ func textOff(ctxt *Link, s loader.Sym, textStart int64) uint32 {
 	return uint32(off)
 }
 
-// writePCToFunc writes the PC->func lookup table.
+// writePCToFunc writes the PC->func lookup table. Compact tables hold
+// only the entry offsets there, followed by the offsets of the records of
+// every abi.CompactFuncGroup'th function.
 func writePCToFunc(ctxt *Link, sb *loader.SymbolBuilder, funcs []loader.Sym, startLocations []uint32) {
 	ldr := ctxt.loader
 	textStart := ldr.SymValue(ldr.Lookup("runtime.text", 0))
 	pcOff := func(s loader.Sym) uint32 {
 		return textOff(ctxt, s, textStart)
 	}
+	stride := int64(2 * 4)
+	if ctxt.compactPclntab {
+		stride = 4
+	}
 	for i, s := range funcs {
-		sb.SetUint32(ctxt.Arch, int64(i*2*4), pcOff(s))
-		sb.SetUint32(ctxt.Arch, int64((i*2+1)*4), startLocations[i])
+		sb.SetUint32(ctxt.Arch, int64(i)*stride, pcOff(s))
+		switch {
+		case !ctxt.compactPclntab:
+			sb.SetUint32(ctxt.Arch, int64(i)*stride+4, startLocations[i])
+		case i%abi.CompactFuncGroup == 0:
+			sb.SetUint32(ctxt.Arch, int64(len(funcs)+1+i/abi.CompactFuncGroup)*4, startLocations[i])
+		}
 	}
 
 	// Final entry of table is just end pc offset.
@@ -1534,7 +1546,7 @@ func writePCToFunc(ctxt *Link, sb *loader.SymbolBuilder, funcs []loader.Sym, sta
 	if ctxt.IsWasm() {
 		lastPC = pcOff(lastFunc) + 1 // On Wasm it is function index (see above)
 	}
-	sb.SetUint32(ctxt.Arch, int64(len(funcs))*2*4, lastPC)
+	sb.SetUint32(ctxt.Arch, int64(len(funcs))*stride, lastPC)
 }
 
 // writeFuncs writes the func structures and pcdata to runtime.functab.

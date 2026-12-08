@@ -635,18 +635,19 @@ func moduledataverify1(datap *moduledata) {
 	}
 
 	// ftab is lookup table for function by program counter.
-	nftab := len(datap.ftab) - 1
+	nftab := datap.nftab()
+	e, k := datap.entryOffs()
 	for i := 0; i < nftab; i++ {
 		// NOTE: ftab[nftab].entry is legal; it is the address beyond the final function.
-		if datap.ftab[i].entryoff > datap.ftab[i+1].entryoff {
+		if e[uint32(i)*k] > e[uint32(i+1)*k] {
 			f1 := funcInfo{datap.funcAt(uint32(i)), datap}
 			f2name := "end"
 			if i+1 < nftab {
 				f2name = funcname(funcInfo{datap.funcAt(uint32(i + 1)), datap})
 			}
-			println("function symbol table not sorted by PC offset:", hex(datap.ftab[i].entryoff), funcname(f1), ">", hex(datap.ftab[i+1].entryoff), f2name, ", plugin:", datap.pluginpath)
+			println("function symbol table not sorted by PC offset:", hex(e[uint32(i)*k]), funcname(f1), ">", hex(e[uint32(i+1)*k]), f2name, ", plugin:", datap.pluginpath)
 			for j := 0; j <= i; j++ {
-				println("\t", hex(datap.ftab[j].entryoff), funcname(funcInfo{datap.funcAt(uint32(j)), datap}))
+				println("\t", hex(e[uint32(j)*k]), funcname(funcInfo{datap.funcAt(uint32(j)), datap}))
 			}
 			if GOOS == "aix" && isarchive {
 				println("-Wl,-bnoobjreorder is mandatory on aix/ppc64 with c-archive")
@@ -655,8 +656,8 @@ func moduledataverify1(datap *moduledata) {
 		}
 	}
 
-	min := datap.textAddr(datap.ftab[0].entryoff)
-	max := datap.textAddr(datap.ftab[nftab].entryoff)
+	min := datap.textAddr(e[0])
+	max := datap.textAddr(e[uint32(nftab)*k])
 	minpc := datap.minpc
 	maxpc := datap.maxpc
 	if GOARCH == "wasm" {
@@ -964,11 +965,12 @@ func findfunc(pc uintptr) funcInfo {
 	idx := ffb.idx + uint32(ffb.subbuckets[i])
 
 	// Find the ftab entry.
-	for datap.ftab[idx+1].entryoff <= pcOff {
+	e, k := datap.entryOffs()
+	for e[(idx+1)*k] <= pcOff {
 		idx++
 	}
 
-	if compactPclntab && datap.pcHeader.magic == abi.CompactPCLnTabMagic {
+	if k == 1 { // compact tables
 		slot := (*uintptr)(unsafe.Pointer(datap.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(datap.pcHeader)).funcsOffset + uintptr(idx)*goarch.PtrSize))
 		if p := atomic.Loaduintptr(slot); p != 0 {
 			return funcInfo{(*_func)(unsafe.Pointer(p)), datap}
@@ -976,6 +978,27 @@ func findfunc(pc uintptr) funcInfo {
 		return funcInfo{datap.decodeFunc(idx, slot), datap}
 	}
 	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[idx].funcoff])), datap}
+}
+
+// nftab returns the number of functions of md.
+func (md *moduledata) nftab() int {
+	if md.compactTabs() {
+		return md.pcHeader.nfunc
+	}
+	return len(md.ftab) - 1
+}
+
+// entryOffs returns e and k such that e[i*k] is the entry offset of
+// function i of md, and e[md.nftab()*k] the end of the last function:
+// compact tables hold only the entry offsets in the ftab.
+//
+//go:nosplit
+func (md *moduledata) entryOffs() (e []uint32, k uint32) {
+	e = unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(md.ftab))), 2*len(md.ftab))
+	if md.compactTabs() {
+		return e, 1
+	}
+	return e, 2
 }
 
 // funcAt returns the record of function idx of md.

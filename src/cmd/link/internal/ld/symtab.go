@@ -616,8 +616,13 @@ func (ctxt *Link) symtab(pcln *pclntab) []sym.SymKind {
 	// The pclntab slice
 	sliceSym(pcln.pclntab)
 
-	// The ftab slice
-	slice(pcln.pclntab, uint64(pcln.nfunc+1))
+	// The ftab slice; compact tables hold only the entry offsets there,
+	// uint32s, and the slice covers them.
+	nftab := uint64(pcln.nfunc + 1)
+	if ctxt.compactPclntab {
+		nftab = (nftab + 1) / 2
+	}
+	slice(pcln.pclntab, nftab)
 
 	// findfunctab
 	moduledata.AddAddr(ctxt.Arch, pcln.findfunctab)

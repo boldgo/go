@@ -51,6 +51,11 @@ const (
 // one before it.
 const CompactNameBlock = 32
 
+// CompactFuncGroup is the number of functions of a compact table for
+// which it holds the offset of the record of the first: the others' follow
+// it.
+const CompactFuncGroup = 16
+
 // A FuncFlag records bits about a function, passed to the runtime.
 type FuncFlag uint8
 

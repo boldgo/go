@@ -96,8 +96,9 @@ func plugin_lastmoduleinit() (path string, syms map[string]any, initTasks []*ini
 
 func pluginftabverify(md *moduledata) {
 	badtable := false
-	for i := 0; i < len(md.ftab); i++ {
-		entry := md.textAddr(md.ftab[i].entryoff)
+	e, k := md.entryOffs()
+	for i := 0; i <= md.nftab(); i++ {
+		entry := md.textAddr(e[uint32(i)*k])
 		if md.minpc <= entry && entry <= md.maxpc {
 			continue
 		}

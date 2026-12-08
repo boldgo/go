@@ -26,9 +26,10 @@ import (
 // allocate from the heap, so a traceback can decode from any context;
 // racing decoders each write a copy, and the first to publish a name wins.
 
-// The function records are compact too. The pc-to-function table is as
-// usual, but a function's offset there is that of its record in this
-// form, entryOff left out:
+// The function records are compact too. The pc-to-function table holds
+// only the functions' entry offsets, uint32s, and one past the last, then
+// the offset of the record of every abi.CompactFuncGroup'th function;
+// the records follow one another, each in this form, entryOff left out:
 //
 //	nameOff      uvarint
 //	h            a byte: npcdata, or 7 for a uvarint npcdata after h, in
@@ -112,7 +113,10 @@ const compactOwnFile = 1 << 31
 // tables, and publishes it in slot, unless another decoder has. It returns
 // the record, or nil if it cannot be decoded.
 func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
-	r := compactReader{b: md.pclntable, p: uintptr(md.ftab[idx].funcoff)}
+	r := compactReader{b: md.pclntable, p: uintptr(compactUint32(md.pclntable, 4*uintptr(uint32(md.pcHeader.nfunc)+1+idx/abi.CompactFuncGroup)))}
+	for range idx % abi.CompactFuncGroup {
+		r.skipRecord()
+	}
 	nameOff := int32(r.uvarint())
 	h := r.byte()
 	npcdata := uint32(h & 7)
@@ -168,7 +172,8 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 	*(*uintptr)(unsafe.Pointer(mem)) = 0
 	*(*uintptr)(unsafe.Pointer(mem + goarch.PtrSize)) = uintptr(unsafe.Pointer(md))
 	f := (*_func)(unsafe.Pointer(mem + hdr))
-	f.entryOff = md.ftab[idx].entryoff
+	e, _ := md.entryOffs()
+	f.entryOff = e[idx]
 	f.nameOff = nameOff
 	f.args = args
 	f.deferreturn = deferreturn
@@ -219,6 +224,33 @@ func (md *moduledata) decodeFunc(idx uint32, slot *uintptr) *_func {
 		return (*_func)(unsafe.Pointer(atomic.Loaduintptr(slot)))
 	}
 	return f
+}
+
+// skipRecord moves r past the record at it.
+func (r *compactReader) skipRecord() {
+	r.skip(1)
+	h := r.byte()
+	n := uint32(h & 7)
+	if n == 7 {
+		n = r.uvarint()
+	}
+	// args, deferreturn, pcsp, file, pcln, the pcdata and startLine
+	r.skip(n + uint32(h>>3&1) + 5)
+	r.p += uintptr(h>>4&1 + h>>5&1)
+	r.skip(uint32(sys.OnesCount64(uint64(r.uvarint()))))
+}
+
+// skip moves r past n varints.
+func (r *compactReader) skip(n uint32) {
+	for ; n > 0; r.p++ {
+		if r.p >= uintptr(len(r.b)) {
+			r.bad = true
+			return
+		}
+		if r.b[r.p] < 0x80 {
+			n--
+		}
+	}
 }
 
 // compactModule returns the module of a record decodeFunc decoded.

@@ -292,6 +292,9 @@ func (t *LineTable) parsePclnTab() {
 		t.funcdata = data(7)
 		t.functab = data(7)
 		functabsize := (int(t.nfunctab)*2 + 1) * fieldsize
+		if compact {
+			functabsize = (int(t.nfunctab) + 1 + (int(t.nfunctab)+abi.CompactFuncGroup-1)/abi.CompactFuncGroup) * 4
+		}
 		t.functab = t.functab[:functabsize]
 		if compressed && !t.inflateTables(offset) {
 			return
@@ -533,7 +536,12 @@ func (f funcTab) Count() int {
 
 // pc returns the PC of the i'th func in f.
 func (f funcTab) pc(i int) uint64 {
-	u := f.uint(f.functab[2*i*f.sz:])
+	k := 2 * i
+	if f.compactFuncs {
+		// Compact tables hold only the entry offsets.
+		k = i
+	}
+	u := f.uint(f.functab[k*f.sz:])
 	if f.version >= ver118 {
 		u += f.textStart
 	}
@@ -561,12 +569,24 @@ type funcData struct {
 
 // funcData returns the ith funcData in t.functab.
 func (t *LineTable) funcData(i uint32) funcData {
-	ft := t.funcTab()
-	data := t.funcdata[ft.funcOff(int(i)):]
 	if t.compactFuncs {
-		data = t.expandFunc(uint32(ft.uint(ft.functab[2*int(i)*ft.sz:])), data)
+		return funcData{t: t, data: t.expandFunc(t.binary.Uint32(t.functab[4*i:]), t.compactRecord(i))}
 	}
-	return funcData{t: t, data: data}
+	ft := t.funcTab()
+	return funcData{t: t, data: t.funcdata[ft.funcOff(int(i)):]}
+}
+
+// compactRecord returns the record of function i of a compact table, after
+// whose entry offsets the functab holds the offset of the record of every
+// abi.CompactFuncGroup'th function; the records follow one another.
+func (t *LineTable) compactRecord(i uint32) []byte {
+	g := t.nfunctab + 1 + i/abi.CompactFuncGroup
+	rec := t.funcdata[t.binary.Uint32(t.functab[4*g:]):]
+	for range i % abi.CompactFuncGroup {
+		_, n := compactFields(rec)
+		rec = rec[n:]
+	}
+	return rec
 }
 
 // compactOwnFile marks the pcfile of a compact function record whose
@@ -574,12 +594,24 @@ func (t *LineTable) funcData(i uint32) funcData {
 // Keep in sync with runtime/symtabcompact.go.
 const compactOwnFile = 1 << 31
 
-// expandFunc returns the fields of the compact function record rec, whose
-// entry offset is entryOff, as they are laid out in other tables, up to
-// startLine, followed by the offsets of its pc-inline table and of its
-// inline tree, or 0 and ^0 if it has none. Keep in sync with
-// runtime/symtabcompact.go.
+// expandFunc returns the fields of the compact function record at the
+// start of rec, whose entry offset is entryOff, as they are laid out in
+// other tables, up to startLine, followed by the offsets of its pc-inline
+// table and of its inline tree, or 0 and ^0 if it has none.
 func (t *LineTable) expandFunc(entryOff uint32, rec []byte) []byte {
+	f, _ := compactFields(rec)
+	f[0] = entryOff
+	out := make([]byte, 4*len(f))
+	for j, v := range f {
+		t.binary.PutUint32(out[4*j:], v)
+	}
+	return out
+}
+
+// compactFields returns the fields that expandFunc lays out, entryOff
+// left 0, of the compact function record at the start of rec, and its
+// length. Keep in sync with runtime/symtabcompact.go.
+func compactFields(rec []byte) (f [12]uint32, n int) {
 	p := 0
 	uv := func() uint32 {
 		v, k := binary.Uvarint(rec[p:])
@@ -593,8 +625,6 @@ func (t *LineTable) expandFunc(entryOff uint32, rec []byte) []byte {
 		u := uv()
 		return uint32(int32(u>>1) ^ -int32(u&1))
 	}
-	var f [12]uint32
-	f[0] = entryOff
 	f[1] = uv() // nameOff
 	if p >= len(rec) {
 		panic("bad compact function record")
@@ -660,11 +690,7 @@ func (t *LineTable) expandFunc(entryOff uint32, rec []byte) []byte {
 			f[11] = v
 		}
 	}
-	out := make([]byte, 4*len(f))
-	for j, v := range f {
-		t.binary.PutUint32(out[4*j:], v)
-	}
-	return out
+	return f, p
 }
 
 // IsZero reports whether f is the zero value.
