@@ -31,7 +31,7 @@ TEXT wasm_export_run(SB),NOSPLIT,$0
 	I64ExtendI32U
 	I64Store $8
 
-	I32Const $0 // entry PC_B
+	I64Const $0 // entry PC_B
 	Call runtime·rt0_go(SB)
 	Drop
 	Call wasm_pc_f_loop(SB)
@@ -41,7 +41,7 @@ TEXT wasm_export_run(SB),NOSPLIT,$0
 // wasm_export_resume gets called from JavaScript. It resumes the execution of Go code until it needs to wait for
 // an event.
 TEXT wasm_export_resume(SB),NOSPLIT,$0
-	I32Const $0
+	I64Const $0 // entry PC_B
 	Call runtime·handleEvent(SB)
 	Drop
 	Call wasm_pc_f_loop(SB)
@@ -54,7 +54,15 @@ TEXT wasm_export_getsp(SB),NOSPLIT,$0
 	Return
 
 TEXT runtime·exit(SB), NOSPLIT, $0-4
-	I32Const $0
+	// Pass our return address, popping it, for wasmExit to push again.
+	Get SP
+	I64Load $0
+	I64Const $1
+	I64Rotl
+	Get SP
+	I32Const $8
+	I32Add
+	Set SP
 	Call runtime·wasmExit(SB)
 	I32Const $1
 	Set PAUSE

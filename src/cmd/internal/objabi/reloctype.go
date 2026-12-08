@@ -407,6 +407,11 @@ const (
 	// R_WASMIMPORT resolves to the index of the WebAssembly function import.
 	R_WASMIMPORT
 
+	// R_WASMRETADDR resolves to the return address of a WebAssembly call
+	// rotated left by one bit, the odd value the callee takes in place of
+	// PC_B and pushes on the Go stack, rotated back.
+	R_WASMRETADDR
+
 	// R_XCOFFREF (only used on aix/ppc64) prevents garbage collection by ld
 	// of a symbol. This isn't a real relocation, it can be placed in anywhere
 	// in a symbol and target any symbols.

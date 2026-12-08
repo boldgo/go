@@ -94,7 +94,8 @@ var Register = map[string]int16{
 	"V14": REG_V14,
 	"V15": REG_V15,
 
-	"PC_B": REG_PC_B,
+	"PC_B":  REG_PC_B,
+	"ENTRY": REG_ENTRY,
 }
 
 // The index at which to insert special continuation and its block type, for WasmFX extension.
@@ -152,11 +153,18 @@ var (
 	sigpanic              *obj.LSym
 	wasm_pc_f_loop_export *obj.LSym
 	runtimeNotInitialized *obj.LSym
+	wasmPushRetAddr       *obj.LSym
 )
 
 const (
 	/* mark flags */
 	WasmImport = 1 << 0
+	// ReturnAddress marks the I64Const of a return address that a call
+	// passes for the callee to push: see preprocess.
+	ReturnAddress = 1 << 1
+	// LocalSP marks a Set of SP that sets only the local copy of SP, as
+	// wasm_push_retaddr has set SP.
+	LocalSP = 1 << 2
 )
 
 const (
@@ -173,6 +181,7 @@ func instinit(ctxt *obj.Link) {
 	sigpanic = ctxt.LookupABI("runtime.sigpanic", obj.ABIInternal)
 	wasm_pc_f_loop_export = ctxt.Lookup("wasm_pc_f_loop_export")
 	runtimeNotInitialized = ctxt.Lookup("runtime.notInitialized")
+	wasmPushRetAddr = ctxt.Lookup("wasm_push_retaddr")
 }
 
 func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
@@ -202,6 +211,20 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			panic("bad args")
 		}
 		return p
+	}
+
+	// popRetAddr appends the parameter that enters a function with the
+	// return address at off(SP): it pops the return address with what is
+	// below it and passes it, for the function to push again.
+	popRetAddr := func(p *obj.Prog, off int64) *obj.Prog {
+		p = appendp(p, AGet, regAddr(REG_SP))
+		p = appendp(p, AI64Load, constAddr(off))
+		p = appendp(p, AI64Const, constAddr(1))
+		p = appendp(p, AI64Rotl)
+		p = appendp(p, AGet, regAddr(REG_SP))
+		p = appendp(p, AI32Const, constAddr(off+8))
+		p = appendp(p, AI32Add)
+		return appendp(p, ASet, regAddr(REG_SP))
 	}
 
 	framesize := s.Func().Text.To.Offset
@@ -444,24 +467,22 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			switch jmp.To.Type {
 			case obj.TYPE_MEM:
 				if !notUsePC_B[jmp.To.Sym.Name] {
-					// Set PC_B parameter to function entry.
-					p = appendp(p, AI32Const, constAddr(0))
+					p = popRetAddr(p, 0)
 				}
 				p = appendp(p, ACall, jmp.To)
 
 			case obj.TYPE_NONE:
 				// (target PC is on stack)
+				// Pass the return address before the target PC_F,
+				// so temporarily pop the target PC, using our REG_ENTRY
+				// as a scratch register, and push it back afterwards.
+				p = appendp(p, ASet, regAddr(REG_ENTRY))
+				p = popRetAddr(p, 0)
+				p = appendp(p, AGet, regAddr(REG_ENTRY))
+
 				p = appendp(p, AI64Const, constAddr(16)) // only needs PC_F bits (16-47), PC_B bits (0-15) are zero
 				p = appendp(p, AI64ShrU)
 				p = appendp(p, AI32WrapI64)
-
-				// Set PC_B parameter to function entry.
-				// We need to push this before pushing the target PC_F,
-				// so temporarily pop PC_F, using our REG_PC_B as a
-				// scratch register, and push it back after pushing 0.
-				p = appendp(p, ASet, regAddr(REG_PC_B))
-				p = appendp(p, AI32Const, constAddr(0))
-				p = appendp(p, AGet, regAddr(REG_PC_B))
 
 				p = appendp(p, ACallIndirect)
 
@@ -480,44 +501,47 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				pcAfterCall-- // sigpanic expects to be called without advancing the pc
 			}
 
-			// SP -= 8
-			p = appendp(p, AGet, regAddr(REG_SP))
-			p = appendp(p, AI32Const, constAddr(8))
-			p = appendp(p, AI32Sub)
-			p = appendp(p, ASet, regAddr(REG_SP))
-
-			// write return address to Go stack
-			p = appendp(p, AGet, regAddr(REG_SP))
-			p = appendp(p, AI64Const, obj.Addr{
+			retAddr := obj.Addr{
 				Type:   obj.TYPE_ADDR,
 				Name:   obj.NAME_EXTERN,
 				Sym:    s,           // PC_F
 				Offset: pcAfterCall, // PC_B
-			})
-			p = appendp(p, AI64Store, constAddr(0))
+			}
 
 			// low-level WebAssembly call to function
 			switch call.To.Type {
 			case obj.TYPE_MEM:
-				if !notUsePC_B[call.To.Sym.Name] {
-					// Set PC_B parameter to function entry.
-					p = appendp(p, AI32Const, constAddr(0))
+				if notUsePC_B[call.To.Sym.Name] {
+					// SP -= 8
+					p = appendp(p, AGet, regAddr(REG_SP))
+					p = appendp(p, AI32Const, constAddr(8))
+					p = appendp(p, AI32Sub)
+					p = appendp(p, ASet, regAddr(REG_SP))
+
+					// write return address to Go stack
+					p = appendp(p, AGet, regAddr(REG_SP))
+					p = appendp(p, AI64Const, retAddr)
+					p = appendp(p, AI64Store, constAddr(0))
+				} else {
+					// The callee pushes the return address.
+					p = appendp(p, AI64Const, retAddr)
+					p.Mark = ReturnAddress
 				}
 				p = appendp(p, ACall, call.To)
 
 			case obj.TYPE_NONE:
 				// (target PC is on stack)
+				// Pass the return address before the target PC_F,
+				// so temporarily pop the target PC, using our REG_ENTRY
+				// as a scratch register, and push it back afterwards.
+				p = appendp(p, ASet, regAddr(REG_ENTRY))
+				p = appendp(p, AI64Const, retAddr)
+				p.Mark = ReturnAddress
+				p = appendp(p, AGet, regAddr(REG_ENTRY))
+
 				p = appendp(p, AI64Const, constAddr(16)) // only needs PC_F bits (16-47), PC_B bits (0-15) are zero
 				p = appendp(p, AI64ShrU)
 				p = appendp(p, AI32WrapI64)
-
-				// Set PC_B parameter to function entry.
-				// We need to push this before pushing the target PC_F,
-				// so temporarily pop PC_F, using our PC_B as a
-				// scratch register, and push it back after pushing 0.
-				p = appendp(p, ASet, regAddr(REG_PC_B))
-				p = appendp(p, AI32Const, constAddr(0))
-				p = appendp(p, AGet, regAddr(REG_PC_B))
 
 				p = appendp(p, ACallIndirect)
 
@@ -541,6 +565,16 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			ret := *p
 			p.As = obj.ANOP
 
+			if ret.To.Type == obj.TYPE_MEM {
+				// Pop the frame and pass the return address.
+				p = popRetAddr(p, framesize)
+
+				// low-level WebAssembly call to function
+				p = appendp(p, ACall, ret.To)
+				p = appendp(p, AReturn)
+				break
+			}
+
 			if framesize > 0 {
 				// SP += framesize
 				p = appendp(p, AGet, regAddr(REG_SP))
@@ -549,16 +583,6 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				p = appendp(p, ASet, regAddr(REG_SP))
 				// TODO(neelance): This should theoretically set Spadj, but it only works without.
 				// p.Spadj = int32(-framesize)
-			}
-
-			if ret.To.Type == obj.TYPE_MEM {
-				// Set PC_B parameter to function entry.
-				p = appendp(p, AI32Const, constAddr(0))
-
-				// low-level WebAssembly call to function
-				p = appendp(p, ACall, ret.To)
-				p = appendp(p, AReturn)
-				break
 			}
 
 			// SP += 8
@@ -726,6 +750,37 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 
 	{
 		p := s.Func().Text
+		// An odd ENTRY parameter is the return address of a call,
+		// rotated left by one bit, and the function's entry: push the
+		// return address, as the call has not. An even one is a resume
+		// point other than the entry shifted left by one bit, with the
+		// return address on the stack already. What enters a function
+		// with its return address on the stack already, as a tail call
+		// does, pops it and passes it instead (see popRetAddr). Only the
+		// runtime's entry code passes zero, the entry of a function with
+		// resume points, to have the word at 0(SP) taken as the return
+		// address where it need not be one.
+		goABI := !notUsePC_B[s.Name] && s.Func().WasmExport == nil
+		push := func(p *obj.Prog) *obj.Prog {
+			p = appendp(p, AGet, regAddr(REG_ENTRY))
+			p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmPushRetAddr})
+			p = appendp(p, ASet, regAddr(REG_SP))
+			p.Mark = LocalSP
+			return p
+		}
+		if goABI {
+			if numResumePoints == 0 {
+				p = push(p)
+			} else {
+				// Rotated right by one bit, the parameter is the resume
+				// point, or, if odd, beyond the table below.
+				p = appendp(p, AGet, regAddr(REG_ENTRY))
+				p = appendp(p, AI32WrapI64)
+				p = appendp(p, AI32Const, constAddr(1))
+				p = appendp(p, AI32Rotr)
+				p = appendp(p, ASet, regAddr(REG_PC_B))
+			}
+		}
 		if len(unwindExitBranches) > 0 {
 			p = appendp(p, ABlock) // unwindExit, used to return 1 when unwinding the stack
 			for _, b := range unwindExitBranches {
@@ -743,8 +798,22 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			for i := 0; i < numResumePoints+1; i++ {
 				p = appendp(p, ABlock)
 			}
-			p = appendp(p, AGet, regAddr(REG_PC_B)) // read next basic block from PC_B
-			p = appendp(p, ABrTable, obj.Addr{Val: tableIdxs})
+			if goABI {
+				// The default target, past the table, pushes the
+				// return address and falls into the entry.
+				idxs := make([]uint64, len(tableIdxs)+1)
+				for i, idx := range tableIdxs {
+					idxs[i] = idx + 1
+				}
+				p = appendp(p, ABlock)
+				p = appendp(p, AGet, regAddr(REG_PC_B)) // read next basic block from PC_B
+				p = appendp(p, ABrTable, obj.Addr{Val: idxs})
+				p = appendp(p, AEnd)
+				p = push(p)
+			} else {
+				p = appendp(p, AGet, regAddr(REG_PC_B)) // read next basic block from PC_B
+				p = appendp(p, ABrTable, obj.Addr{Val: tableIdxs})
+			}
 			p = appendp(p, AEnd) // end of Block
 		}
 		for p.Link != nil {
@@ -872,8 +941,8 @@ func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 			// calls back into Go, the Go stack may have moved.
 			switch f.Type {
 			case obj.WasmI32:
-				// PC_B is no longer needed after the import returns. Reuse
-				// its i32 local without widening the result to an i64 local.
+				// Use the i32 local PC_B, which a function without
+				// resume points does not use otherwise.
 				p = appendp(p, ASet, regAddr(REG_PC_B))
 				p = appendp(p, AGet, regAddr(REG_SP))
 				p = appendp(p, AGet, regAddr(REG_PC_B))
@@ -973,16 +1042,7 @@ func genWasmExportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 		}
 	}
 
-	// Call the Go function.
-	// XXX maybe use ACALL and let later phase expand? But we don't use PC_B. Maybe we should?
-	// Go calling convention expects we push a return PC before call.
-	// SP -= 8
-	p = appendp(p, AGet, regAddr(REG_SP))
-	p = appendp(p, AI32Const, constAddr(8))
-	p = appendp(p, AI32Sub)
-	p = appendp(p, ASet, regAddr(REG_SP))
-	// write return address to Go stack
-	p = appendp(p, AGet, regAddr(REG_SP))
+	// Call the Go function, passing the return address for it to push.
 	retAddr := obj.Addr{
 		Type:   obj.TYPE_ADDR,
 		Name:   obj.NAME_EXTERN,
@@ -994,9 +1054,7 @@ func genWasmExportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 		retAddr.Offset = 0
 	}
 	p = appendp(p, AI64Const, retAddr)
-	p = appendp(p, AI64Store, constAddr(0))
-	// Set PC_B parameter to function entry
-	p = appendp(p, AI32Const, constAddr(0))
+	p.Mark = ReturnAddress
 	p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: we.WrappedSym})
 	// Return value is on the top of the stack, indicating whether to unwind the Wasm stack.
 	// In the unwinding case, we call wasm_pc_f_loop_export to handle stack switch and rewinding,
@@ -1077,6 +1135,7 @@ var notUsePC_B = map[string]bool{
 	"runtime.gcWriteBarrier7": true,
 	"runtime.gcWriteBarrier8": true,
 	"runtime.notInitialized":  true,
+	"wasm_push_retaddr":       true,
 	"runtime.wasmDiv":         true,
 	"runtime.wasmTruncS":      true,
 	"runtime.wasmTruncU":      true,
@@ -1125,12 +1184,15 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	switch s.Name {
 	case "_rt0_wasm_js", "_rt0_wasm_wasip1", "_rt0_wasm_wasip1_lib",
 		"wasm_export_run", "wasm_export_resume", "wasm_export_getsp",
-		"wasm_pc_f_loop", "runtime.wasmDiv", "runtime.wasmTruncS", "runtime.wasmTruncU", "memeqbody",
+		"runtime.wasmDiv", "runtime.wasmTruncS", "runtime.wasmTruncU", "memeqbody", "wasm_push_retaddr",
 		"runtime.wasm_goentry", "runtime.wasm_g0entry", "wasm_scheduler_loop", "wasm_resume":
 		varDecls = []*varDecl{}
 		useAssemblyRegMap()
+	case "wasm_pc_f_loop":
+		varDecls = []*varDecl{{count: 1, typ: i32}, {count: 1, typ: i64}}
+		useAssemblyRegMap()
 	case "wasm_pc_f_loop_export":
-		varDecls = []*varDecl{{count: 2, typ: i32}}
+		varDecls = []*varDecl{{count: 2, typ: i32}, {count: 1, typ: i64}}
 		useAssemblyRegMap()
 	case "memchr", "memcmp":
 		varDecls = []*varDecl{{count: 2, typ: i32}}
@@ -1159,8 +1221,8 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			break
 		}
 
-		// Normal calling convention: PC_B as WebAssembly parameter. First local variable is local SP cache.
-		regVars[REG_PC_B-MINREG] = &regVar{false, 0}
+		// Normal calling convention: ENTRY as WebAssembly parameter (see preprocess). First local variable is local SP cache.
+		regVars[REG_ENTRY-MINREG] = &regVar{false, 0}
 		hasLocalSP = true
 
 		var regUsed [MAXREG - MINREG]bool
@@ -1174,6 +1236,9 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		}
 
 		regs := []int16{REG_SP}
+		if regUsed[REG_PC_B-MINREG] {
+			regs = append(regs, REG_PC_B)
+		}
 		for reg := int16(REG_R0); reg <= REG_V15; reg++ {
 			if regUsed[reg-MINREG] {
 				regs = append(regs, reg)
@@ -1207,7 +1272,11 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 
 	if hasLocalSP {
 		// Copy SP from its global variable into a local variable. Accessing a local variable is more efficient.
-		updateLocalSP(w)
+		// A function that begins by pushing its return address sets the
+		// local variable as it pushes.
+		if p := s.Func().Text.Link; p == nil || p.Link == nil || p.Link.As != ACall || p.Link.To.Sym != wasmPushRetAddr {
+			updateLocalSP(w)
+		}
 	}
 
 	for p := s.Func().Text; p != nil; p = p.Link {
@@ -1244,6 +1313,11 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				panic("bad Set: invalid register")
 			}
 			if reg == REG_SP && hasLocalSP {
+				if p.Mark&LocalSP != 0 {
+					writeOpcode(w, ALocalSet)
+					writeUleb128(w, 1) // local SP
+					continue
+				}
 				writeOpcode(w, ALocalTee)
 				writeUleb128(w, 1) // local SP
 			}
@@ -1389,8 +1463,12 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 
 		case AI32Const, AI64Const:
 			if p.From.Name == obj.NAME_EXTERN {
+				typ := objabi.R_ADDR
+				if p.Mark&ReturnAddress != 0 {
+					typ = objabi.R_WASMRETADDR
+				}
 				s.AddRel(ctxt, obj.Reloc{
-					Type: objabi.R_ADDR,
+					Type: typ,
 					Off:  int32(w.Len()),
 					Siz:  1, // actually variable sized
 					Sym:  p.From.Sym,
@@ -1532,7 +1610,7 @@ const (
 
 func regType(reg int16) valueType {
 	switch {
-	case reg == REG_SP:
+	case reg == REG_SP, reg == REG_PC_B:
 		return i32
 	case reg >= REG_R0 && reg <= REG_R15:
 		return i64

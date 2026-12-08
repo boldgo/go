@@ -79,19 +79,21 @@ import (
    Calling convention:
 
    All Go arguments and return values are passed on the Go stack, not
-   the wasm stack. In addition, return addresses are pushed on the
-   Go stack at every call point. Return addresses are not used during
+   the wasm stack. In addition, the callee pushes the return address of
+   each call on the Go stack. Return addresses are not used during
    normal execution, they are used only when resuming goroutines.
    (So they are not really a "return address", they are a "resume address".)
 
-   All Go functions have the Wasm type (i32)->i32. The argument
-   is the block ID and the return value is the exit immediately flag.
+   All Go functions have the Wasm type (i64)->i32. The argument, ENTRY,
+   is the return address of the call rotated left by one bit, which is
+   odd; or, when resuming, the block ID shifted left by one bit; or zero
+   to enter at block 0 with the return address on the Go stack already.
+   The return value is the exit immediately flag.
 
    Callsite:
     - write arguments to the Go stack (starting at SP+0)
-    - push return address to Go stack (8 bytes)
     - write local SP to global SP
-    - push 0 (type i32) to Wasm stack
+    - push the rotated return address (type i64) to Wasm stack
     - issue Call
     - restore local SP from global SP
     - pop int32 from top of Wasm stack. If nonzero, exit function immediately.
@@ -99,17 +101,17 @@ import (
        - note that the callee will have popped the return address
 
    Prologue:
+    - if ENTRY is odd, push the return address it holds to the Go stack
+      and enter at block 0
+    - otherwise, jump to the block that ENTRY indicates
     - initialize local SP from global SP
-    - jump to the location indicated by the block ID argument
-      (which appears in local variable 0)
     - at block 0
       - check for Go stack overflow, call morestack if needed
       - subtract frame size from SP
       - note that arguments now start at SP+framesize+8
 
    Normal epilogue:
-    - pop frame from Go stack
-    - pop return address from Go stack
+    - pop frame and return address from Go stack
     - push 0 (type i32) on the Wasm stack
     - return
    Exit immediately epilogue:

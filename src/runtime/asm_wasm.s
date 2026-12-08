@@ -508,17 +508,38 @@ TEXT wasm_pc_f_loop(SB),NOSPLIT,$0
 	If
 	loop:
 		Loop
-			// Get PC_B & PC_F from -8(SP)
-			Get SP
-			I32Const $8
-			I32Sub
-			I32Load16U $0 // PC_B
-
+			// Get PC_F & PC_B from -8(SP)
 			Get SP
 			I32Const $8
 			I32Sub
 			I32Load $2 // PC_F
+			Set R0
 
+			Get SP
+			I32Const $8
+			I32Sub
+			I32Load16U $0 // PC_B
+			I32Const $1
+			I32Shl
+			I64ExtendI32U
+			Tee R1
+			I64Eqz
+			If
+				// Enter at the entry: pop the return address and pass
+				// it, for the function to push again.
+				Get SP
+				I64Load $0
+				I64Const $1
+				I64Rotl
+				Set R1
+				Get SP
+				I32Const $8
+				I32Add
+				Set SP
+			End
+
+			Get R1
+			Get R0
 			CallIndirect $0
 			Drop
 
@@ -569,7 +590,26 @@ outer:
 			I32Const $8
 			I32Sub
 			I32Load16U $0 // PC_B
+			I32Const $1
+			I32Shl
+			I64ExtendI32U
+			Tee R3
+			I64Eqz
+			If
+				// Enter at the entry: pop the return address and pass
+				// it, for the function to push again.
+				Get SP
+				I64Load $0
+				I64Const $1
+				I64Rotl
+				Set R3
+				Get SP
+				I32Const $8
+				I32Add
+				Set SP
+			End
 
+			Get R3
 			Get R2 // PC_F
 			CallIndirect $0
 			Set R1 // save return/unwinding state for next iteration
@@ -594,12 +634,29 @@ TEXT runtime·pause(SB), NOSPLIT, $0-8
 	Set PAUSE
 	RETUNWIND
 
+// wasm_push_retaddr pushes on the Go stack the return address that a call
+// passes, rotated left by one bit, and returns the new SP. A function that
+// takes its return address from the call calls it on entry: see preprocess
+// in cmd/internal/obj/wasm.
+TEXT wasm_push_retaddr(SB), NOSPLIT, $0
+	Get SP
+	I32Const $8
+	I32Sub
+	Set SP
+	Get SP
+	Get R0
+	I64Const $1
+	I64Rotr
+	I64Store $0
+	Get SP
+	Return
+
 // Called if a wasmexport function is called before runtime initialization
 TEXT runtime·notInitialized(SB), NOSPLIT, $0
 	MOVD $runtime·wasmStack+(m0Stack__size-16-8)(SB), SP
-	I32Const $0 // entry PC_B
+	I64Const $0 // entry PC_B
 	Call runtime·notInitialized1(SB)
 	Drop
-	I32Const $0 // entry PC_B
+	I64Const $0 // entry PC_B
 	Call runtime·abort(SB)
 	UNDEF

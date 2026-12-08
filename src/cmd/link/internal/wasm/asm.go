@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"internal/buildcfg"
 	"io"
+	"math/bits"
 	"regexp"
 )
 
@@ -96,6 +97,7 @@ var wasmFuncTypes = map[string]*wasmFuncType{
 	"runtime.gcWriteBarrier7": {Results: []byte{I64}},                                     // -> bufptr
 	"runtime.gcWriteBarrier8": {Results: []byte{I64}},                                     // -> bufptr
 	"runtime.notInitialized":  {},                                                         //
+	"wasm_push_retaddr":       {Params: []byte{I64}, Results: []byte{I32}},                // return address, rotated -> sp
 	"cmpbody":                 {Params: []byte{I64, I64, I64, I64}, Results: []byte{I64}}, // a, alen, b, blen -> -1/0/1
 	"memeqbody":               {Params: []byte{I64, I64, I64}, Results: []byte{I64}},      // a, b, len -> 0/1
 	"memcmp":                  {Params: []byte{I32, I32, I32}, Results: []byte{I32}},      // a, b, len -> <0/0/>0
@@ -158,11 +160,12 @@ func asmb(ctxt *ld.Link, ldr *loader.Loader) {
 // Spec: https://webassembly.github.io/spec/core/binary/modules.html
 func asmb2(ctxt *ld.Link, ldr *loader.Loader) {
 	types := []*wasmFuncType{
-		// For normal Go functions, the single parameter is PC_B,
-		// the return value is
+		// For normal Go functions, the single parameter is either a
+		// return address to push, rotated left by one bit so it is odd,
+		// or PC_B shifted left by one bit, and the return value is
 		// 0 if the function returned normally or
 		// 1 if the stack needs to be unwound.
-		{Params: []byte{I32}, Results: []byte{I32}},
+		{Params: []byte{I64}, Results: []byte{I32}},
 	}
 
 	if buildcfg.GOWASM.StackSwitch {
@@ -228,6 +231,8 @@ func asmb2(ctxt *ld.Link, ldr *loader.Loader) {
 					writeSleb128(wfn, int64(len(hostImports))+int64(uint32(uint64(ldr.SymValue(rs))>>16)))
 				case objabi.R_WASMIMPORT:
 					writeSleb128(wfn, hostImportMap[rs])
+				case objabi.R_WASMRETADDR:
+					writeSleb128(wfn, int64(bits.RotateLeft64(uint64(ldr.SymValue(rs)+r.Add()), 1)))
 				default:
 					ldr.Errorf(fn, "bad reloc type %d (%s)", r.Type(), sym.RelocName(ctxt.Arch, r.Type()))
 					continue

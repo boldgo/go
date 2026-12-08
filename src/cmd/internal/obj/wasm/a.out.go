@@ -646,7 +646,8 @@ const (
 	REG_V14
 	REG_V15
 
-	REG_PC_B // also first parameter, i32
+	REG_PC_B  // resume point, i32
+	REG_ENTRY // first parameter, i64: how the function is entered (see preprocess)
 
 	MAXREG
 
