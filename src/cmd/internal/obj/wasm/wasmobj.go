@@ -938,13 +938,18 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	}
 
 	// An integer comparison followed by an I32Eqz is the opposite comparison,
-	// and an I64Const followed by an I32WrapI64 is an I32Const.
+	// and an I64 load or an I64Const followed by an I32WrapI64 is an I32 load
+	// or an I32Const.
 	for p := s.Func().Text; p != nil; p = p.Link {
 		q := p.Link
 		if q == nil {
 			break
 		}
 		if as, ok := oppositeCmp[p.As]; ok && q.As == AI32Eqz {
+			p.As = as
+			p.Link = q.Link
+		}
+		if as, ok := narrowLoad[p.As]; ok && q.As == AI32WrapI64 {
 			p.As = as
 			p.Link = q.Link
 		}
@@ -990,6 +995,18 @@ var stacklessHelpers = map[string]bool{
 	"memeqbody":          true,
 	"memcmp":             true,
 	"memchr":             true,
+}
+
+// narrowLoad maps each integer load of an i64 to the load of the same
+// bytes as an i32, which is the i64 wrapped to an i32.
+var narrowLoad = map[obj.As]obj.As{
+	AI64Load:    AI32Load,
+	AI64Load32S: AI32Load,
+	AI64Load32U: AI32Load,
+	AI64Load16S: AI32Load16S,
+	AI64Load16U: AI32Load16U,
+	AI64Load8S:  AI32Load8S,
+	AI64Load8U:  AI32Load8U,
 }
 
 // oppositeCmp maps each integer comparison to its opposite.
