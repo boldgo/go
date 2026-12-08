@@ -223,6 +223,21 @@ func ssaGenBlock(s *ssagen.State, b, next *ssa.Block) {
 	}
 }
 
+// endsExit reports whether call is the last call of an exit block, which
+// never returns.
+func endsExit(call *ssa.Value) bool {
+	b := call.Block
+	if b.Kind != block.BlockExit {
+		return false
+	}
+	for i := len(b.Values) - 1; i >= 0; i-- {
+		if b.Values[i].Op.IsCall() {
+			return b.Values[i] == call
+		}
+	}
+	return false
+}
+
 func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 	switch v.Op {
 	case ssaop.OpWasmLoweredStaticCall, ssaop.OpWasmLoweredClosureCall, ssaop.OpWasmLoweredInterCall, ssaop.OpWasmLoweredTailCall, ssaop.OpWasmLoweredTailCallInter:
@@ -246,6 +261,8 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 			p.Pos = v.Pos
 			if v.Op == ssaop.OpWasmLoweredTailCall {
 				p.As = obj.ARET
+			} else if endsExit(v) {
+				p.Mark = wasm.NoReturn
 			}
 		} else {
 			getValue64(s, v.Args[0])
@@ -254,6 +271,8 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 			p.Pos = v.Pos
 			if v.Op == ssaop.OpWasmLoweredTailCallInter {
 				p.As = obj.ARET
+			} else if endsExit(v) {
+				p.Mark = wasm.NoReturn
 			}
 		}
 

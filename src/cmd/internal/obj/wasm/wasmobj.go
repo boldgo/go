@@ -172,6 +172,9 @@ const (
 	// BlockStart marks a resume point that only starts a basic block,
 	// which only jumps to the block need: see preprocess.
 	BlockStart = 1 << 4
+	// NoReturn marks a call to a function that never returns, but may
+	// unwind the WebAssembly stack. The call needs no resume point.
+	NoReturn = 1 << 5
 )
 
 const (
@@ -392,6 +395,12 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if explicitBlockDepth != 0 {
 				panic("RESUME can only be used on toplevel")
 			}
+			if p.Mark&NoReturn != 0 {
+				// The return address of the call before.
+				p.As = obj.ANOP
+				pc++
+				break
+			}
 			if p.Mark&BlockStart != 0 && jumped[p] == 0 {
 				prev.Link = p.Link
 				p, base = prev, prevBase
@@ -412,7 +421,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if explicitBlockDepth != 0 {
 				panic("CALL can only be used on toplevel, try CALLNORESUME instead")
 			}
-			appendp(p, ARESUMEPOINT)
+			appendp(p, ARESUMEPOINT).Mark = p.Mark & NoReturn
 		}
 
 		p.Pc = pc
@@ -424,7 +433,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// more often to avoid bloat of the BrTable instruction.
 		// The "base != prevBase" condition detects inlined instructions. They are an
 		// implicit call, so entering and leaving this section affects the stack trace.
-		if p.As == ACALLNORESUME || p.As == obj.ANOP || p.As == ANop || p.Spadj != 0 || base != prevBase {
+		if p.As == ACALLNORESUME || p.As == obj.ANOP && p.Mark&NoReturn == 0 || p.As == ANop || p.Spadj != 0 || base != prevBase {
 			pc++
 			if p.To.Sym == sigpanic {
 				// The panic stack trace expects the PC at the call of sigpanic,
@@ -492,6 +501,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		} else {
 			p.To = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: morestackNoCtxt}
 		}
+		p.Mark = NoReturn // morestack unwinds the WebAssembly stack
 		p = appendp(p, AEnd)
 	}
 
@@ -619,7 +629,10 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 
 			// return value of call is on the top of the stack, indicating whether to unwind the WebAssembly stack
-			if call.As == ACALLNORESUME && call.To.Sym != sigpanic { // sigpanic unwinds the stack, but it never resumes
+			if call.Mark&NoReturn != 0 || call.To.Sym == sigpanic {
+				// The call can only unwind the WebAssembly stack: return 1 as it does.
+				p = appendp(p, AReturn)
+			} else if call.As == ACALLNORESUME {
 				// trying to unwind WebAssembly stack but call has no resume point, terminate with error
 				p = appendp(p, AIf)
 				p = appendp(p, obj.AUNDEF)
@@ -644,22 +657,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				break
 			}
 
-			if framesize > 0 {
-				// SP += framesize
+			if pop := framesize + retAddrSize; pop > 0 {
+				// SP += framesize, and the return address
 				p = appendp(p, AGet, regAddr(REG_SP))
-				p = appendp(p, AI32Const, constAddr(framesize))
+				p = appendp(p, AI32Const, constAddr(pop))
 				p = appendp(p, AI32Add)
 				p = appendp(p, ASet, regAddr(REG_SP))
 				// TODO(neelance): This should theoretically set Spadj, but it only works without.
 				// p.Spadj = int32(-framesize)
-			}
-
-			if !noRetAddr {
-				// SP += 8
-				p = appendp(p, AGet, regAddr(REG_SP))
-				p = appendp(p, AI32Const, constAddr(8))
-				p = appendp(p, AI32Add)
-				p = appendp(p, ASet, regAddr(REG_SP))
 			}
 
 			if ret.As == ARETUNWIND {
@@ -1475,8 +1480,10 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					writeUleb128(w, 1) // local SP
 					continue
 				}
-				writeOpcode(w, ALocalTee)
-				writeUleb128(w, 1) // local SP
+				if q := p.Link; q == nil || q.As != AI32Const || q.Link == nil || q.Link.As != AReturn {
+					writeOpcode(w, ALocalTee)
+					writeUleb128(w, 1) // local SP
+				}
 			}
 			if v.global {
 				writeOpcode(w, AGlobalSet)
@@ -1585,7 +1592,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					Siz:  1, // actually variable sized
 					Sym:  p.To.Sym,
 				})
-				if hasLocalSP && p.To.Sym != wasmPushRetAddr && !stacklessHelpers[p.To.Sym.Name] {
+				if hasLocalSP && p.To.Sym != wasmPushRetAddr && !stacklessHelpers[p.To.Sym.Name] && (p.Link == nil || p.Link.As != AReturn) {
 					// The stack may have moved, which changes SP. Update the local SP variable.
 					updateLocalSP(w)
 				}
