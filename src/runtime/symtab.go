@@ -1237,6 +1237,9 @@ func funcfile(f funcInfo, fileno int32) string {
 	if !f.valid() {
 		return "?"
 	}
+	if datap.compactTabs() {
+		return datap.compactFile(f.cuOffset + uint32(fileno))
+	}
 	cutab, filetab := datap.cutab, datap.filetab
 	if datap.compressedTabs() {
 		if cutab, filetab = datap.inflatedFileTabs(); filetab == nil {

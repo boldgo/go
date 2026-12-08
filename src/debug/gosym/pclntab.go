@@ -71,8 +71,10 @@ type LineTable struct {
 	funcNames   map[uint32]string // cache the function names
 	// compactNames are the names of a table the linker wrote with
 	// -compactpclntab, where a function's name offset is the index of
-	// its name, from 1.
+	// its name, from 1, and compactFiles its file names, the cutab
+	// holding the index there of each file.
 	compactNames []string
+	compactFiles []string
 	// compactFuncs is set for such a table, whose function records are
 	// compact too, and compactFuncdata holds its funcdata.
 	compactFuncs    bool
@@ -300,7 +302,11 @@ func (t *LineTable) parsePclnTab() {
 			return
 		}
 		if compact {
-			if !t.decodeNames() || offset(11) > uint64(len(t.Data)) {
+			var ok bool
+			if t.compactNames, ok = t.decodeNames(t.funcnametab); !ok || offset(11) > uint64(len(t.Data)) {
+				return
+			}
+			if t.compactFiles, ok = t.decodeNames(t.filetab); !ok {
 				return
 			}
 			t.compactFuncdata = data(11)
@@ -365,18 +371,17 @@ func (t *LineTable) inflateTables(offset func(word uint32) uint64) bool {
 	return true
 }
 
-// decodeNames decodes the function names of a table the linker wrote with
-// -compactpclntab. Keep in sync with runtime/symtabcompact.go.
-func (t *LineTable) decodeNames() bool {
-	tab := t.funcnametab
+// decodeNames decodes the function or file names of a table the linker
+// wrote with -compactpclntab. Keep in sync with runtime/symtabcompact.go.
+func (t *LineTable) decodeNames(tab []byte) ([]string, bool) {
 	if len(tab) < 4 {
-		return false
+		return nil, false
 	}
 	n := uint64(t.binary.Uint32(tab))
 	nblock := (n + abi.CompactNameBlock - 1) / abi.CompactNameBlock
 	c := saferio.SliceCap[string](n)
 	if c < 0 || 4+4*nblock > uint64(len(tab)) {
-		return false
+		return nil, false
 	}
 	names := make([]string, 0, c)
 	var prev []byte
@@ -389,23 +394,22 @@ func (t *LineTable) decodeNames() bool {
 		var shared, rest uint64
 		for _, v := range []*uint64{&shared, &rest} {
 			if p >= uint64(len(tab)) {
-				return false
+				return nil, false
 			}
 			x, k := binary.Uvarint(tab[p:])
 			if k <= 0 {
-				return false
+				return nil, false
 			}
 			*v, p = x, p+uint64(k)
 		}
 		if shared > uint64(len(prev)) || rest > uint64(len(tab))-p {
-			return false
+			return nil, false
 		}
 		name := append(prev[:shared:shared], tab[p:p+rest]...)
 		names = append(names, string(name))
 		prev, p = name, p+rest
 	}
-	t.compactNames = names
-	return true
+	return names, true
 }
 
 // go12Funcs returns a slice of Funcs derived from the Go 1.2+ pcln table.
@@ -1057,6 +1061,9 @@ func (t *LineTable) go12PCToFile(pc uint64) (file string) {
 	}
 	cuoff := f.cuOffset()
 	if fnoff := t.binary.Uint32(t.cutab[(cuoff+uint32(fno))*4:]); fnoff != ^uint32(0) {
+		if t.compactFuncs {
+			return t.compactFiles[fnoff]
+		}
 		return t.stringFrom(t.filetab, fnoff)
 	}
 	return ""
@@ -1116,7 +1123,11 @@ func (t *LineTable) initFileMap() {
 	}
 	m := make(map[string]uint32)
 
-	if t.version == ver12 {
+	if t.compactFuncs {
+		for i, s := range t.compactFiles {
+			m[s] = uint32(i)
+		}
+	} else if t.version == ver12 {
 		for i := uint32(1); i < t.nfiletab; i++ {
 			s := t.string(t.binary.Uint32(t.filetab[4*i:]))
 			m[s] = i

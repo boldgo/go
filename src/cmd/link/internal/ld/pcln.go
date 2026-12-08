@@ -46,8 +46,8 @@ type pclntab struct {
 	funcdata    loader.Sym
 	tracetab    loader.Sym
 
-	// compactFuncs is the BSS table of decoded function records and
-	// names of -compactpclntab, and nnames the number of names.
+	// compactFuncs is the BSS table of decoded function records, names
+	// and file names of -compactpclntab, and nnames the number of names.
 	compactFuncs loader.Sym
 	nnames       int
 	// compactLines holds the offset in pctab of each function's line
@@ -486,7 +486,17 @@ func (state *pclntab) generateCompactFuncnametab(ctxt *Link, funcs []loader.Sym)
 		nameOffsets[s] = index[ldr.SymName(s)]
 	}
 
-	order := ctxt.Arch.ByteOrder
+	tab := frontCode(ctxt.Arch.ByteOrder, names)
+	write := func(ctxt *Link, s loader.Sym) {
+		ctxt.loader.MakeSymbolUpdater(s).SetBytesAt(0, tab)
+	}
+	state.funcnametab = state.addGeneratedSym(ctxt, "runtime.funcnametab", int64(len(tab)), 4, write)
+	return nameOffsets
+}
+
+// frontCode returns the table of the sorted strings names that
+// runtime/symtabcompact.go describes for function names.
+func frontCode(order binary.ByteOrder, names []string) []byte {
 	nblock := (len(names) + abi.CompactNameBlock - 1) / abi.CompactNameBlock
 	tab := make([]byte, 4+4*nblock)
 	order.PutUint32(tab, uint32(len(names)))
@@ -505,11 +515,7 @@ func (state *pclntab) generateCompactFuncnametab(ctxt *Link, funcs []loader.Sym)
 		tab = append(tab, n[shared:]...)
 		prev = n
 	}
-	write := func(ctxt *Link, s loader.Sym) {
-		ctxt.loader.MakeSymbolUpdater(s).SetBytesAt(0, tab)
-	}
-	state.funcnametab = state.addGeneratedSym(ctxt, "runtime.funcnametab", int64(len(tab)), 4, write)
-	return nameOffsets
+	return tab
 }
 
 // walkFilenames walks funcs, calling a function for each filename used in each
@@ -696,14 +702,22 @@ func (state *pclntab) generateCompactFilenameTabs(ctxt *Link, compUnits []*sym.C
 		state.compactFileIndex[i] = m
 	}
 
-	cutab := make([]byte, 4*(len(files)+1))
-	var filetab []byte
+	// The filetab holds the names sorted and front-coded, as the
+	// funcnametab does, and the cutab the index there of each file.
+	names := make([]string, len(files))
 	for i, f := range files {
-		ctxt.Arch.ByteOrder.PutUint32(cutab[4*i:], uint32(len(filetab)))
-		filetab = append(filetab, expandFile(f)...)
-		filetab = append(filetab, 0)
+		names[i] = expandFile(f)
+	}
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	cutab := make([]byte, 4*(len(files)+1))
+	for i, n := range names {
+		k, _ := slices.BinarySearch(sorted, n)
+		ctxt.Arch.ByteOrder.PutUint32(cutab[4*i:], uint32(k))
 	}
 	ctxt.Arch.ByteOrder.PutUint32(cutab[4*len(files):], ^uint32(0))
+	filetab := frontCode(ctxt.Arch.ByteOrder, sorted)
 	writeCutab := func(ctxt *Link, s loader.Sym) {
 		ctxt.loader.MakeSymbolUpdater(s).SetBytesAt(0, cutab)
 	}
@@ -712,7 +726,7 @@ func (state *pclntab) generateCompactFilenameTabs(ctxt *Link, compUnits []*sym.C
 		ctxt.loader.MakeSymbolUpdater(s).SetBytesAt(0, filetab)
 	}
 	state.nfiles = uint32(len(files))
-	state.filetab = state.addGeneratedSym(ctxt, "runtime.filetab", int64(len(filetab)), 1, writeFiletab)
+	state.filetab = state.addGeneratedSym(ctxt, "runtime.filetab", int64(len(filetab)), 4, writeFiletab)
 	return make([]uint32, len(compUnits))
 }
 
@@ -1451,7 +1465,7 @@ func (state *pclntab) generateCompactFunctab(ctxt *Link, funcs []loader.Sym, inl
 
 	t := ldr.CreateSymForUpdate("runtime.compactfuncs", 0)
 	t.SetType(sym.SNOPTRBSS)
-	t.SetSize(int64(int(state.nfunc)+1+state.nnames) * int64(ctxt.Arch.PtrSize))
+	t.SetSize(int64(int(state.nfunc)+1+state.nnames+int(state.nfiles)) * int64(ctxt.Arch.PtrSize))
 	t.SetAlign(int32(ctxt.Arch.PtrSize))
 	t.SetReachable(true)
 	t.SetLocal(true)

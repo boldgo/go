@@ -26,6 +26,9 @@ import (
 // allocate from the heap, so a traceback can decode from any context;
 // racing decoders each write a copy, and the first to publish a name wins.
 
+// The filetab holds the file names in the same form, sorted, and the
+// cutab the index there of each file, decoded on first use too.
+//
 // The function records are compact too. The pc-to-function table holds
 // only the functions' entry offsets, uint32s, and one past the last, then
 // the offset of the record of every abi.CompactFuncGroup'th function;
@@ -92,8 +95,9 @@ import (
 //
 // The linker leaves a table in .noptrbss for the addresses of the decoded
 // records and names: a uintptr for each function, at funcsOffset from the
-// start of .noptrbss, and one for each name, at namesOffset; 0 until
-// decoded. An external linker moves .noptrbss as a whole.
+// start of .noptrbss, one for each name, at namesOffset, and one for each
+// file name after them; 0 until decoded. An external linker moves
+// .noptrbss as a whole.
 
 // pcHeaderCompact is the header of a module whose magic is
 // abi.CompactPCLnTabMagic. Keep in sync with cmd/link and debug/gosym.
@@ -434,17 +438,38 @@ func (md *moduledata) compactFuncName(nameOff int32) string {
 	if i >= h.nnames {
 		return ""
 	}
-	if p := atomic.Loaduintptr((*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))); p != 0 {
+	slot := (*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))
+	if p := atomic.Loaduintptr(slot); p != 0 {
 		return compactName(p)
 	}
-	return md.decodeName(i)
+	return decodeName(md.funcnametab, i, slot)
 }
 
-// decodeName decodes name i of md, publishes it unless another decoder has,
-// and returns it, or "" for a table it cannot read.
-func (md *moduledata) decodeName(i uintptr) string {
+// compactFile returns the name of file fileno of md, which has compact
+// tables, or "?" if it has none.
+func (md *moduledata) compactFile(fileno uint32) string {
 	h := (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader))
-	tab := md.funcnametab
+	if fileno >= uint32(len(md.cutab)) {
+		return "?"
+	}
+	i := uintptr(md.cutab[fileno])
+	if i >= uintptr(h.nfiles) {
+		return "?"
+	}
+	slot := (*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + (h.nnames+i)*goarch.PtrSize))
+	if p := atomic.Loaduintptr(slot); p != 0 {
+		return compactName(p)
+	}
+	if s := decodeName(md.filetab, i, slot); s != "" {
+		return s
+	}
+	return "?"
+}
+
+// decodeName decodes name i of tab, a table of names in the form of the
+// function names, publishes it in slot unless another decoder has, and
+// returns it, or "" for a table it cannot read.
+func decodeName(tab []byte, i uintptr, slot *uintptr) string {
 	b := i / abi.CompactNameBlock
 	first := b * abi.CompactNameBlock
 	if 4+4*b+4 > uintptr(len(tab)) {
@@ -475,7 +500,6 @@ func (md *moduledata) decodeName(i uintptr) string {
 			need = s
 		}
 	}
-	slot := (*uintptr)(unsafe.Pointer(md.noptrbss + h.namesOffset + i*goarch.PtrSize))
 	atomic.Casuintptr(slot, 0, mem)
 	return compactName(atomic.Loaduintptr(slot))
 }
