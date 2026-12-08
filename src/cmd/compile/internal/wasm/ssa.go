@@ -215,7 +215,8 @@ func ssaGenBlock(s *ssagen.State, b, next *ssa.Block) {
 	}
 
 	// Entry point for the next block. Used by the JMP in goToBlock.
-	s.Prog(wasm.ARESUMEPOINT)
+	p := s.Prog(wasm.ARESUMEPOINT)
+	p.Mark = wasm.BlockStart
 
 	if s.OnWasmStackSkipped != 0 {
 		panic("wasm: bad stack")

@@ -151,6 +151,7 @@ var (
 	morestack             *obj.LSym
 	morestackNoCtxt       *obj.LSym
 	sigpanic              *obj.LSym
+	deferreturn           *obj.LSym
 	wasm_pc_f_loop_export *obj.LSym
 	runtimeNotInitialized *obj.LSym
 	wasmPushRetAddr       *obj.LSym
@@ -168,6 +169,9 @@ const (
 	// SlotBase marks a Get of SP that is the address of a store naming a
 	// parameter or local, which adds the offset of that to SP.
 	SlotBase = 1 << 3
+	// BlockStart marks a resume point that only starts a basic block,
+	// which only jumps to the block need: see preprocess.
+	BlockStart = 1 << 4
 )
 
 const (
@@ -182,6 +186,7 @@ func instinit(ctxt *obj.Link) {
 	morestack = ctxt.Lookup("runtime.morestack")
 	morestackNoCtxt = ctxt.Lookup("runtime.morestack_noctxt")
 	sigpanic = ctxt.LookupABI("runtime.sigpanic", obj.ABIInternal)
+	deferreturn = ctxt.LookupABI("runtime.deferreturn", obj.ABIInternal)
 	wasm_pc_f_loop_export = ctxt.Lookup("wasm_pc_f_loop_export")
 	runtimeNotInitialized = ctxt.Lookup("runtime.notInitialized")
 	wasmPushRetAddr = ctxt.Lookup("wasm_push_retaddr")
@@ -316,15 +321,61 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		pMorestack = appendp(p, ARESUMEPOINT)
 	}
 
+	// A resume point that only starts a basic block is needed only by the
+	// jumps to the block. A jump back enters the block through the
+	// BrTable, so the resume point gets a PC and a table entry as others
+	// do. A jump forward branches out of the Block that the resume point
+	// ends, so if jumps only forward reach it, the resume point is just an
+	// End. If none reach it, it goes.
+	const jumpedForward, jumpedBack = 1, 2
+	jumped := make(map[*obj.Prog]uint8)
+	region := make(map[*obj.Prog]int) // number of resume points before jumps and their targets
+	{
+		jumps := make(map[*obj.Prog][]int)
+		i := 0
+		for p := s.Func().Text; p != nil; p = p.Link {
+			if p.As == obj.AJMP && p.To.Type == obj.TYPE_BRANCH {
+				t := p.To.Val.(*obj.Prog)
+				jumps[t] = append(jumps[t], i)
+				region[p], region[t] = 0, 0
+			}
+			i++
+		}
+		i = 0
+		var start *obj.Prog
+		for p := s.Func().Text; p != nil; p = p.Link {
+			if p.As == ARESUMEPOINT {
+				start = p
+			}
+			if p.As == obj.ACALL && p.To.Sym == deferreturn && start != nil {
+				// A recovered panic resumes at the call to deferreturn,
+				// which may follow the resume point that ends the last block.
+				jumped[start] |= jumpedBack
+			}
+			if start != nil {
+				for _, j := range jumps[p] {
+					if j >= i {
+						jumped[start] |= jumpedBack
+					} else {
+						jumped[start] |= jumpedForward
+					}
+				}
+			}
+			i++
+		}
+	}
+
 	// Introduce resume points for CALL instructions
 	// and collect other explicit resume points.
 	numResumePoints := 0
+	numEntries := 0 // resume points that the BrTable enters
 	explicitBlockDepth := 0
 	pc := int64(0) // pc is only incremented when necessary, this avoids bloat of the BrTable instruction
 	var tableIdxs []uint64
 	tablePC := int64(0)
 	base := ctxt.PosTable.Pos(s.Func().Text.Pos).Base()
-	for p := s.Func().Text; p != nil; p = p.Link {
+	var prev *obj.Prog
+	for p := s.Func().Text; p != nil; prev, p = p, p.Link {
 		prevBase := base
 		base = ctxt.PosTable.Pos(p.Pos).Base()
 		switch p.As {
@@ -341,13 +392,21 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if explicitBlockDepth != 0 {
 				panic("RESUME can only be used on toplevel")
 			}
+			if p.Mark&BlockStart != 0 && jumped[p] == 0 {
+				prev.Link = p.Link
+				p, base = prev, prevBase
+				continue
+			}
 			p.As = AEnd
 			for tablePC <= pc {
 				tableIdxs = append(tableIdxs, uint64(numResumePoints))
 				tablePC++
 			}
 			numResumePoints++
-			pc++
+			if p.Mark&BlockStart == 0 || jumped[p]&jumpedBack != 0 {
+				numEntries++
+				pc++
+			}
 
 		case obj.ACALL:
 			if explicitBlockDepth != 0 {
@@ -357,6 +416,9 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		}
 
 		p.Pc = pc
+		if _, ok := region[p]; ok {
+			region[p] = numResumePoints
+		}
 
 		// Increase pc whenever some pc-value table needs a new entry. Don't increase it
 		// more often to avoid bloat of the BrTable instruction.
@@ -433,10 +495,6 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		p = appendp(p, AEnd)
 	}
 
-	resumeIdx := func(p *obj.Prog) uint64 {
-		return tableIdxs[min(p.Pc, int64(len(tableIdxs)-1))] // the last entry is the default
-	}
-
 	// record the branches targeting the entry loop and the unwind exit,
 	// their targets will be filled in later
 	var entryPointLoopBranches []*obj.Prog
@@ -461,7 +519,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if jmp.To.Type == obj.TYPE_BRANCH {
 				// jump to basic block
 				target := jmp.To.Val.(*obj.Prog)
-				if idx, here := resumeIdx(target), resumeIdx(p); idx > here {
+				if idx, here := region[target], region[p]; idx > here {
 					// Branch out of the currentExplicitDepth explicit blocks,
 					// then over the idx-here-1 resume points before the target.
 					p = appendp(p, ABr, constAddr(int64(currentExplicitDepth)+int64(idx-here-1)))
@@ -782,7 +840,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			return p
 		}
 		if goABI {
-			if numResumePoints == 0 && needMoreStack {
+			if numEntries == 0 && needMoreStack {
 				// morestack enters the function again with a zero
 				// ENTRY, the return address on the stack already.
 				p = appendp(p, AGet, regAddr(REG_ENTRY))
@@ -791,7 +849,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				p = appendp(p, AIf)
 				p = push(p)
 				p = appendp(p, AEnd)
-			} else if numResumePoints == 0 {
+			} else if numEntries == 0 {
 				p = push(p)
 			} else {
 				// Rotated right by one bit, the parameter is the resume
@@ -815,11 +873,12 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				b.To = obj.Addr{Type: obj.TYPE_BRANCH, Val: p}
 			}
 		}
-		if numResumePoints > 0 {
-			// Add Block instructions for resume points and BrTable to jump to selected resume point.
-			for i := 0; i < numResumePoints+1; i++ {
-				p = appendp(p, ABlock)
-			}
+		// Add Block instructions for resume points and BrTable to jump to selected resume point.
+		for i := 0; i < numResumePoints; i++ {
+			p = appendp(p, ABlock)
+		}
+		if numEntries > 0 {
+			p = appendp(p, ABlock)
 			if goABI {
 				// The default target, past the table, pushes the
 				// return address and falls into the entry.
