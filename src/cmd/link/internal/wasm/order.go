@@ -50,7 +50,7 @@ func orderText(ctxt *ld.Link, ldr *loader.Loader) {
 					calls[i]++
 				}
 			case objabi.R_WASMRETADDR:
-				if i, ok := index[r.Sym()]; ok {
+				if i, ok := index[r.Sym()]; ok && !leafCall(ldr, relocs, ri) {
 					rets[i] = append(rets[i], r.Add())
 				}
 			}

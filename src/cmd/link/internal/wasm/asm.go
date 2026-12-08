@@ -234,9 +234,20 @@ func asmb2(ctxt *ld.Link, ldr *loader.Loader) {
 					writeSleb128(wfn, v)
 				case objabi.R_CALL:
 					writeUleb128(wfn, uint64(len(hostImports))+uint64(uint32(uint64(ldr.SymValue(rs))>>16)))
+					if r.Add() > 0 && ldr.IsLeaf(rs) {
+						// A leaf neither moves the stack nor unwinds:
+						// drop its result instead of reloading SP and
+						// checking it (see R_CALL in cmd/internal/obj/wasm).
+						wfn.WriteByte(0x1a) // drop
+						off += int32(r.Add())
+					}
 				case objabi.R_WASMIMPORT:
 					writeUleb128(wfn, uint64(hostImportMap[rs]))
 				case objabi.R_WASMRETADDR:
+					if leafCall(ldr, relocs, ri) {
+						writeSleb128(wfn, 0)
+						break
+					}
 					writeSleb128(wfn, int64(bits.RotateLeft64(uint64(ldr.SymValue(rs)+r.Add()), 1)))
 				default:
 					ldr.Errorf(fn, "bad reloc type %d (%s)", r.Type(), sym.RelocName(ctxt.Arch, r.Type()))
@@ -796,4 +807,15 @@ func fieldsToTypes(fields []obj.WasmField) []byte {
 		}
 	}
 	return b
+}
+
+// leafCall reports whether relocation ri, a return address, is passed to a
+// call of a leaf, which needs none: a leaf keeps no return address (see
+// keepsNoRetAddr in cmd/internal/obj/wasm).
+func leafCall(ldr *loader.Loader, relocs loader.Relocs, ri int) bool {
+	if ri+1 >= relocs.Count() {
+		return false
+	}
+	r, n := relocs.At(ri), relocs.At(ri+1)
+	return n.Type() == objabi.R_CALL && n.Off() == r.Off()+1 && ldr.IsLeaf(n.Sym())
 }

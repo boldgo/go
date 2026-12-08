@@ -919,6 +919,8 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// The caller's SP, the SP delta plus the return address size
 		// above SP, is SP itself.
 		s.Func().Text.Spadj = -8
+		// The linker shortens the calls to s: see R_CALL in assemble.
+		s.Set(obj.AttrLeaf, true)
 	}
 
 	// An If around a Br to an enclosing block is a BrIf.
@@ -1357,6 +1359,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	}
 
 	hasLocalSP := false
+	callRel := -1 // the R_CALL of a call whose BrIf is still to come
 	regVars := [MAXREG - MINREG]*regVar{
 		REG_SP - MINREG:    {true, 0},
 		REG_CTXT - MINREG:  {true, 1},
@@ -1581,6 +1584,11 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				panic("bad Br/BrIf")
 			}
 			writeUleb128(w, uint64(p.To.Offset))
+			if callRel >= 0 {
+				r := &s.R[callRel]
+				r.Add = int64(w.Len()) - int64(r.Off)
+				callRel = -1
+			}
 
 		case ABrTable:
 			idxs := p.To.Val.([]uint64)
@@ -1629,6 +1637,13 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				if hasLocalSP && p.To.Sym != wasmPushRetAddr && !stacklessHelpers[p.To.Sym.Name] && (p.Link == nil || p.Link.As != AReturn) {
 					// The stack may have moved, which changes SP. Update the local SP variable.
 					updateLocalSP(w)
+				}
+				if typ == objabi.R_CALL && p.Link != nil && p.Link.As == ABrIf {
+					// The Add of the R_CALL is the size of what follows the
+					// call up to its BrIf to the unwind exit, for the linker
+					// to replace with a Drop if the callee is a leaf, which
+					// neither moves the stack nor unwinds.
+					callRel = len(s.R) - 1
 				}
 
 			default:

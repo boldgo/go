@@ -1275,6 +1275,12 @@ func (l *Loader) IsNoSplit(i Sym) bool {
 	return l.SymAttr(i)&goobj.SymFlagNoSplit != 0
 }
 
+// IsLeaf reports whether i is a function that its assembler marked as a
+// leaf.
+func (l *Loader) IsLeaf(i Sym) bool {
+	return l.SymAttr(i)&goobj.SymFlagLeaf != 0
+}
+
 // Returns whether this is a Go type symbol.
 func (l *Loader) IsGoType(i Sym) bool {
 	return l.SymAttr(i)&goobj.SymFlagGoType != 0
