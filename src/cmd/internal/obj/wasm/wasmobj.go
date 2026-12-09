@@ -175,6 +175,9 @@ const (
 	// NoReturn marks a call to a function that never returns, but may
 	// unwind the WebAssembly stack. The call needs no resume point.
 	NoReturn = 1 << 5
+	// LoopBlock marks the Loop that preprocess puts around a loop that
+	// no call resumes in, the Blocks in it, and its End.
+	LoopBlock = 1 << 6
 )
 
 const (
@@ -330,32 +333,53 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	// do. A jump forward branches out of the Block that the resume point
 	// ends, so if jumps only forward reach it, the resume point is just an
 	// End. If none reach it, it goes.
-	const jumpedForward, jumpedBack = 1, 2
+	//
+	// A loop that no call resumes in needs no table entry: a Loop around
+	// it takes the jumps back to its header, and Blocks in the Loop take
+	// the jumps forward to its other blocks, which only the loop jumps to.
+	const jumpedForward, jumpedBack, resumed = 1, 2, 4
 	jumped := make(map[*obj.Prog]uint8)
-	region := make(map[*obj.Prog]int) // number of resume points before jumps and their targets
+	index := make(map[*obj.Prog]int)
+	startOf := make(map[*obj.Prog]*obj.Prog) // the resume point that starts the block of a jump target
+	loops := make(map[*obj.Prog]*obj.Prog)   // the Loop after the resume point of a loop header
+	inLoop := make(map[*obj.Prog]bool)       // resume points in Loops
+	blockOf := make(map[*obj.Prog]*obj.Prog) // the Block that a resume point ends
+	targets := make(map[*obj.Prog]bool)
 	{
+		var progs []*obj.Prog
+		var depths []int // number of explicit blocks around each instruction
 		jumps := make(map[*obj.Prog][]int)
-		i := 0
+		depth := 0
 		for p := s.Func().Text; p != nil; p = p.Link {
+			index[p] = len(progs)
+			progs = append(progs, p)
+			depths = append(depths, depth)
+			switch p.As {
+			case ABlock, ALoop, AIf:
+				depth++
+			case AEnd:
+				depth--
+			}
 			if p.As == obj.AJMP && p.To.Type == obj.TYPE_BRANCH {
 				t := p.To.Val.(*obj.Prog)
-				jumps[t] = append(jumps[t], i)
-				region[p], region[t] = 0, 0
+				jumps[t] = append(jumps[t], index[p])
+				targets[t] = true
 			}
-			i++
 		}
-		i = 0
+		sources := make(map[*obj.Prog][]int) // jumps to the block of a resume point
 		var start *obj.Prog
-		for p := s.Func().Text; p != nil; p = p.Link {
+		for i, p := range progs {
 			if p.As == ARESUMEPOINT {
 				start = p
 			}
 			if p.As == obj.ACALL && p.To.Sym == deferreturn && start != nil {
 				// A recovered panic resumes at the call to deferreturn,
 				// which may follow the resume point that ends the last block.
-				jumped[start] |= jumpedBack
+				jumped[start] |= resumed
 			}
-			if start != nil {
+			if start != nil && len(jumps[p]) > 0 {
+				startOf[p] = start
+				sources[start] = append(sources[start], jumps[p]...)
 				for _, j := range jumps[p] {
 					if j >= i {
 						jumped[start] |= jumpedBack
@@ -364,14 +388,107 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					}
 				}
 			}
-			i++
+		}
+
+		// A loop runs from its header up to the first instruction outside
+		// explicit blocks after the last jump back to the header.
+		type loop struct{ start, end int }
+		cands := make(map[*obj.Prog]loop)
+		for _, r := range progs {
+			if r.As != ARESUMEPOINT || r.Mark&BlockStart == 0 || jumped[r]&jumpedBack == 0 || jumped[r]&resumed != 0 {
+				continue
+			}
+			last := 0
+			for _, j := range sources[r] {
+				last = max(last, j)
+			}
+			end := last + 1
+			for end < len(progs) && depths[end] != 0 {
+				end++
+			}
+			cands[r] = loop{index[r], end}
+		}
+		within := func(l loop) bool {
+			for _, p := range progs[l.start+1 : l.end] {
+				switch {
+				case p.As == obj.ACALL && p.Mark&NoReturn == 0,
+					p.As == ARESUMEPOINT && (p.Mark&BlockStart == 0 || jumped[p]&resumed != 0):
+					return false
+				case p.As == ARESUMEPOINT:
+					for _, j := range sources[p] {
+						if j < l.start || j >= l.end {
+							return false
+						}
+					}
+					if jumped[p]&jumpedBack != 0 {
+						if inner, ok := cands[p]; !ok || inner.end > l.end {
+							return false
+						}
+					}
+				}
+			}
+			return true
+		}
+		for changed := true; changed; {
+			changed = false
+			for _, r := range progs {
+				if l, ok := cands[r]; ok && !within(l) {
+					delete(cands, r)
+					changed = true
+				}
+			}
+		}
+
+		var headers []*obj.Prog
+		for _, r := range progs {
+			if _, ok := cands[r]; ok {
+				headers = append(headers, r)
+				jumped[r] &^= jumpedBack
+				lp := obj.Appendp(r, newprog)
+				lp.As = ALoop
+				lp.Mark = LoopBlock
+				loops[r] = lp
+			}
+		}
+		for _, p := range progs {
+			if p.As != ARESUMEPOINT {
+				continue
+			}
+			var in *obj.Prog // the innermost loop around p
+			for _, r := range headers {
+				if l := cands[r]; l.start < index[p] && index[p] < l.end && (in == nil || l.start > cands[in].start) {
+					in = r
+				}
+			}
+			if in == nil {
+				continue
+			}
+			inLoop[p] = true
+			if jumped[p] != 0 {
+				// Inserted in order after the Loop, the Blocks of the
+				// later resume points are around those of the earlier.
+				b := obj.Appendp(loops[in], newprog)
+				b.As = ABlock
+				b.Mark = LoopBlock
+				blockOf[p] = b
+			}
+		}
+		for _, r := range headers {
+			// Inserted in order after the same instruction, the End of an
+			// inner loop comes before that of the loop around it.
+			e := obj.Appendp(progs[cands[r].end-1], newprog)
+			e.As = AEnd
+			e.Mark = LoopBlock
 		}
 	}
 
 	// Introduce resume points for CALL instructions
 	// and collect other explicit resume points.
 	numResumePoints := 0
-	numEntries := 0 // resume points that the BrTable enters
+	numEntries := 0                          // resume points that the BrTable enters
+	var blocks []*obj.Prog                   // the Blocks of the resume points outside Loops
+	var last *obj.Prog                       // the resume point before p
+	segment := make(map[*obj.Prog]*obj.Prog) // last for jumps and their targets
 	explicitBlockDepth := 0
 	pc := int64(0) // pc is only incremented when necessary, this avoids bloat of the BrTable instruction
 	var tableIdxs []uint64
@@ -383,9 +500,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		base = ctxt.PosTable.Pos(p.Pos).Base()
 		switch p.As {
 		case ABlock, ALoop, AIf:
-			explicitBlockDepth++
+			if p.Mark&LoopBlock == 0 {
+				explicitBlockDepth++
+			}
 
 		case AEnd:
+			if p.Mark&LoopBlock != 0 {
+				break
+			}
 			if explicitBlockDepth == 0 {
 				panic("End without block")
 			}
@@ -407,12 +529,21 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				continue
 			}
 			p.As = AEnd
+			last = p
+			if inLoop[p] {
+				break // the End of its Block in the Loop
+			}
+			b := newprog()
+			b.As = ABlock
+			b.Pos = s.Func().Text.Pos
+			blockOf[p] = b
+			blocks = append(blocks, b)
 			for tablePC <= pc {
 				tableIdxs = append(tableIdxs, uint64(numResumePoints))
 				tablePC++
 			}
 			numResumePoints++
-			if p.Mark&BlockStart == 0 || jumped[p]&jumpedBack != 0 {
+			if p.Mark&BlockStart == 0 || jumped[p]&(jumpedBack|resumed) != 0 {
 				numEntries++
 				pc++
 			}
@@ -425,8 +556,8 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		}
 
 		p.Pc = pc
-		if _, ok := region[p]; ok {
-			region[p] = numResumePoints
+		if targets[p] || p.As == obj.AJMP && p.To.Type == obj.TYPE_BRANCH {
+			segment[p] = last
 		}
 
 		// Increase pc whenever some pc-value table needs a new entry. Don't increase it
@@ -509,18 +640,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	// their targets will be filled in later
 	var entryPointLoopBranches []*obj.Prog
 	var unwindExitBranches []*obj.Prog
-	currentExplicitDepth := 0
 	for p := s.Func().Text; p != nil; p = p.Link {
-		switch p.As {
-		case ABlock, ALoop, AIf:
-			currentExplicitDepth++
-		case AEnd:
-			// A resume point is an End at depth 0. Its Block is added later.
-			if currentExplicitDepth > 0 {
-				currentExplicitDepth--
-			}
-		}
-
 		switch p.As {
 		case obj.AJMP:
 			jmp := *p
@@ -529,10 +649,16 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if jmp.To.Type == obj.TYPE_BRANCH {
 				// jump to basic block
 				target := jmp.To.Val.(*obj.Prog)
-				if idx, here := region[target], region[p]; idx > here {
-					// Branch out of the currentExplicitDepth explicit blocks,
-					// then over the idx-here-1 resume points before the target.
-					p = appendp(p, ABr, constAddr(int64(currentExplicitDepth)+int64(idx-here-1)))
+				r := startOf[target]
+				if lp := loops[r]; lp != nil && index[p] >= index[r] {
+					// A jump back in a Loop.
+					p = appendp(p, ABr, obj.Addr{Type: obj.TYPE_BRANCH, Val: lp})
+					break
+				}
+				if t := segment[target]; t != nil && t != segment[p] && index[target] > index[p] {
+					// A jump forward branches out of the Block that the
+					// resume point before the target ends.
+					p = appendp(p, ABr, obj.Addr{Type: obj.TYPE_BRANCH, Val: blockOf[t]})
 					break
 				}
 				p = appendp(p, AI32Const, constAddr(target.Pc))
@@ -884,8 +1010,11 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 		}
 		// Add Block instructions for resume points and BrTable to jump to selected resume point.
-		for i := 0; i < numResumePoints; i++ {
-			p = appendp(p, ABlock)
+		for i := len(blocks) - 1; i >= 0; i-- {
+			b := blocks[i]
+			b.Link = p.Link
+			p.Link = b
+			p = b
 		}
 		if numEntries > 0 {
 			p = appendp(p, ABlock)
@@ -934,11 +1063,18 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			continue
 		}
 		br := p.Link
-		if br == nil || br.As != ABr || br.To.Type != obj.TYPE_CONST || br.To.Offset < 1 || br.Link == nil || br.Link.As != AEnd {
+		if br == nil || br.As != ABr || br.Link == nil || br.Link.As != AEnd {
+			continue
+		}
+		switch {
+		case br.To.Type == obj.TYPE_CONST && br.To.Offset >= 1:
+			p.To = constAddr(br.To.Offset - 1)
+		case br.To.Type == obj.TYPE_BRANCH:
+			p.To = br.To
+		default:
 			continue
 		}
 		p.As = ABrIf
-		p.To = constAddr(br.To.Offset - 1)
 		p.Link = br.Link.Link
 	}
 
