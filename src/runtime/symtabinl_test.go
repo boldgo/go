@@ -27,6 +27,16 @@ func XTestInlineUnwinder(t TestingT) {
 		"tiuInlined2:7 tiuTest:11":               0,
 		"tiuTest:12":                             0,
 	}
+	if GOARCH == "wasm" {
+		// On wasm, only the PCs that the runtime can see have their own
+		// entries in the tables: those of calls, of which tiuTest has
+		// none, and of inline marks.
+		want = map[string]int{
+			"tiuTest:10":               0,
+			"tiuInlined2:6 tiuTest:11": 0,
+			"tiuTest:11":               0,
+		}
+	}
 	wantStart := map[string]int{
 		"tiuInlined1": 2,
 		"tiuInlined2": 5,

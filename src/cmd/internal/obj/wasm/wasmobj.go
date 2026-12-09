@@ -495,11 +495,8 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	pc := int64(0) // pc is only incremented when necessary, this avoids bloat of the BrTable instruction
 	var tableIdxs []uint64
 	tablePC := int64(0)
-	base := ctxt.PosTable.Pos(s.Func().Text.Pos).Base()
 	var prev *obj.Prog
 	for p := s.Func().Text; p != nil; prev, p = p, p.Link {
-		prevBase := base
-		base = ctxt.PosTable.Pos(p.Pos).Base()
 		switch p.As {
 		case ABlock, ALoop, AIf:
 			if p.Mark&LoopBlock == 0 {
@@ -527,7 +524,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 			if p.Mark&BlockStart != 0 && jumped[p] == 0 {
 				prev.Link = p.Link
-				p, base = prev, prevBase
+				p = prev
 				continue
 			}
 			p.As = AEnd
@@ -558,16 +555,24 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			appendp(p, ARESUMEPOINT).Mark = p.Mark & NoReturn
 		}
 
+		if pc == 0 && ctxt.PosTable.Pos(p.Pos).Base().InliningIndex() >= 0 {
+			// The entry PC is the function's own, not that of a function
+			// inlined into it, which its code there would make it be if
+			// last (go.dev/issue/58300).
+			pc++
+		}
 		p.Pc = pc
 		if targets[p] || p.As == obj.AJMP && p.To.Type == obj.TYPE_BRANCH {
 			segment[p] = last
 		}
 
-		// Increase pc whenever some pc-value table needs a new entry. Don't increase it
-		// more often to avoid bloat of the BrTable instruction.
-		// The "base != prevBase" condition detects inlined instructions. They are an
-		// implicit call, so entering and leaving this section affects the stack trace.
-		if p.As == ACALLNORESUME || p.As == obj.ANOP && p.Mark&NoReturn == 0 || p.As == ANop || p.Spadj != 0 || base != prevBase {
+		// Increase pc whenever some pc-value table needs a new entry at a PC
+		// that the runtime can see: that of a call, which is the last
+		// instruction at its PC, and so gives it its line and inlining,
+		// and of a Nop, an inline mark's, say. Don't increase it more
+		// often to keep the pc-value tables small: nothing runs at a PC
+		// but a resume point.
+		if p.As == ACALLNORESUME || p.As == obj.ANOP && p.Mark&NoReturn == 0 || p.As == ANop || p.Spadj != 0 {
 			pc++
 			if p.To.Sym == sigpanic {
 				// The panic stack trace expects the PC at the call of sigpanic,
