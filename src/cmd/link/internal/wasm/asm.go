@@ -260,6 +260,8 @@ func asmb2(ctxt *ld.Link, ldr *loader.Loader) {
 		typ := uint32(0)
 		if sig, ok := wasmFuncTypes[ldr.SymName(fn)]; ok {
 			typ = lookupType(sig, &types)
+		} else if wasm.BoundsPanics[ldr.SymName(fn)] {
+			typ = lookupType(&wasmFuncType{Params: []byte{I64, I64, I64}, Results: []byte{I32}}, &types) // x, y, return address
 		}
 		if s := ldr.WasmTypeSym(fn); s != 0 {
 			var o obj.WasmFuncType

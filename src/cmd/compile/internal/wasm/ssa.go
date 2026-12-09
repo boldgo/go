@@ -302,6 +302,14 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 			base.WarnfAt(v.Pos, "generated nil check")
 		}
 
+	case ssaop.OpWasmLoweredPanicBounds:
+		getValue64(s, v.Args[0])
+		getValue64(s, v.Args[1])
+		p := s.Prog(obj.ACALL)
+		p.To = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: ssagen.BoundsCheckFunc[v.AuxInt]}
+		p.Mark = wasm.NoReturn
+		s.UseArgs(16) // where the function stores x and y for the Go function it calls
+
 	case ssaop.OpWasmLoweredWB:
 		p := s.Prog(wasm.ACall)
 		// AuxInt encodes how many buffer entries we need.

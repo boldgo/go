@@ -1039,6 +1039,9 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpOrUint8x16:
 		v.Op = ssaop.OpWasmV128Or
 		return true
+	case ssaop.OpPanicBounds:
+		v.Op = ssaop.OpWasmLoweredPanicBounds
+		return true
 	case ssaop.OpPopCount16:
 		return rewriteValue_OpPopCount16(v)
 	case ssaop.OpPopCount32:

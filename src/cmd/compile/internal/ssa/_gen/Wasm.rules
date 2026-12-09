@@ -348,6 +348,7 @@
 (IsInBounds ...) => (I64LtU ...)
 (IsSliceInBounds ...) => (I64LeU ...)
 (NilCheck ...) => (LoweredNilCheck ...)
+(PanicBounds ...) => (LoweredPanicBounds ...)
 (GetClosurePtr ...) => (LoweredGetClosurePtr ...)
 (GetCallerPC ...) => (LoweredGetCallerPC ...)
 (GetCallerSP ...) => (LoweredGetCallerSP ...)

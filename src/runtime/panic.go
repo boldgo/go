@@ -103,8 +103,9 @@ func panicCheck2(err string) {
 // these (they always look like they're called from the runtime).
 // Hence, for these, we just check for clearly bad runtime conditions.
 //
-// The goPanic{Index,Slice} functions are only used by wasm. All the other architectures
-// use panic{Bounds,Extend} in assembly, which then call to panicBounds{64,32,32X}.
+// The goPanic{Index,Slice} functions are only used by wasm, called from
+// panic{Index,Slice} in assembly. All the other architectures use
+// panic{Bounds,Extend} in assembly, which then call to panicBounds{64,32,32X}.
 
 // failures in the comparisons for s[x], 0 <= x < y (y == len(s))
 //

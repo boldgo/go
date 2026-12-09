@@ -594,7 +594,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	// shifted left, plus the PC in the segment, and pass the BrTable the
 	// segment, so that it needs an entry per segment instead of per PC.
 	// The runtime computes PCs in assembly functions, which keep theirs.
-	goABI := !notUsePC_B[s.Name] && s.Func().WasmExport == nil && !noRetAddr
+	goABI := !notUsePC_B[s.Name] && !BoundsPanics[s.Name] && s.Func().WasmExport == nil && !noRetAddr
 	segShift := 0
 	if goABI && numEntries > 0 && !ctxt.IsAsm {
 		var longest int64
@@ -1175,6 +1175,31 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	}
 }
 
+// BoundsPanics are the functions that code calls when a bounds check
+// fails. They take the two values that failed it as Wasm parameters,
+// then the return address, and so need no stores of them at each check:
+// they store them as the arguments of the Go function that panics and
+// call it with the return address, as if the code had.
+var BoundsPanics = map[string]bool{
+	"runtime.panicIndex":        true,
+	"runtime.panicIndexU":       true,
+	"runtime.panicSliceAlen":    true,
+	"runtime.panicSliceAlenU":   true,
+	"runtime.panicSliceAcap":    true,
+	"runtime.panicSliceAcapU":   true,
+	"runtime.panicSliceB":       true,
+	"runtime.panicSliceBU":      true,
+	"runtime.panicSlice3Alen":   true,
+	"runtime.panicSlice3AlenU":  true,
+	"runtime.panicSlice3Acap":   true,
+	"runtime.panicSlice3AcapU":  true,
+	"runtime.panicSlice3B":      true,
+	"runtime.panicSlice3BU":     true,
+	"runtime.panicSlice3C":      true,
+	"runtime.panicSlice3CU":     true,
+	"runtime.panicSliceConvert": true,
+}
+
 // stacklessHelpers are functions that a Call leaves the Go stack to.
 var stacklessHelpers = map[string]bool{
 	"runtime.wasmDiv":    true,
@@ -1621,6 +1646,10 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// no locals
 		useAssemblyRegMap()
 	default:
+		if BoundsPanics[s.Name] {
+			useAssemblyRegMap()
+			break
+		}
 		if s.Func().WasmExport != nil {
 			// no local SP, not following Go calling convention
 			useAssemblyRegMap()
