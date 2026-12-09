@@ -1770,6 +1770,11 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			// ignore
 			continue
 
+		case ANop:
+			// What a Nop is for is its PC, an inline mark's, say, which
+			// needs no code, as nothing runs at a PC but a resume point.
+			continue
+
 		case AV128Const:
 			writeOpcode(w, AV128Const)
 			// Despite what the spec implies, this is the format of a 128-bit constant.
