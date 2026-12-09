@@ -14,6 +14,7 @@ import (
 	"internal/abi"
 	"io"
 	"math"
+	"math/bits"
 )
 
 var Register = map[string]int16{
@@ -487,6 +488,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	numResumePoints := 0
 	numEntries := 0                          // resume points that the BrTable enters
 	var blocks []*obj.Prog                   // the Blocks of the resume points outside Loops
+	segments := []int64{0}                   // the PCs that the BrTable enters
 	var last *obj.Prog                       // the resume point before p
 	segment := make(map[*obj.Prog]*obj.Prog) // last for jumps and their targets
 	explicitBlockDepth := 0
@@ -546,6 +548,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if p.Mark&BlockStart == 0 || jumped[p]&(jumpedBack|resumed) != 0 {
 				numEntries++
 				pc++
+				segments = append(segments, pc)
 			}
 
 		case obj.ACALL:
@@ -579,6 +582,42 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	s.Size = pc + 1
 	if pc >= 1<<16 {
 		ctxt.Diag("function too big: %s exceeds 65536 blocks", s)
+	}
+
+	// The PCs of a segment, from a PC that the BrTable enters to the
+	// next, all go to the same resume point. Number them as the segment,
+	// shifted left, plus the PC in the segment, and pass the BrTable the
+	// segment, so that it needs an entry per segment instead of per PC.
+	// The runtime computes PCs in assembly functions, which keep theirs.
+	goABI := !notUsePC_B[s.Name] && s.Func().WasmExport == nil && !noRetAddr
+	segShift := 0
+	if goABI && numEntries > 0 && !ctxt.IsAsm {
+		var longest int64
+		for i, start := range segments {
+			end := pc + 1
+			if i+1 < len(segments) {
+				end = segments[i+1]
+			}
+			longest = max(longest, end-start)
+		}
+		segShift = bits.Len64(uint64(longest - 1))
+		if segShift > 0 && len(segments)<<segShift <= 1<<16 {
+			seg := 0
+			for p := s.Func().Text; p != nil; p = p.Link {
+				for seg+1 < len(segments) && p.Pc >= segments[seg+1] {
+					seg++
+				}
+				p.Pc = int64(seg)<<segShift | (p.Pc - segments[seg])
+			}
+			idxs := make([]uint64, len(segments))
+			for i, start := range segments {
+				idxs[i] = tableIdxs[start]
+			}
+			tableIdxs = idxs
+			s.Size = int64(len(segments)) << segShift
+		} else {
+			segShift = 0
+		}
 	}
 
 	if needMoreStack {
@@ -661,7 +700,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 					p = appendp(p, ABr, obj.Addr{Type: obj.TYPE_BRANCH, Val: blockOf[t]})
 					break
 				}
-				p = appendp(p, AI32Const, constAddr(target.Pc))
+				p = appendp(p, AI32Const, constAddr(target.Pc>>segShift))
 				p = appendp(p, ASet, regAddr(REG_PC_B)) // write next basic block to PC_B
 				p = appendp(p, ABr)                     // jump to beginning of entryPointLoop
 				entryPointLoopBranches = append(entryPointLoopBranches, p)
@@ -967,7 +1006,6 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// runtime's entry code passes zero, the entry of a function with
 		// resume points, to have the word at 0(SP) taken as the return
 		// address where it need not be one.
-		goABI := !notUsePC_B[s.Name] && s.Func().WasmExport == nil && !noRetAddr
 		push := func(p *obj.Prog) *obj.Prog {
 			p = appendp(p, AGet, regAddr(REG_ENTRY))
 			p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmPushRetAddr})
@@ -989,11 +1027,16 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				p = push(p)
 			} else {
 				// Rotated right by one bit, the parameter is the resume
-				// point, or, if odd, beyond the table below.
+				// point, or, if odd, beyond the table below, even when
+				// shifted to its segment.
 				p = appendp(p, AGet, regAddr(REG_ENTRY))
 				p = appendp(p, AI32WrapI64)
 				p = appendp(p, AI32Const, constAddr(1))
 				p = appendp(p, AI32Rotr)
+				if segShift > 0 {
+					p = appendp(p, AI32Const, constAddr(int64(segShift)))
+					p = appendp(p, AI32ShrU)
+				}
 				p = appendp(p, ASet, regAddr(REG_PC_B))
 			}
 		}
