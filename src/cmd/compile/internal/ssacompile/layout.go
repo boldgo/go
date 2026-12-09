@@ -5,6 +5,8 @@
 package ssacompile
 
 import (
+	"container/heap"
+
 	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/ssa/block"
 )
@@ -14,6 +16,148 @@ import (
 // in which those blocks will appear in the assembly output.
 func layout(f *ssa.Func) {
 	f.Blocks = layoutOrder(f)
+	if f.Config.Arch == "wasm" {
+		f.Blocks = wasmLayoutOrder(f, f.Blocks)
+	}
+}
+
+// wasmLayoutOrder reorders the blocks of f for WebAssembly, where a jump
+// back enters its target through the BrTable at the start of the
+// function, unless it is the jump back of a loop that the assembler puts
+// a WebAssembly loop around. It puts each block after its predecessors,
+// except a loop header after those in its loop, and the blocks of a loop
+// together after its header, so that only loops jump back. Otherwise it
+// keeps the order of layoutOrder.
+func wasmLayoutOrder(f *ssa.Func, order []*ssa.Block) []*ssa.Block {
+	ln := f.Loopnest()
+	if ln.HasIrreducible {
+		return order
+	}
+	in := func(b *ssa.Block, l *ssa.Loop) bool {
+		for x := ln.B2L[b.ID]; x != nil; x = x.Outer {
+			if x == l {
+				return true
+			}
+		}
+		return false
+	}
+	back := func(b, c *ssa.Block) bool { // whether b to c is a jump back
+		l := ln.B2L[c.ID]
+		return l != nil && l.Header == c && in(b, l)
+	}
+	// region is the loop that b goes in: its loop, or the loop around it
+	// for a header.
+	region := func(b *ssa.Block) *ssa.Loop {
+		l := ln.B2L[b.ID]
+		if l != nil && l.Header == b {
+			return l.Outer
+		}
+		return l
+	}
+
+	prio := f.Cache.AllocIntSlice(f.NumBlocks())
+	defer f.Cache.FreeIntSlice(prio)
+	for i, b := range order {
+		prio[b.ID] = i
+	}
+	waiting := f.Cache.AllocIntSlice(f.NumBlocks()) // predecessors to place first
+	defer f.Cache.FreeIntSlice(waiting)
+	left := make(map[*ssa.Loop]int) // blocks of a loop to place
+	for _, b := range order {
+		for x := ln.B2L[b.ID]; x != nil; x = x.Outer {
+			left[x]++
+		}
+		for _, e := range b.Succs {
+			if !back(b, e.B) {
+				waiting[e.B.ID]++
+			}
+		}
+	}
+	ready := make(map[*ssa.Loop]*blocksByPrio) // by region
+	add := func(b *ssa.Block) {
+		r := region(b)
+		if ready[r] == nil {
+			ready[r] = &blocksByPrio{prio: prio}
+		}
+		heap.Push(ready[r], b)
+	}
+
+	for _, b := range order[1:] {
+		if waiting[b.ID] == 0 {
+			add(b)
+		}
+	}
+
+	out := make([]*ssa.Block, 0, len(order))
+	placed := f.Cache.AllocBoolSlice(f.NumBlocks())
+	defer f.Cache.FreeBoolSlice(placed)
+	loops := []*ssa.Loop{nil} // the loops being placed
+	next := order[0]
+	for {
+		out = append(out, next)
+		placed[next.ID] = true
+		b := next
+		if l := ln.B2L[b.ID]; l != nil && l.Header == b {
+			loops = append(loops, l)
+		}
+		for x := ln.B2L[b.ID]; x != nil; x = x.Outer {
+			left[x]--
+		}
+		for len(loops) > 1 && left[loops[len(loops)-1]] == 0 {
+			loops = loops[:len(loops)-1]
+		}
+		var likely *ssa.Block
+		switch {
+		case b.Likely == ssa.BranchLikely:
+			likely = b.Succs[0].B
+		case b.Likely == ssa.BranchUnlikely:
+			likely = b.Succs[1].B
+		case len(b.Succs) == 1:
+			likely = b.Succs[0].B
+		}
+		for _, e := range b.Succs {
+			if c := e.B; !back(b, c) {
+				waiting[c.ID]--
+				if waiting[c.ID] == 0 {
+					add(c)
+				}
+			}
+		}
+		if len(out) == len(order) {
+			break
+		}
+		r := loops[len(loops)-1]
+		if likely != nil && region(likely) == r && waiting[likely.ID] == 0 && !placed[likely.ID] {
+			next = likely // left in ready, which skips placed blocks
+			continue
+		}
+		next = nil
+		for h := ready[r]; next == nil && h != nil && h.Len() > 0; {
+			if b := heap.Pop(h).(*ssa.Block); !placed[b.ID] {
+				next = b
+			}
+		}
+		if next == nil {
+			return order // not a loop nest after all
+		}
+	}
+	return out
+}
+
+// blocksByPrio is a heap of blocks, the one of least prio first.
+type blocksByPrio struct {
+	a    []*ssa.Block
+	prio []int // by block ID
+}
+
+func (h *blocksByPrio) Len() int           { return len(h.a) }
+func (h *blocksByPrio) Less(i, j int) bool { return h.prio[h.a[i].ID] < h.prio[h.a[j].ID] }
+func (h *blocksByPrio) Swap(i, j int)      { h.a[i], h.a[j] = h.a[j], h.a[i] }
+func (h *blocksByPrio) Push(x any)         { h.a = append(h.a, x.(*ssa.Block)) }
+func (h *blocksByPrio) Pop() any {
+	b := h.a[len(h.a)-1]
+	h.a = h.a[:len(h.a)-1]
+	return b
 }
 
 // Register allocation may use a different order which has constraints
