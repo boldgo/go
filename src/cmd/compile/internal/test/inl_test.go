@@ -277,7 +277,7 @@ func TestIntendedInlining(t *testing.T) {
 		want["internal/runtime/sys"] = append(want["internal/runtime/sys"], "TrailingZeros32")
 		want["internal/runtime/sys"] = append(want["internal/runtime/sys"], "Bswap32")
 	}
-	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" || runtime.GOARCH == "loong64" || runtime.GOARCH == "mips" || runtime.GOARCH == "mips64" || runtime.GOARCH == "ppc64" || runtime.GOARCH == "riscv64" || runtime.GOARCH == "s390x" {
+	if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" || runtime.GOARCH == "loong64" || runtime.GOARCH == "mips" || runtime.GOARCH == "mips64" || runtime.GOARCH == "ppc64" || runtime.GOARCH == "riscv64" || runtime.GOARCH == "s390x" || runtime.GOARCH == "wasm" {
 		// internal/runtime/atomic.Loaduintptr is only intrinsified on these platforms.
 		want["runtime"] = append(want["runtime"], "traceAcquire")
 	}

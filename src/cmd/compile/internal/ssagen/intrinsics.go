@@ -784,6 +784,79 @@ func initIntrinsics(cfg *intrinsicBuildConfig) {
 		},
 		sys.AMD64, sys.Loong64, sys.MIPS64, sys.RISCV64)
 
+	// WebAssembly runs Go on one thread, so an atomic operation is the
+	// plain one.
+	wasmLoad := func(t *types.Type) intrinsicBuilder {
+		return func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
+			return s.load(t, s.nilCheck(args[0]))
+		}
+	}
+	wasmStore := func(t *types.Type) intrinsicBuilder {
+		return func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
+			s.store(t, s.nilCheck(args[0]), args[1])
+			return nil
+		}
+	}
+	const wasmNone, wasmOld, wasmNew = 0, 1, 2
+	// wasmUpdate stores op(*ptr, arg), or arg if op is OpInvalid.
+	wasmUpdate := func(t *types.Type, op ssaop.Op, result int) intrinsicBuilder {
+		return func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
+			ptr := s.nilCheck(args[0])
+			old := s.load(t, ptr)
+			new := args[1]
+			if op != ssaop.OpInvalid {
+				new = s.newValue2(op, t, old, new)
+			}
+			s.store(t, ptr, new)
+			switch result {
+			case wasmOld:
+				return old
+			case wasmNew:
+				return new
+			}
+			return nil
+		}
+	}
+	wasmCas := func(t *types.Type, eq ssaop.Op) intrinsicBuilder {
+		return func(s *state, n *ir.CallExpr, args []*ssa.Value) *ssa.Value {
+			ptr := s.nilCheck(args[0])
+			old := s.load(t, ptr)
+			swap := s.newValue2(eq, types.Types[types.TBOOL], old, args[1])
+			s.store(t, ptr, s.newValue3(ssaop.OpCondSelect, t, args[2], old, swap))
+			return swap
+		}
+	}
+	{
+		u8, u32, u64 := types.Types[types.TUINT8], types.Types[types.TUINT32], types.Types[types.TUINT64]
+		for fn, b := range map[string]intrinsicBuilder{
+			"Load8":      wasmLoad(u8),
+			"Load":       wasmLoad(u32),
+			"Load64":     wasmLoad(u64),
+			"Loadp":      wasmLoad(types.Types[types.TUNSAFEPTR]),
+			"Store8":     wasmStore(u8),
+			"Store":      wasmStore(u32),
+			"Store64":    wasmStore(u64),
+			"StorepNoWB": wasmStore(types.Types[types.TUINTPTR]), // no write barrier for a store of a uintptr
+			"Xchg8":      wasmUpdate(u8, ssaop.OpInvalid, wasmOld),
+			"Xchg":       wasmUpdate(u32, ssaop.OpInvalid, wasmOld),
+			"Xchg64":     wasmUpdate(u64, ssaop.OpInvalid, wasmOld),
+			"Xadd":       wasmUpdate(u32, ssaop.OpAdd32, wasmNew),
+			"Xadd64":     wasmUpdate(u64, ssaop.OpAdd64, wasmNew),
+			"And8":       wasmUpdate(u8, ssaop.OpAnd8, wasmNone),
+			"And":        wasmUpdate(u32, ssaop.OpAnd32, wasmNone),
+			"And32":      wasmUpdate(u32, ssaop.OpAnd32, wasmOld),
+			"And64":      wasmUpdate(u64, ssaop.OpAnd64, wasmOld),
+			"Or8":        wasmUpdate(u8, ssaop.OpOr8, wasmNone),
+			"Or":         wasmUpdate(u32, ssaop.OpOr32, wasmNone),
+			"Or32":       wasmUpdate(u32, ssaop.OpOr32, wasmOld),
+			"Or64":       wasmUpdate(u64, ssaop.OpOr64, wasmOld),
+			"Cas":        wasmCas(u32, ssaop.OpEq32),
+			"Cas64":      wasmCas(u64, ssaop.OpEq64),
+		} {
+			addF("internal/runtime/atomic", fn, b, sys.Wasm)
+		}
+	}
+
 	// Aliases for atomic load operations
 	alias("internal/runtime/atomic", "Loadint32", "internal/runtime/atomic", "Load", all...)
 	alias("internal/runtime/atomic", "Loadint64", "internal/runtime/atomic", "Load64", all...)
