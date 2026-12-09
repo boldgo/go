@@ -441,7 +441,14 @@ func typelinksinit() {
 	if firstmoduledata.next == nil {
 		return
 	}
+	typelinksModules()
+}
 
+// typelinksModules is typelinksinit for a program with more than one
+// module, which only one that links Go shared libraries or plugins can
+// be, so that the linker can leave it out of others (see cmd/link's
+// linkFeatures).
+func typelinksModules() {
 	modules := activeModules()
 	prev := modules[0]
 	prevTypelinks := moduleTypelinks(modules[0])

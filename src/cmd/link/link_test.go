@@ -3125,6 +3125,7 @@ func main() { fmt.Println(m["a"]) }
 		"internal/runtime/maps.(*Map).staticGetStr",
 		"runtime.(*moduledata).decodeFunc",
 		"runtime.(*moduledata).inflatedBase",
+		"runtime.typelinksModules",
 	}
 	for i, test := range []struct {
 		flag string

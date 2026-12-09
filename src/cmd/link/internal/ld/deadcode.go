@@ -136,6 +136,12 @@ var linkFeatures = []linkFeature{
 	// traceShuttingDown and a traceLocker's ok gate the calls, and none
 	// holds before StartTrace has run.
 	{usedBy: "runtime.StartTrace", entries: traceEntries()},
+	// Types that modules share, which only a program that links Go
+	// shared libraries or loads plugins has, as only it has more than
+	// one module; firstmoduledata.next gates the calls.
+	{on: func(ctxt *Link) bool { return ctxt.DynlinkingGo() || ctxt.canUsePlugins }, entries: []string{
+		"runtime.typelinksModules",
+	}},
 }
 
 func traceEntries() []string {
