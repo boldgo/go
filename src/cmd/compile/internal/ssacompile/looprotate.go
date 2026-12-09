@@ -29,6 +29,11 @@ import (
 //	  CMPQ ...
 //	  JLT loop
 func loopRotate(f *ssa.Func) {
+	if f.Config.Arch == "wasm" {
+		// The assembler puts a WebAssembly loop around a loop that
+		// begins with its header, which it then enters at the top.
+		return
+	}
 	loopnest := f.Loopnest()
 	if loopnest.HasIrreducible {
 		return
