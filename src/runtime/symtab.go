@@ -952,20 +952,22 @@ func findfunc(pc uintptr) funcInfo {
 		return funcInfo{}
 	}
 
-	x := uintptr(pcOff) + datap.text - datap.minpc // TODO: are datap.text and datap.minpc always equal?
+	e, k := datap.entryOffs()
+	var idx uint32
 	if GOARCH == "wasm" {
-		// On Wasm, pcOff is the function index, whereas the "PC",
-		// relative to datap.text, is function index << 16 + block index.
-		x = uintptr(pcOff)<<16 + datap.text - datap.minpc
-	}
-	b := x / abi.FuncTabBucketSize
-	i := x % abi.FuncTabBucketSize / (abi.FuncTabBucketSize / nsub)
+		// On Wasm, pcOff is the function index, and the func table
+		// holds a function at each, so there is no findfunctab.
+		idx = pcOff - e[0]
+	} else {
+		x := uintptr(pcOff) + datap.text - datap.minpc // TODO: are datap.text and datap.minpc always equal?
+		b := x / abi.FuncTabBucketSize
+		i := x % abi.FuncTabBucketSize / (abi.FuncTabBucketSize / nsub)
 
-	ffb := (*findfuncbucket)(add(unsafe.Pointer(datap.findfunctab), b*unsafe.Sizeof(findfuncbucket{})))
-	idx := ffb.idx + uint32(ffb.subbuckets[i])
+		ffb := (*findfuncbucket)(add(unsafe.Pointer(datap.findfunctab), b*unsafe.Sizeof(findfuncbucket{})))
+		idx = ffb.idx + uint32(ffb.subbuckets[i])
+	}
 
 	// Find the ftab entry.
-	e, k := datap.entryOffs()
 	for e[(idx+1)*k] <= pcOff {
 		idx++
 	}

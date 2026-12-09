@@ -1780,8 +1780,21 @@ func (ctxt *Link) findfunctab(state *pclntab, container loader.Bitmap) {
 	nbuckets := int32((max - min + abi.FuncTabBucketSize - 1) / abi.FuncTabBucketSize)
 
 	size := 4*int64(nbuckets) + int64(n)
+	if ctxt.IsWasm() {
+		// The function table holds each function at its function
+		// index, which the runtime takes from the PC (see findfunc).
+		for _, s := range ctxt.Textp {
+			if !emitPcln(ctxt, s, container) {
+				Errorf("function without a table entry on Wasm: %s", ldr.SymName(s))
+			}
+		}
+		size = 0
+	}
 
 	writeFindFuncTab := func(_ *Link, s loader.Sym) {
+		if size == 0 {
+			return
+		}
 		t := ldr.MakeSymbolUpdater(s)
 
 		indexes := make([]int32, n)
