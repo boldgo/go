@@ -3165,6 +3165,71 @@ func main() { fmt.Println(m["a"]) }
 	}
 }
 
+func TestLinkTracer(t *testing.T) {
+	// The execution tracer stays out of programs that cannot start it.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	for i, test := range []struct {
+		src    string
+		out    string
+		tracer bool
+	}{
+		{`package main
+
+import "fmt"
+
+func main() {
+	done := make(chan bool)
+	go func() { done <- true }()
+	fmt.Println(<-done)
+}
+`, "true\n", false},
+		{`package main
+
+import (
+	"bytes"
+	"fmt"
+	"runtime/trace"
+)
+
+func main() {
+	var b bytes.Buffer
+	if err := trace.Start(&b); err != nil {
+		panic(err)
+	}
+	done := make(chan bool)
+	go func() { done <- true }()
+	<-done
+	trace.Stop()
+	fmt.Println(b.Len() > 0)
+}
+`, "true\n", true},
+	} {
+		srcFile := filepath.Join(tmpdir, fmt.Sprintf("x%d.go", i))
+		if err := os.WriteFile(srcFile, []byte(test.src), 0666); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
+		if out, err := goCmd(t, "build", "-o", exe, srcFile).CombinedOutput(); err != nil {
+			t.Fatalf("build %d failed: %v\n%s", i, err, out)
+		}
+		if out, err := testenv.Command(t, exe).CombinedOutput(); err != nil || string(out) != test.out {
+			t.Fatalf("program %d printed %q, %v; want %q", i, out, err, test.out)
+		}
+		out, err := testenv.Command(t, testenv.GoToolPath(t), "tool", "nm", exe).CombinedOutput()
+		if err != nil {
+			t.Fatalf("go tool nm failed: %v\n%s", err, out)
+		}
+		for _, name := range []string{"runtime.traceAdvance", "runtime.traceLocker.GoCreate"} {
+			if got := bytes.Contains(out, []byte(" "+name+"\n")); got != test.tracer {
+				t.Errorf("program %d: %s in binary: %v, want %v", i, name, got, test.tracer)
+			}
+		}
+	}
+}
+
 func TestWasmCompactPclntab(t *testing.T) {
 	// A wasm program is linked with compact tables unless it asks for
 	// other ones.

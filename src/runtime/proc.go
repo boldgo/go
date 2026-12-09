@@ -5930,7 +5930,9 @@ func sigprof(pc, sp, lr uintptr, gp *g, mp *m) {
 			mp = gp.m
 			pp = gp.m.p.ptr()
 		}
-		traceCPUSample(gprof, mp, pp, stk[:n])
+		if traceEnabled() {
+			traceCPUSample(gprof, mp, pp, stk[:n])
+		}
 	}
 	getg().m.mallocing--
 }

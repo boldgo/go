@@ -132,6 +132,35 @@ var linkFeatures = []linkFeature{
 		"runtime.(*mcache).freeReusableLinks",
 		"runtime.typePointersNilType",
 	}},
+	// The execution tracer, which only StartTrace starts: traceEnabled,
+	// traceShuttingDown and a traceLocker's ok gate the calls, and none
+	// holds before StartTrace has run.
+	{usedBy: "runtime.StartTrace", entries: traceEntries()},
+}
+
+func traceEntries() []string {
+	entries := []string{
+		"runtime.traceAcquireEnabled",
+		"runtime.traceReaderAvailable",
+		"runtime.traceReader",
+		"runtime.traceThreadDestroy",
+		"runtime.traceCPUSample",
+		"runtime.tracePanicAdvance",
+	}
+	for _, m := range []string{
+		"GCActive", "GCDone", "GCMarkAssistDone", "GCMarkAssistStart", "GCStart",
+		"GCSweepDone", "GCSweepSpan", "GCSweepStart",
+		"GoCreate", "GoCreateSyscall", "GoDestroySyscall", "GoEnd", "GoPark",
+		"GoPreempt", "GoSched", "GoStart", "GoStop", "GoSwitch", "GoSysCall",
+		"GoSysExit", "GoUnpark", "Gomaxprocs",
+		"GoroutineStackAlloc", "GoroutineStackExists", "GoroutineStackFree",
+		"HeapAlloc", "HeapGoal", "HeapObjectAlloc", "HeapObjectExists", "HeapObjectFree",
+		"ProcStart", "ProcSteal", "ProcStop",
+		"STWDone", "STWStart", "SpanAlloc", "SpanExists", "SpanFree",
+	} {
+		entries = append(entries, "runtime.traceLocker."+m)
+	}
+	return entries
 }
 
 func withInitImage(*Link) bool { return *flagInitImage != "" }

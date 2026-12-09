@@ -458,6 +458,16 @@ func StopTrace() {
 	traceAdvance(true)
 }
 
+// tracePanicAdvance is traceAdvance(false) for gopanic, which calls it
+// only while tracing, so that the linker can leave the tracer out of a
+// program that cannot start it (see cmd/link's linkFeatures); others
+// call traceAdvance using linkname.
+//
+//go:noinline
+func tracePanicAdvance() {
+	traceAdvance(false)
+}
+
 // traceAdvance moves tracing to the next generation, and cleans up the current generation,
 // ensuring that it's flushed out before returning. If stopTrace is true, it disables tracing
 // altogether instead of advancing to the next generation.

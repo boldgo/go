@@ -866,7 +866,7 @@ func gopanic(e any) {
 	// Currently it would hang. Not handled now because it is very unlikely, and
 	// already unrecoverable.
 	if traceEnabled() {
-		traceAdvance(false)
+		tracePanicAdvance()
 	}
 
 	// ran out of deferred calls - old-school panic now
