@@ -221,6 +221,8 @@ func cgocallback(fn, frame, ctxt uintptr)
 func gogo(buf *gobuf)
 
 func asminit()
+
+//go:linknamestd setg
 func setg(gg *g)
 func breakpoint()
 
@@ -323,6 +325,12 @@ func goexit(neverCallThisFunction)
 // Go supports or seems likely to ever support automatically enforce
 // data dependency ordering.
 func publicationBarrier()
+
+// vzeroupper emits a VZEROUPPER instruction on amd64. It is a compiler
+// intrinsic and must only be called when cpu.X86.HasAVX is true.
+//
+//go:nosplit
+func vzeroupper() {}
 
 //go:linknamestd asmcgocall
 //go:noescape

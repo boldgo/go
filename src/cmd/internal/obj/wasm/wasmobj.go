@@ -12,9 +12,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"internal/abi"
+	"internal/buildcfg"
 	"io"
 	"math"
-	"math/bits"
 )
 
 var Register = map[string]int16{
@@ -99,8 +99,57 @@ var Register = map[string]int16{
 	"ENTRY": REG_ENTRY,
 }
 
-// The index at which to insert special continuation and its block type, for WasmFX extension.
+// GoFuncTypeIndex is the type section index of the Go function signature
+// (PC_B i32) -> (i32). Must match newTypes in cmd/link/internal/wasm.
+const GoFuncTypeIndex = 0
+
+// EmptyFuncTypeIndex is the type section index of the function signature
+// () -> (), used for all tags and as the underlying function type of
+// ContinuationTypeIndex under GOWASM=stackswitch.
+// Must match initStackSwitchingTypes in cmd/link/internal/wasm.
+const EmptyFuncTypeIndex = 1
+
+// ContinuationTypeIndex is the type section index of the continuation type
+// (cont $EmptyFuncTypeIndex) under GOWASM=stackswitch.
+// Must match initStackSwitchingTypes in cmd/link/internal/wasm.
 const ContinuationTypeIndex = 2
+
+// Wasm tag indices declared by the linker under GOWASM=stackswitch. Throw and
+// TryTable take ExitTagIndex as a required constant operand; Suspend takes
+// YieldTagIndex. Must match wasmYieldTag and wasmExitTag in
+// runtime/stackswitch_wasmx.go.
+const (
+	// YieldTagIndex is the index of the $yield tag, which Suspend and
+	// Resume use to switch goroutine continuations.
+	YieldTagIndex = 0
+	// ExitTagIndex is the index of the $exit tag, which Throw raises to
+	// unwind to an enclosing TryTable and return to the host.
+	ExitTagIndex = 1
+	// NumTags is the number of Wasm tags declared under GOWASM=stackswitch.
+	NumTags = 2
+)
+
+// tagOperand validates and returns the tag index in p.From of instruction p
+// (Throw, TryTable, or Suspend), which must be wantTag. If the operand is
+// missing, non-constant, not wantTag, or followed by extra operands,
+// tagOperand reports a diagnostic and returns 0.
+func tagOperand(ctxt *obj.Link, p *obj.Prog, wantTag uint64) uint64 {
+	switch {
+	case p.From.Type == obj.TYPE_NONE:
+		ctxt.Diag("%v: missing tag operand", p)
+	case p.To.Type != obj.TYPE_NONE || p.Reg != 0 || len(p.RestArgs) > 0:
+		ctxt.Diag("%v: unexpected extra operand", p)
+	case p.From.Type != obj.TYPE_CONST:
+		ctxt.Diag("%v: tag operand must be a constant", p)
+	case p.From.Offset < 0 || p.From.Offset >= NumTags:
+		ctxt.Diag("%v: bad tag %d", p, p.From.Offset)
+	case uint64(p.From.Offset) != wantTag:
+		ctxt.Diag("%v: bad tag %d (want %d)", p, p.From.Offset, wantTag)
+	default:
+		return uint64(p.From.Offset)
+	}
+	return 0
+}
 
 var registerNames []string
 
@@ -112,6 +161,7 @@ func init() {
 	for name, reg := range Register {
 		registerNames[reg-MINREG] = name
 	}
+	registerNames[REG_FRAMEOFF-MINREG] = "FRAMEOFF" // not available to assembly
 }
 
 func rconv(r int) string {
@@ -136,7 +186,6 @@ var unaryDst = map[obj.As]bool{
 	AI64Store16:   true,
 	AI64Store32:   true,
 	AV128Store:    true,
-	ASuspend:      true,
 	ACALLNORESUME: true,
 }
 
@@ -148,38 +197,50 @@ var Linkwasm = obj.LinkArch{
 	UnaryDst:   unaryDst,
 }
 
+// Linkwasm32 uses the wasm backend with 32-bit pointers.
+var Linkwasm32 = obj.LinkArch{
+	Arch:       sys.ArchWasm32,
+	Init:       instinit,
+	Preprocess: preprocess,
+	Assemble:   assemble,
+	UnaryDst:   unaryDst,
+}
+
 var (
 	morestack             *obj.LSym
 	morestackNoCtxt       *obj.LSym
 	sigpanic              *obj.LSym
 	deferreturn           *obj.LSym
+	panicStart            *obj.LSym
+	wasm_unwind_stop      *obj.LSym
+	wasmGoexitResume      *obj.LSym
+	wasmUnwindOff         *obj.LSym
 	wasm_pc_f_loop_export *obj.LSym
+	wasmExportCall        *obj.LSym
 	runtimeNotInitialized *obj.LSym
-	wasmPushRetAddr       *obj.LSym
+
+	// Pending recoveries across host calls, under GOWASM=stackswitch
+	// (see runtime.wasmHostLevel).
+	wasmUnwindPending *obj.LSym
+	wasmImportPending *obj.LSym
 )
 
 const (
 	/* mark flags */
 	WasmImport = 1 << 0
-	// ReturnAddress marks the I64Const of a return address that a call
-	// passes for the callee to push: see preprocess.
-	ReturnAddress = 1 << 1
-	// LocalSP marks a Set of SP that sets only the local copy of SP, as
-	// wasm_push_retaddr has set SP.
-	LocalSP = 1 << 2
-	// SlotBase marks a Get of SP that is the address of a store naming a
-	// parameter or local, which adds the offset of that to SP.
-	SlotBase = 1 << 3
-	// BlockStart marks a resume point that only starts a basic block,
-	// which only jumps to the block need: see preprocess.
-	BlockStart = 1 << 4
-	// NoReturn marks a call to a function that never returns, but may
-	// unwind the WebAssembly stack. The call needs no resume point.
-	NoReturn = 1 << 5
-	// LoopBlock marks the Loop that preprocess puts around a loop that
-	// no call resumes in, the Blocks in it, and its End.
-	LoopBlock = 1 << 6
 )
+
+type wasmPCRelocMarker struct{}
+
+func wasmPCAddr(s *obj.LSym, offset int64) obj.Addr {
+	return obj.Addr{
+		Type:   obj.TYPE_ADDR,
+		Name:   obj.NAME_EXTERN,
+		Sym:    s,
+		Offset: offset,
+		Val:    wasmPCRelocMarker{},
+	}
+}
 
 const (
 	// This is a special wasm module name that when used as the module name
@@ -194,12 +255,25 @@ func instinit(ctxt *obj.Link) {
 	morestackNoCtxt = ctxt.Lookup("runtime.morestack_noctxt")
 	sigpanic = ctxt.LookupABI("runtime.sigpanic", obj.ABIInternal)
 	deferreturn = ctxt.LookupABI("runtime.deferreturn", obj.ABIInternal)
+	panicStart = ctxt.LookupABI("runtime.(*_panic).start", obj.ABIInternal)
+	wasm_unwind_stop = ctxt.Lookup("wasm_unwind_stop")
+	wasmGoexitResume = ctxt.LookupABI("runtime.wasmGoexitResume", obj.ABIInternal)
+	wasmUnwindOff = ctxt.Lookup("runtime.wasmUnwindOff")
 	wasm_pc_f_loop_export = ctxt.Lookup("wasm_pc_f_loop_export")
+	// Looked up in every build, like wasm_pc_f_loop_export; only
+	// GOWASM=stackswitch builds refer to it.
+	wasmExportCall = ctxt.Lookup("wasm_export_call")
 	runtimeNotInitialized = ctxt.Lookup("runtime.notInitialized")
 	wasmPushRetAddr = ctxt.Lookup("wasm_push_retaddr")
+	wasmUnwindPending = ctxt.Lookup("runtime.wasmUnwindPending")
+	wasmImportPending = ctxt.Lookup("runtime.wasmImportPending")
 }
 
 func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
+	if SPCallConv(ctxt.Arch.Arch) {
+		preprocessSP(ctxt, s, newprog)
+		return
+	}
 	appendp := func(p *obj.Prog, as obj.As, args ...obj.Addr) *obj.Prog {
 		if p.As != obj.ANOP {
 			p2 := obj.Appendp(p, newprog)
@@ -227,19 +301,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		}
 		return p
 	}
-
-	// popRetAddr appends the parameter that enters a function with the
-	// return address at off(SP): it pops the return address with what is
-	// below it and passes it, for the function to push again.
-	popRetAddr := func(p *obj.Prog, off int64) *obj.Prog {
-		p = appendp(p, AGet, regAddr(REG_SP))
-		p = appendp(p, AI64Load, constAddr(off))
-		p = appendp(p, AI64Const, constAddr(1))
-		p = appendp(p, AI64Rotl)
-		p = appendp(p, AGet, regAddr(REG_SP))
-		p = appendp(p, AI32Const, constAddr(off+8))
-		p = appendp(p, AI32Add)
-		return appendp(p, ASet, regAddr(REG_SP))
+	appendIndirectIndex := func(p *obj.Prog) *obj.Prog {
+		if ctxt.Arch.PtrSize == 4 {
+			// wasm32 function values contain non-zero call_indirect handles.
+			return appendp(p, AI32WrapI64)
+		}
+		p = appendp(p, AI64Const, constAddr(16))
+		p = appendp(p, AI64ShrU)
+		return appendp(p, AI32WrapI64)
 	}
 
 	framesize := s.Func().Text.To.Offset
@@ -249,19 +318,11 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	s.Func().Args = s.Func().Text.To.Val.(int32)
 	s.Func().Locals = int32(framesize)
 
-	// The parameters are above the frame and the return address, if the
-	// function keeps one on the Go stack.
-	retAddrSize := int64(8)
-	noRetAddr := keepsNoRetAddr(s, framesize)
-	if noRetAddr {
-		retAddrSize = 0
-	}
-
 	// If the function exists just to call out to a wasmimport, then
 	// generate the code to translate from our internal Go-stack
 	// based call convention to the native webassembly call convention.
 	if s.Func().WasmImport != nil {
-		genWasmImportWrapper(s, appendp)
+		genWasmImportWrapper(ctxt, s, appendp)
 
 		// It should be 0 already, but we'll set it to 0 anyway just to be sure
 		// that the code below which adds frame expansion code to the function body
@@ -269,9 +330,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// body is just the code to translate and call the imported function.
 		framesize = 0
 	} else if s.Func().WasmExport != nil {
-		genWasmExportWrapper(s, appendp)
+		genWasmExportWrapper(ctxt, s, appendp)
 	}
 
+	// frameStart is the last instruction of the prologue's frame setup,
+	// after which SP points to this frame. Without a frame to allocate, it is
+	// the TEXT instruction: SP at entry points to this frame, and there is no
+	// stack check, since framesize 0 implies NOSPLIT (below).
+	frameStart := s.Func().Text
 	if framesize > 0 && s.Func().WasmExport == nil { // genWasmExportWrapper has its own prologue generation
 		p := s.Func().Text
 		p = appendp(p, AGet, regAddr(REG_SP))
@@ -279,6 +345,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		p = appendp(p, AI32Sub)
 		p = appendp(p, ASet, regAddr(REG_SP))
 		p.Spadj = int32(framesize)
+		frameStart = p
 	}
 
 	// If the framesize is 0, then imply nosplit because it's a specially
@@ -324,255 +391,125 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		p.Spadj = -tempFrame
 
 		// Add an explicit ARESUMEPOINT after maymorestack for
-		// morestack to resume at.
-		pMorestack = appendp(p, ARESUMEPOINT)
-	}
-
-	// A resume point that only starts a basic block is needed only by the
-	// jumps to the block. A jump back enters the block through the
-	// BrTable, so the resume point gets a PC and a table entry as others
-	// do. A jump forward branches out of the Block that the resume point
-	// ends, so if jumps only forward reach it, the resume point is just an
-	// End. If none reach it, it goes.
-	//
-	// A loop that no call resumes in needs no table entry: a Loop around
-	// it takes the jumps back to its header, and Blocks in the Loop take
-	// the jumps forward to its other blocks, which only the loop jumps to.
-	const jumpedForward, jumpedBack, resumed = 1, 2, 4
-	jumped := make(map[*obj.Prog]uint8)
-	index := make(map[*obj.Prog]int)
-	startOf := make(map[*obj.Prog]*obj.Prog) // the resume point that starts the block of a jump target
-	loops := make(map[*obj.Prog]*obj.Prog)   // the Loop after the resume point of a loop header
-	inLoop := make(map[*obj.Prog]bool)       // resume points in Loops
-	blockOf := make(map[*obj.Prog]*obj.Prog) // the Block that a resume point ends
-	targets := make(map[*obj.Prog]bool)
-	{
-		var progs []*obj.Prog
-		var depths []int // number of explicit blocks around each instruction
-		jumps := make(map[*obj.Prog][]int)
-		depth := 0
-		for p := s.Func().Text; p != nil; p = p.Link {
-			index[p] = len(progs)
-			progs = append(progs, p)
-			depths = append(depths, depth)
-			switch p.As {
-			case ABlock, ALoop, AIf:
-				depth++
-			case AEnd:
-				depth--
-			}
-			if p.As == obj.AJMP && p.To.Type == obj.TYPE_BRANCH {
-				t := p.To.Val.(*obj.Prog)
-				jumps[t] = append(jumps[t], index[p])
-				targets[t] = true
-			}
-		}
-		sources := make(map[*obj.Prog][]int) // jumps to the block of a resume point
-		var start *obj.Prog
-		for i, p := range progs {
-			if p.As == ARESUMEPOINT {
-				start = p
-			}
-			if p.As == obj.ACALL && p.To.Sym == deferreturn && start != nil {
-				// A recovered panic resumes at the call to deferreturn,
-				// which may follow the resume point that ends the last block.
-				jumped[start] |= resumed
-			}
-			if start != nil && len(jumps[p]) > 0 {
-				startOf[p] = start
-				sources[start] = append(sources[start], jumps[p]...)
-				for _, j := range jumps[p] {
-					if j >= i {
-						jumped[start] |= jumpedBack
-					} else {
-						jumped[start] |= jumpedForward
-					}
-				}
-			}
-		}
-
-		// A loop runs from its header up to the first instruction outside
-		// explicit blocks after the last jump back to the header.
-		type loop struct{ start, end int }
-		cands := make(map[*obj.Prog]loop)
-		for _, r := range progs {
-			if r.As != ARESUMEPOINT || r.Mark&BlockStart == 0 || jumped[r]&jumpedBack == 0 || jumped[r]&resumed != 0 {
-				continue
-			}
-			last := 0
-			for _, j := range sources[r] {
-				last = max(last, j)
-			}
-			end := last + 1
-			for end < len(progs) && depths[end] != 0 {
-				end++
-			}
-			cands[r] = loop{index[r], end}
-		}
-		within := func(l loop) bool {
-			for _, p := range progs[l.start+1 : l.end] {
-				switch {
-				case p.As == obj.ACALL && p.Mark&NoReturn == 0,
-					p.As == ARESUMEPOINT && (p.Mark&BlockStart == 0 || jumped[p]&resumed != 0):
-					return false
-				case p.As == ARESUMEPOINT:
-					for _, j := range sources[p] {
-						if j < l.start || j >= l.end {
-							return false
-						}
-					}
-					if jumped[p]&jumpedBack != 0 {
-						if inner, ok := cands[p]; !ok || inner.end > l.end {
-							return false
-						}
-					}
-				}
-			}
-			return true
-		}
-		for changed := true; changed; {
-			changed = false
-			for _, r := range progs {
-				if l, ok := cands[r]; ok && !within(l) {
-					delete(cands, r)
-					changed = true
-				}
-			}
-		}
-
-		var headers []*obj.Prog
-		for _, r := range progs {
-			if _, ok := cands[r]; ok {
-				headers = append(headers, r)
-				jumped[r] &^= jumpedBack
-				lp := obj.Appendp(r, newprog)
-				lp.As = ALoop
-				lp.Mark = LoopBlock
-				loops[r] = lp
-			}
-		}
-		for _, p := range progs {
-			if p.As != ARESUMEPOINT {
-				continue
-			}
-			var in *obj.Prog // the innermost loop around p
-			for _, r := range headers {
-				if l := cands[r]; l.start < index[p] && index[p] < l.end && (in == nil || l.start > cands[in].start) {
-					in = r
-				}
-			}
-			if in == nil {
-				continue
-			}
-			inLoop[p] = true
-			if jumped[p] != 0 {
-				// Inserted in order after the Loop, the Blocks of the
-				// later resume points are around those of the earlier.
-				b := obj.Appendp(loops[in], newprog)
-				b.As = ABlock
-				b.Mark = LoopBlock
-				blockOf[p] = b
-			}
-		}
-		for _, r := range headers {
-			// Inserted in order after the same instruction, the End of an
-			// inner loop comes before that of the loop around it.
-			e := obj.Appendp(progs[cands[r].end-1], newprog)
-			e.As = AEnd
-			e.Mark = LoopBlock
+		// morestack to resume at. Under GOWASM=stackswitch,
+		// morestack returns to the stack check instead, which
+		// needs no resume point, only a PC after the SP
+		// adjustment above: the NOP gets one, and the first
+		// instruction of the stack check replaces it.
+		if buildcfg.GOWASM.StackSwitch {
+			pMorestack = appendp(p, obj.ANOP)
+		} else {
+			pMorestack = appendp(p, ARESUMEPOINT)
 		}
 	}
 
-	// Introduce resume points for CALL instructions
-	// and collect other explicit resume points.
+	// Introduce resume points for CALL instructions (except under
+	// GOWASM=stackswitch) and collect explicit resume points.
 	numResumePoints := 0
-	numEntries := 0                          // resume points that the BrTable enters
-	var blocks []*obj.Prog                   // the Blocks of the resume points outside Loops
-	segments := []int64{0}                   // the PCs that the BrTable enters
-	var last *obj.Prog                       // the resume point before p
-	segment := make(map[*obj.Prog]*obj.Prog) // last for jumps and their targets
-	explicitBlockDepth := 0
-	pc := int64(0) // pc is only incremented when necessary, this avoids bloat of the BrTable instruction
+	var opens []*obj.Prog // explicit Block, Loop, If, or TryTable; innermost last
+	openTryTables := 0    // the number of TryTables in opens
+	pc := int64(0)        // pc is only incremented when necessary, this avoids bloat of the BrTable instruction
 	var tableIdxs []uint64
 	tablePC := int64(0)
-	var prev *obj.Prog
-	for p := s.Func().Text; p != nil; prev, p = p, p.Link {
+	var unwindTargetProg, goexitTarget *obj.Prog
+	base := ctxt.PosTable.Pos(s.Func().Text.Pos).Base()
+	for p := s.Func().Text; p != nil; p = p.Link {
+		prevBase := base
+		base = ctxt.PosTable.Pos(p.Pos).Base()
 		switch p.As {
-		case ABlock, ALoop, AIf:
-			if p.Mark&LoopBlock == 0 {
-				explicitBlockDepth++
+		case ATryTable:
+			// TryTable's catch clause branches to label 0, the construct
+			// immediately enclosing the TryTable, which must be an explicit
+			// Block with the empty block type (no parameters, no results).
+			if n := len(opens); n == 0 || opens[n-1].As != ABlock || opens[n-1].From.Offset != 0 {
+				ctxt.Diag("%v: TryTable must be directly inside a Block with no parameters or results", p)
 			}
+			opens = append(opens, p)
+			openTryTables++
+
+		case ABlock, ALoop, AIf:
+			opens = append(opens, p)
 
 		case AEnd:
-			if p.Mark&LoopBlock != 0 {
-				break
+			if len(opens) == 0 {
+				ctxt.Diag("%v: End without block", p)
+				continue
 			}
-			if explicitBlockDepth == 0 {
-				panic("End without block")
+			if opens[len(opens)-1].As == ATryTable {
+				openTryTables--
 			}
-			explicitBlockDepth--
+			opens = opens[:len(opens)-1]
 
 		case ARESUMEPOINT:
-			if explicitBlockDepth != 0 {
-				panic("RESUME can only be used on toplevel")
-			}
-			if p.Mark&NoReturn != 0 {
-				// The return address of the call before.
+			if len(opens) != 0 {
+				ctxt.Diag("%v: RESUMEPOINT can only be used on toplevel", p)
+				// Drop it: assemble runs despite errors (see obj.Flushplist)
+				// and cannot encode RESUMEPOINT.
 				p.As = obj.ANOP
-				pc++
-				break
-			}
-			if p.Mark&BlockStart != 0 && jumped[p] == 0 {
-				prev.Link = p.Link
-				p = prev
 				continue
 			}
 			p.As = AEnd
-			last = p
-			if inLoop[p] {
-				break // the End of its Block in the Loop
-			}
-			b := newprog()
-			b.As = ABlock
-			b.Pos = s.Func().Text.Pos
-			blockOf[p] = b
-			blocks = append(blocks, b)
 			for tablePC <= pc {
 				tableIdxs = append(tableIdxs, uint64(numResumePoints))
 				tablePC++
 			}
 			numResumePoints++
-			if p.Mark&BlockStart == 0 || jumped[p]&(jumpedBack|resumed) != 0 {
-				numEntries++
-				pc++
-				segments = append(segments, pc)
-			}
+			pc++
 
 		case obj.ACALL:
-			if explicitBlockDepth != 0 {
-				panic("CALL can only be used on toplevel, try CALLNORESUME instead")
+			// Under GOWASM=stackswitch, nothing re-enters a function after
+			// a call: a goroutine switch suspends the Wasm stack instead of
+			// unwinding it, and a recovered panic runs the function's exit
+			// sequence in its handler. So a call needs no resume point, and
+			// may be in a block. It still advances the PC (below), so that
+			// return addresses and pc-value tables stay the same.
+			//
+			// A call may not be inside a TryTable: if the TryTable caught
+			// a $exit thrown by the callee, execution would continue after
+			// the TryTable without the call's unwind check, and with the
+			// callee's frame and the return address still on the Go stack.
+			if !buildcfg.GOWASM.StackSwitch {
+				if len(opens) != 0 {
+					ctxt.Diag("%v: CALL can only be used on toplevel, try CALLNORESUME instead", p)
+					// Drop it: lowering a CALL needs the resume point after it.
+					p.As = obj.ANOP
+					continue
+				}
+				appendp(p, ARESUMEPOINT)
+			} else if openTryTables != 0 {
+				ctxt.Diag("%v: CALL cannot be used inside TryTable", p)
+				continue
 			}
-			appendp(p, ARESUMEPOINT).Mark = p.Mark & NoReturn
+			// Record the instruction targeted by runtime.recovery when unwinding
+			// a recovered panic: the first deferreturn call, which the linker's
+			// computeDeferReturn records in _func.deferreturn, or the
+			// instruction after Goexit's call to _panic.start. Under
+			// GOWASM=stackswitch the function gets an unwind handler for it
+			// (see appendUnwindHandler).
+			if p.To.Sym == deferreturn {
+				if goexitTarget != nil && buildcfg.GOWASM.StackSwitch {
+					ctxt.Diag("%v: %s has more than one panic recovery target", p, s.Name)
+				}
+				if unwindTargetProg == nil {
+					unwindTargetProg = p
+				}
+			} else if p.To.Sym == panicStart && s.Name == "runtime.Goexit" {
+				if unwindTargetProg != nil && buildcfg.GOWASM.StackSwitch {
+					ctxt.Diag("%v: %s has more than one panic recovery target", p, s.Name)
+				}
+				goexitTarget = p.Link
+				unwindTargetProg = goexitTarget
+			}
 		}
 
-		if pc == 0 && ctxt.PosTable.Pos(p.Pos).Base().InliningIndex() >= 0 {
-			// The entry PC is the function's own, not that of a function
-			// inlined into it, which its code there would make it be if
-			// last (go.dev/issue/58300).
-			pc++
-		}
 		p.Pc = pc
-		if targets[p] || p.As == obj.AJMP && p.To.Type == obj.TYPE_BRANCH {
-			segment[p] = last
-		}
 
-		// Increase pc whenever some pc-value table needs a new entry at a PC
-		// that the runtime can see: that of a call, which is the last
-		// instruction at its PC, and so gives it its line and inlining,
-		// and of a Nop, an inline mark's, say. Don't increase it more
-		// often to keep the pc-value tables small: nothing runs at a PC
-		// but a resume point.
-		if p.As == ACALLNORESUME || p.As == obj.ANOP && p.Mark&NoReturn == 0 || p.As == ANop || p.Spadj != 0 {
+		// Increase pc whenever some pc-value table needs a new entry. Don't increase it
+		// more often to avoid bloat of the BrTable instruction.
+		// The "base != prevBase" condition detects inlined instructions. They are an
+		// implicit call, so entering and leaving this section affects the stack trace.
+		if p.As == ACALLNORESUME || p.As == obj.ANOP || p.As == ANop || p.Spadj != 0 || base != prevBase ||
+			p.As == obj.ACALL && buildcfg.GOWASM.StackSwitch {
 			pc++
 			if p.To.Sym == sigpanic {
 				// The panic stack trace expects the PC at the call of sigpanic,
@@ -583,50 +520,66 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			}
 		}
 	}
+	if len(opens) != 0 {
+		ctxt.Diag("%v: unclosed %v", opens[len(opens)-1], opens[len(opens)-1].As)
+	}
 	tableIdxs = append(tableIdxs, uint64(numResumePoints))
+	if buildcfg.GOWASM.StackSwitch && s.Name == "runtime.Goexit" && goexitTarget == nil {
+		// Without it, a panic recovered by a deferred call that Goexit
+		// runs would not resume Goexit.
+		ctxt.Diag("%s: no call to runtime.(*_panic).start", s.Name)
+	}
+	// Under GOWASM=stackswitch, append a self-contained unwind handler (with
+	// PCs after the body) for functions with a recovery target, and record
+	// the frame's stack offset in FRAMEOFF after the prologue.
+	hasUnwind := unwindTargetProg != nil && buildcfg.GOWASM.StackSwitch
+	var handler *obj.Prog
+	if hasUnwind {
+		last := s.Func().Text
+		for last.Link != nil {
+			last = last.Link
+		}
+		handler, pc = appendUnwindHandler(ctxt, s, last, unwindTargetProg, goexitTarget != nil, pc+1, newprog)
+
+		// FRAMEOFF = g.stack.hi - SP. Linear memory addresses fit in 32
+		// bits on Wasm, so loading the low 32 bits of g.stack.hi is enough.
+		// Give these instructions next.Pc so pcsp reflects the post-prologue
+		// SP delta (at frameStart.Pc, pcsp still reflects the caller's SP).
+		next := frameStart.Link
+		p := frameStart
+		p = appendp(p, AGet, regAddr(REGG))
+		p = appendp(p, AI32WrapI64)
+		p = appendp(p, AI32Load, constAddr(int64(ctxt.Arch.PtrSize))) // g.stack.hi
+		p = appendp(p, AGet, regAddr(REG_SP))
+		p = appendp(p, AI32Sub)
+		p = appendp(p, ASet, regAddr(REG_FRAMEOFF))
+		if next != nil {
+			for q := frameStart.Link; q != next; q = q.Link {
+				q.Pc = next.Pc
+			}
+		}
+	}
+
 	s.Size = pc + 1
+	if ctxt.Arch.PtrSize == 4 {
+		// Keep the standard PC-to-function table's minimum function spacing.
+		s.Size = max(s.Size, abi.MINFUNC)
+	}
 	if pc >= 1<<16 {
 		ctxt.Diag("function too big: %s exceeds 65536 blocks", s)
 	}
 
-	// The PCs of a segment, from a PC that the BrTable enters to the
-	// next, all go to the same resume point. Number them as the segment,
-	// shifted left, plus the PC in the segment, and pass the BrTable the
-	// segment, so that it needs an entry per segment instead of per PC.
-	// The runtime computes PCs in assembly functions, which keep theirs.
-	goABI := !notUsePC_B[s.Name] && !BoundsPanics[s.Name] && s.Func().WasmExport == nil && !noRetAddr
-	segShift := 0
-	if goABI && numEntries > 0 && !ctxt.IsAsm {
-		var longest int64
-		for i, start := range segments {
-			end := pc + 1
-			if i+1 < len(segments) {
-				end = segments[i+1]
-			}
-			longest = max(longest, end-start)
-		}
-		segShift = bits.Len64(uint64(longest - 1))
-		if segShift > 0 && len(segments)<<segShift <= 1<<16 {
-			seg := 0
-			for p := s.Func().Text; p != nil; p = p.Link {
-				for seg+1 < len(segments) && p.Pc >= segments[seg+1] {
-					seg++
-				}
-				p.Pc = int64(seg)<<segShift | (p.Pc - segments[seg])
-			}
-			idxs := make([]uint64, len(segments))
-			for i, start := range segments {
-				idxs[i] = tableIdxs[start]
-			}
-			tableIdxs = idxs
-			s.Size = int64(len(segments)) << segShift
-		} else {
-			segShift = 0
-		}
-	}
-
 	if needMoreStack {
 		p := pMorestack
+
+		// With GOWASM=stackswitch, morestack returns to the
+		// prologue, which loops to check again, as on other
+		// architectures (CALL morestack; JMP start).
+		var loop *obj.Prog
+		if buildcfg.GOWASM.StackSwitch {
+			p = appendp(p, ALoop)
+			loop = p
+		}
 
 		if framesize <= abi.StackSmall {
 			// small stack: SP <= stackguard
@@ -664,27 +617,53 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 
 		p = appendp(p, AIf)
 		// This CALL does *not* have a resume point after it
-		// (we already inserted all of the resume points). As
-		// a result, morestack will resume at the *previous*
-		// resume point (typically, the beginning of the
-		// function) and perform the morestack check again.
-		// This is why we don't need an explicit loop like
-		// other architectures.
+		// (we already inserted all of the resume points).
+		// Without GOWASM=stackswitch, morestack resumes at
+		// the *previous* resume point (typically, the
+		// beginning of the function) and performs the
+		// morestack check again, so we don't need an explicit
+		// loop like other architectures.
 		p = appendp(p, obj.ACALL, constAddr(0))
 		if s.Func().Text.From.Sym.NeedCtxt() {
 			p.To = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: morestack}
 		} else {
 			p.To = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: morestackNoCtxt}
 		}
-		p.Mark = NoReturn // morestack unwinds the WebAssembly stack
+		if loop != nil {
+			p = appendp(p, ABr)
+			p.To = obj.Addr{Type: obj.TYPE_BRANCH, Val: loop}
+		}
 		p = appendp(p, AEnd)
+		if loop != nil {
+			p = appendp(p, AEnd)
+		}
+	}
+
+	resumeIdx := func(p *obj.Prog) uint64 {
+		return tableIdxs[min(p.Pc, int64(len(tableIdxs)-1))] // the last entry is the default
 	}
 
 	// record the branches targeting the entry loop and the unwind exit,
 	// their targets will be filled in later
 	var entryPointLoopBranches []*obj.Prog
 	var unwindExitBranches []*obj.Prog
+	var handlerBranches []*obj.Prog // the unwind branches of calls in the handler
+	inHandler := false
+	currentExplicitDepth := 0
 	for p := s.Func().Text; p != nil; p = p.Link {
+		if p == handler {
+			inHandler = true
+		}
+		switch p.As {
+		case ABlock, ALoop, AIf, ATryTable:
+			currentExplicitDepth++
+		case AEnd:
+			// A resume point is an End at depth 0. Its Block is added later.
+			if currentExplicitDepth > 0 {
+				currentExplicitDepth--
+			}
+		}
+
 		switch p.As {
 		case obj.AJMP:
 			jmp := *p
@@ -693,19 +672,13 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			if jmp.To.Type == obj.TYPE_BRANCH {
 				// jump to basic block
 				target := jmp.To.Val.(*obj.Prog)
-				r := startOf[target]
-				if lp := loops[r]; lp != nil && index[p] >= index[r] {
-					// A jump back in a Loop.
-					p = appendp(p, ABr, obj.Addr{Type: obj.TYPE_BRANCH, Val: lp})
+				if idx, here := resumeIdx(target), resumeIdx(p); idx > here {
+					// Branch out of the currentExplicitDepth explicit blocks,
+					// then over the idx-here-1 resume points before the target.
+					p = appendp(p, ABr, constAddr(int64(currentExplicitDepth)+int64(idx-here-1)))
 					break
 				}
-				if t := segment[target]; t != nil && t != segment[p] && index[target] > index[p] {
-					// A jump forward branches out of the Block that the
-					// resume point before the target ends.
-					p = appendp(p, ABr, obj.Addr{Type: obj.TYPE_BRANCH, Val: blockOf[t]})
-					break
-				}
-				p = appendp(p, AI32Const, constAddr(target.Pc>>segShift))
+				p = appendp(p, AI32Const, constAddr(target.Pc))
 				p = appendp(p, ASet, regAddr(REG_PC_B)) // write next basic block to PC_B
 				p = appendp(p, ABr)                     // jump to beginning of entryPointLoop
 				entryPointLoopBranches = append(entryPointLoopBranches, p)
@@ -716,22 +689,22 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			switch jmp.To.Type {
 			case obj.TYPE_MEM:
 				if !notUsePC_B[jmp.To.Sym.Name] {
-					p = popRetAddr(p, 0)
+					// Set PC_B parameter to function entry.
+					p = appendp(p, AI32Const, constAddr(0))
 				}
 				p = appendp(p, ACall, jmp.To)
 
 			case obj.TYPE_NONE:
 				// (target PC is on stack)
-				// Pass the return address before the target PC_F,
-				// so temporarily pop the target PC, using our REG_ENTRY
-				// as a scratch register, and push it back afterwards.
-				p = appendp(p, ASet, regAddr(REG_ENTRY))
-				p = popRetAddr(p, 0)
-				p = appendp(p, AGet, regAddr(REG_ENTRY))
+				p = appendIndirectIndex(p)
 
-				p = appendp(p, AI64Const, constAddr(16)) // only needs PC_F bits (16-47), PC_B bits (0-15) are zero
-				p = appendp(p, AI64ShrU)
-				p = appendp(p, AI32WrapI64)
+				// Set PC_B parameter to function entry.
+				// We need to push this before pushing the table index,
+				// so temporarily pop the index, using REG_PC_B as a
+				// scratch register, and push it back after pushing 0.
+				p = appendp(p, ASet, regAddr(REG_PC_B))
+				p = appendp(p, AI32Const, constAddr(0))
+				p = appendp(p, AGet, regAddr(REG_PC_B))
 
 				p = appendp(p, ACallIndirect)
 
@@ -745,52 +718,52 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			call := *p
 			p.As = obj.ANOP
 
-			pcAfterCall := call.Link.Pc
-			if call.To.Sym == sigpanic {
-				pcAfterCall-- // sigpanic expects to be called without advancing the pc
+			// A call that ends the function's body (under
+			// GOWASM=stackswitch, a CALL has no resume point after it)
+			// is followed by nothing, or by the unwind handler, whose PCs
+			// start one past the body's (see appendUnwindHandler). Its
+			// return address is call.Pc+1 either way: a call advances
+			// the PC by one, and sigpanic advances it by two but expects
+			// one less, as below.
+			pcAfterCall := call.Pc + 1
+			if call.Link != nil && call.Link != handler {
+				pcAfterCall = call.Link.Pc
+				if call.To.Sym == sigpanic {
+					pcAfterCall-- // sigpanic expects to be called without advancing the pc
+				}
 			}
 
-			retAddr := obj.Addr{
-				Type:   obj.TYPE_ADDR,
-				Name:   obj.NAME_EXTERN,
-				Sym:    s,           // PC_F
-				Offset: pcAfterCall, // PC_B
-			}
+			// SP -= 8
+			p = appendp(p, AGet, regAddr(REG_SP))
+			p = appendp(p, AI32Const, constAddr(8))
+			p = appendp(p, AI32Sub)
+			p = appendp(p, ASet, regAddr(REG_SP))
+
+			// write return address to Go stack
+			p = appendp(p, AGet, regAddr(REG_SP))
+			p = appendp(p, AI64Const, wasmPCAddr(s, pcAfterCall))
+			p = appendp(p, AI64Store, constAddr(0))
 
 			// low-level WebAssembly call to function
 			switch call.To.Type {
 			case obj.TYPE_MEM:
-				if notUsePC_B[call.To.Sym.Name] {
-					// SP -= 8
-					p = appendp(p, AGet, regAddr(REG_SP))
-					p = appendp(p, AI32Const, constAddr(8))
-					p = appendp(p, AI32Sub)
-					p = appendp(p, ASet, regAddr(REG_SP))
-
-					// write return address to Go stack
-					p = appendp(p, AGet, regAddr(REG_SP))
-					p = appendp(p, AI64Const, retAddr)
-					p = appendp(p, AI64Store, constAddr(0))
-				} else {
-					// The callee pushes the return address.
-					p = appendp(p, AI64Const, retAddr)
-					p.Mark = ReturnAddress
+				if !notUsePC_B[call.To.Sym.Name] {
+					// Set PC_B parameter to function entry.
+					p = appendp(p, AI32Const, constAddr(0))
 				}
 				p = appendp(p, ACall, call.To)
 
 			case obj.TYPE_NONE:
 				// (target PC is on stack)
-				// Pass the return address before the target PC_F,
-				// so temporarily pop the target PC, using our REG_ENTRY
-				// as a scratch register, and push it back afterwards.
-				p = appendp(p, ASet, regAddr(REG_ENTRY))
-				p = appendp(p, AI64Const, retAddr)
-				p.Mark = ReturnAddress
-				p = appendp(p, AGet, regAddr(REG_ENTRY))
+				p = appendIndirectIndex(p)
 
-				p = appendp(p, AI64Const, constAddr(16)) // only needs PC_F bits (16-47), PC_B bits (0-15) are zero
-				p = appendp(p, AI64ShrU)
-				p = appendp(p, AI32WrapI64)
+				// Set PC_B parameter to function entry.
+				// We need to push this before pushing the table index,
+				// so temporarily pop the index, using PC_B as a
+				// scratch register, and push it back after pushing 0.
+				p = appendp(p, ASet, regAddr(REG_PC_B))
+				p = appendp(p, AI32Const, constAddr(0))
+				p = appendp(p, AGet, regAddr(REG_PC_B))
 
 				p = appendp(p, ACallIndirect)
 
@@ -798,33 +771,39 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				panic("bad target for CALL")
 			}
 
-			// The return value of the call is on the top of the stack: SP,
-			// or zero to unwind the WebAssembly stack.
-			if call.Mark&NoReturn != 0 || call.To.Sym == sigpanic {
-				// The call can only unwind the WebAssembly stack: return 0 as it does.
-				p = appendp(p, AReturn)
-				break
-			}
-			p = appendp(p, ATee, regAddr(REG_SP))
-			p = appendp(p, AI32Eqz)
-			if call.As == ACALLNORESUME {
+			// return value of call is on the top of the stack, indicating whether to unwind the WebAssembly stack
+			if call.As == ACALLNORESUME && call.To.Sym != sigpanic { // sigpanic unwinds the stack, but it never resumes
 				// trying to unwind WebAssembly stack but call has no resume point, terminate with error
 				p = appendp(p, AIf)
 				p = appendp(p, obj.AUNDEF)
 				p = appendp(p, AEnd)
 			} else {
-				// unwinding WebAssembly stack to switch goroutine, return 0
+				// On unwind (callee returned 1), branch to the handler loop or unwindExit.
 				p = appendp(p, ABrIf)
-				unwindExitBranches = append(unwindExitBranches, p)
+				if inHandler {
+					handlerBranches = append(handlerBranches, p)
+				} else {
+					unwindExitBranches = append(unwindExitBranches, p)
+				}
 			}
 
 		case obj.ARET, ARETUNWIND:
 			ret := *p
 			p.As = obj.ANOP
 
+			if framesize > 0 {
+				// SP += framesize
+				p = appendp(p, AGet, regAddr(REG_SP))
+				p = appendp(p, AI32Const, constAddr(framesize))
+				p = appendp(p, AI32Add)
+				p = appendp(p, ASet, regAddr(REG_SP))
+				// TODO(neelance): This should theoretically set Spadj, but it only works without.
+				// p.Spadj = int32(-framesize)
+			}
+
 			if ret.To.Type == obj.TYPE_MEM {
-				// Pop the frame and pass the return address.
-				p = popRetAddr(p, framesize)
+				// Set PC_B parameter to function entry.
+				p = appendp(p, AI32Const, constAddr(0))
 
 				// low-level WebAssembly call to function
 				p = appendp(p, ACall, ret.To)
@@ -832,25 +811,21 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				break
 			}
 
-			if pop := framesize + retAddrSize; pop > 0 {
-				// SP += framesize, and the return address
-				p = appendp(p, AGet, regAddr(REG_SP))
-				p = appendp(p, AI32Const, constAddr(pop))
-				p = appendp(p, AI32Add)
-				p = appendp(p, ASet, regAddr(REG_SP))
-				// TODO(neelance): This should theoretically set Spadj, but it only works without.
-				// p.Spadj = int32(-framesize)
-			}
+			// SP += 8
+			p = appendp(p, AGet, regAddr(REG_SP))
+			p = appendp(p, AI32Const, constAddr(8))
+			p = appendp(p, AI32Add)
+			p = appendp(p, ASet, regAddr(REG_SP))
 
 			if ret.As == ARETUNWIND {
-				// function needs to unwind the WebAssembly stack, return 0
-				p = appendp(p, AI32Const, constAddr(0))
+				// function needs to unwind the WebAssembly stack, return 1
+				p = appendp(p, AI32Const, constAddr(1))
 				p = appendp(p, AReturn)
 				break
 			}
 
-			// not unwinding the WebAssembly stack, return SP
-			p = appendp(p, AGet, regAddr(REG_SP))
+			// not unwinding the WebAssembly stack, return 0
+			p = appendp(p, AI32Const, constAddr(0))
 			p = appendp(p, AReturn)
 		}
 	}
@@ -861,7 +836,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			p.From.Offset += framesize
 		case obj.NAME_PARAM:
 			p.From.Reg = REG_SP
-			p.From.Offset += framesize + retAddrSize
+			p.From.Offset += framesize + 8 // parameters are after the frame and the 8-byte return address
 		}
 
 		switch p.To.Name {
@@ -869,7 +844,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			p.To.Offset += framesize
 		case obj.NAME_PARAM:
 			p.To.Reg = REG_SP
-			p.To.Offset += framesize + retAddrSize
+			p.To.Offset += framesize + 8 // parameters are after the frame and the 8-byte return address
 		}
 
 		switch p.As {
@@ -1000,53 +975,14 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	}
 
 	{
-		p := s.Func().Text
-		// An odd ENTRY parameter is the return address of a call,
-		// rotated left by one bit, and the function's entry: push the
-		// return address, as the call has not. An even one is a resume
-		// point other than the entry shifted left by one bit, with the
-		// return address on the stack already. What enters a function
-		// with its return address on the stack already, as a tail call
-		// does, pops it and passes it instead (see popRetAddr). Only the
-		// runtime's entry code passes zero, the entry of a function with
-		// resume points, to have the word at 0(SP) taken as the return
-		// address where it need not be one.
-		push := func(p *obj.Prog) *obj.Prog {
-			p = appendp(p, AGet, regAddr(REG_ENTRY))
-			p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmPushRetAddr})
-			p = appendp(p, ASet, regAddr(REG_SP))
-			p.Mark = LocalSP
-			return p
-		}
-		if goABI {
-			if numEntries == 0 && needMoreStack {
-				// morestack enters the function again with a zero
-				// ENTRY, the return address on the stack already.
-				p = appendp(p, AGet, regAddr(REG_ENTRY))
-				p = appendp(p, AI64Eqz)
-				p = appendp(p, AI32Eqz)
-				p = appendp(p, AIf)
-				p = push(p)
-				p = appendp(p, AEnd)
-			} else if numEntries == 0 {
-				p = push(p)
-			} else {
-				// Rotated right by one bit, the parameter is the resume
-				// point, or, if odd, beyond the table below, even when
-				// shifted to its segment.
-				p = appendp(p, AGet, regAddr(REG_ENTRY))
-				p = appendp(p, AI32WrapI64)
-				p = appendp(p, AI32Const, constAddr(1))
-				p = appendp(p, AI32Rotr)
-				if segShift > 0 {
-					p = appendp(p, AI32Const, constAddr(int64(segShift)))
-					p = appendp(p, AI32ShrU)
-				}
-				p = appendp(p, ASet, regAddr(REG_PC_B))
+		if hasUnwind {
+			for _, b := range handlerBranches {
+				b.To = obj.Addr{Type: obj.TYPE_BRANCH, Val: handler}
 			}
 		}
-		if len(unwindExitBranches) > 0 {
-			p = appendp(p, ABlock) // unwindExit, used to return 0 when unwinding the stack
+		p := s.Func().Text
+		if len(unwindExitBranches) > 0 || hasUnwind {
+			p = appendp(p, ABlock) // unwindExit: enters unwind handler (if hasUnwind) or returns 1
 			for _, b := range unwindExitBranches {
 				b.To = obj.Addr{Type: obj.TYPE_BRANCH, Val: p}
 			}
@@ -1057,97 +993,43 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 				b.To = obj.Addr{Type: obj.TYPE_BRANCH, Val: p}
 			}
 		}
-		// Add Block instructions for resume points and BrTable to jump to selected resume point.
-		for i := len(blocks) - 1; i >= 0; i-- {
-			b := blocks[i]
-			b.Link = p.Link
-			p.Link = b
-			p = b
-		}
-		if numEntries > 0 {
-			p = appendp(p, ABlock)
-			if goABI {
-				// The default target, past the table, pushes the
-				// return address and falls into the entry.
-				idxs := make([]uint64, len(tableIdxs)+1)
-				for i, idx := range tableIdxs {
-					idxs[i] = idx + 1
-				}
+		if numResumePoints > 0 {
+			// Add Block instructions for resume points and BrTable to jump to selected resume point.
+			for i := 0; i < numResumePoints+1; i++ {
 				p = appendp(p, ABlock)
-				p = appendp(p, AGet, regAddr(REG_PC_B)) // read next basic block from PC_B
-				p = appendp(p, ABrTable, obj.Addr{Val: idxs})
-				p = appendp(p, AEnd)
-				p = push(p)
-			} else {
-				p = appendp(p, AGet, regAddr(REG_PC_B)) // read next basic block from PC_B
-				p = appendp(p, ABrTable, obj.Addr{Val: tableIdxs})
 			}
+			p = appendp(p, AGet, regAddr(REG_PC_B)) // read next basic block from PC_B
+			p = appendp(p, ABrTable, obj.Addr{Val: tableIdxs})
 			p = appendp(p, AEnd) // end of Block
 		}
-		for p.Link != nil {
-			p = p.Link // function instructions
+		if hasUnwind {
+			// Stop before the handler, which follows unwindExit so a call
+			// returning 1 enters it; the handler returns 1 unless this is
+			// the recovering frame.
+			if handler == nil {
+				panic("no unwind handler")
+			}
+			for p.Link != handler {
+				p = p.Link
+			}
+		} else {
+			for p.Link != nil {
+				p = p.Link // function instructions
+			}
 		}
 		if len(entryPointLoopBranches) > 0 {
 			p = appendp(p, AEnd) // end of entryPointLoop
 		}
 		p = appendp(p, obj.AUNDEF)
-		if len(unwindExitBranches) > 0 {
+		if hasUnwind {
 			p = appendp(p, AEnd) // end of unwindExit
-			p = appendp(p, AI32Const, constAddr(0))
-		}
-	}
-
-	if noRetAddr {
-		// The caller's SP, the SP delta plus the return address size
-		// above SP, is SP itself.
-		s.Func().Text.Spadj = -8
-		// The linker shortens the calls to s: see R_CALL in assemble.
-		s.Set(obj.AttrLeaf, true)
-	}
-
-	// An If around a Br to an enclosing block is a BrIf.
-	for p := s.Func().Text; p != nil; p = p.Link {
-		if p.As != AIf || p.From.Offset != 0 {
-			continue
-		}
-		br := p.Link
-		if br == nil || br.As != ABr || br.Link == nil || br.Link.As != AEnd {
-			continue
-		}
-		switch {
-		case br.To.Type == obj.TYPE_CONST && br.To.Offset >= 1:
-			p.To = constAddr(br.To.Offset - 1)
-		case br.To.Type == obj.TYPE_BRANCH:
-			p.To = br.To
-		default:
-			continue
-		}
-		p.As = ABrIf
-		p.Link = br.Link.Link
-	}
-
-	// An integer comparison followed by an I32Eqz is the opposite comparison,
-	// and an I64 load or an I64Const followed by an I32WrapI64 is an I32 load
-	// or an I32Const.
-	for p := s.Func().Text; p != nil; p = p.Link {
-		q := p.Link
-		if q == nil {
-			break
-		}
-		if as, ok := oppositeCmp[p.As]; ok && q.As == AI32Eqz {
-			p.As = as
-			p.Link = q.Link
-		}
-		if as, ok := narrowLoad[p.As]; ok && q.As == AI32WrapI64 {
-			p.As = as
-			p.Link = q.Link
-		}
-		if p.As == AI64Const && q.As == AI32WrapI64 && p.Mark&ReturnAddress == 0 {
-			p.As = AI32Const
-			if p.From.Name != obj.NAME_EXTERN {
-				p.From.Offset = int64(int32(p.From.Offset))
+			for p.Link != nil {
+				p = p.Link // the handler
 			}
-			p.Link = q.Link
+			p = appendp(p, obj.AUNDEF)
+		} else if len(unwindExitBranches) > 0 {
+			p = appendp(p, AEnd) // end of unwindExit
+			p = appendp(p, AI32Const, constAddr(1))
 		}
 	}
 
@@ -1155,7 +1037,7 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	blockDepths := make(map[*obj.Prog]int)
 	for p := s.Func().Text; p != nil; p = p.Link {
 		switch p.As {
-		case ABlock, ALoop, AIf:
+		case ABlock, ALoop, AIf, ATryTable:
 			currentDepth++
 			blockDepths[p] = currentDepth
 		case AEnd:
@@ -1175,115 +1057,8 @@ func preprocess(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	}
 }
 
-// BoundsPanics are the functions that code calls when a bounds check
-// fails. They take the two values that failed it as Wasm parameters,
-// then the return address, and so need no stores of them at each check:
-// they store them as the arguments of the Go function that panics and
-// call it with the return address, as if the code had.
-var BoundsPanics = map[string]bool{
-	"runtime.panicIndex":        true,
-	"runtime.panicIndexU":       true,
-	"runtime.panicSliceAlen":    true,
-	"runtime.panicSliceAlenU":   true,
-	"runtime.panicSliceAcap":    true,
-	"runtime.panicSliceAcapU":   true,
-	"runtime.panicSliceB":       true,
-	"runtime.panicSliceBU":      true,
-	"runtime.panicSlice3Alen":   true,
-	"runtime.panicSlice3AlenU":  true,
-	"runtime.panicSlice3Acap":   true,
-	"runtime.panicSlice3AcapU":  true,
-	"runtime.panicSlice3B":      true,
-	"runtime.panicSlice3BU":     true,
-	"runtime.panicSlice3C":      true,
-	"runtime.panicSlice3CU":     true,
-	"runtime.panicSliceConvert": true,
-}
-
-// stacklessHelpers are functions that a Call leaves the Go stack to.
-var stacklessHelpers = map[string]bool{
-	"runtime.wasmDiv":    true,
-	"runtime.wasmTruncS": true,
-	"runtime.wasmTruncU": true,
-	"cmpbody":            true,
-	"memeqbody":          true,
-	"memcmp":             true,
-	"memchr":             true,
-}
-
-// narrowLoad maps each integer load of an i64 to the load of the same
-// bytes as an i32, which is the i64 wrapped to an i32.
-var narrowLoad = map[obj.As]obj.As{
-	AI64Load:    AI32Load,
-	AI64Load32S: AI32Load,
-	AI64Load32U: AI32Load,
-	AI64Load16S: AI32Load16S,
-	AI64Load16U: AI32Load16U,
-	AI64Load8S:  AI32Load8S,
-	AI64Load8U:  AI32Load8U,
-}
-
-// oppositeCmp maps each integer comparison to its opposite.
-var oppositeCmp = map[obj.As]obj.As{
-	AI32Eq: AI32Ne, AI32Ne: AI32Eq,
-	AI32LtS: AI32GeS, AI32GeS: AI32LtS,
-	AI32LtU: AI32GeU, AI32GeU: AI32LtU,
-	AI32GtS: AI32LeS, AI32LeS: AI32GtS,
-	AI32GtU: AI32LeU, AI32LeU: AI32GtU,
-	AI64Eq: AI64Ne, AI64Ne: AI64Eq,
-	AI64LtS: AI64GeS, AI64GeS: AI64LtS,
-	AI64LtU: AI64GeU, AI64GeU: AI64LtU,
-	AI64GtS: AI64LeS, AI64LeS: AI64GtS,
-	AI64GtU: AI64LeU, AI64LeU: AI64GtU,
-}
-
-// keepsNoRetAddr reports whether s needs no return address on the Go stack.
-// The runtime looks at a goroutine's stack only in calls, so a function that
-// has no frame and calls nothing but stackless helpers is never looked at
-// while it runs, and is never resumed. Without the return address, its
-// parameters begin at 0(SP). It must not use SP otherwise, nor read its
-// return address. The runtime's special functions are left out: it puts the
-// PCs of some on stacks as return addresses (see systemstack).
-func keepsNoRetAddr(s *obj.LSym, framesize int64) bool {
-	if framesize != 0 || s.Func().FuncID != abi.FuncIDNormal || notUsePC_B[s.Name] || s.Func().WasmImport != nil || s.Func().WasmExport != nil {
-		return false
-	}
-	for p := s.Func().Text.Link; p != nil; p = p.Link {
-		switch p.As {
-		case obj.ACALL, ACALLNORESUME, ACallIndirect, AReturn, ARETUNWIND:
-			return false
-		case ACall:
-			if p.To.Sym == nil || !stacklessHelpers[p.To.Sym.Name] {
-				return false
-			}
-		case obj.AJMP:
-			if p.To.Type != obj.TYPE_BRANCH {
-				return false
-			}
-		case obj.ARET:
-			if p.To.Type != obj.TYPE_NONE {
-				return false
-			}
-		}
-		for _, a := range [...]*obj.Addr{&p.From, &p.To} {
-			switch a.Name {
-			case obj.NAME_PARAM:
-				if a.Offset < 0 {
-					return false
-				}
-			case obj.NAME_AUTO:
-			default:
-				if a.Reg == REG_SP && p.Mark&SlotBase == 0 {
-					return false
-				}
-			}
-		}
-	}
-	return true
-}
-
 // Generate function body for wasmimport wrapper function.
-func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args ...obj.Addr) *obj.Prog) {
+func genWasmImportWrapper(ctxt *obj.Link, s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args ...obj.Addr) *obj.Prog) {
 	wi := s.Func().WasmImport
 	wi.CreateAuxSym()
 	p := s.Func().Text
@@ -1308,6 +1083,7 @@ func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 		p = appendp(p, ACall, to)
 
 		p.Mark = WasmImport
+		p = appendPendingUnwind(p, appendp)
 	} else {
 		if len(wi.Results) > 1 {
 			// TODO(evanphx) implement support for the multi-value proposal:
@@ -1355,6 +1131,7 @@ func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 		// offset of the imported function in the wasm imports.
 		p = appendp(p, ACall, to)
 		p.Mark = WasmImport
+		p = appendPendingUnwind(p, appendp)
 
 		if len(wi.Results) == 1 {
 			f := wi.Results[0]
@@ -1370,8 +1147,8 @@ func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 			// calls back into Go, the Go stack may have moved.
 			switch f.Type {
 			case obj.WasmI32:
-				// Use the i32 local PC_B, which a function without
-				// resume points does not use otherwise.
+				// PC_B is no longer needed after the import returns. Reuse
+				// its i32 local without widening the result to an i64 local.
 				p = appendp(p, ASet, regAddr(REG_PC_B))
 				p = appendp(p, AGet, regAddr(REG_SP))
 				p = appendp(p, AGet, regAddr(REG_PC_B))
@@ -1397,6 +1174,13 @@ func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 				p = appendp(p, AGet, regAddr(REG_V0))
 				p = appendp(p, AV128Store, constAddr(storeOffset))
 			case obj.WasmPtr:
+				if ctxt.Arch.PtrSize == 4 {
+					p = appendp(p, ASet, regAddr(REG_PC_B))
+					p = appendp(p, AGet, regAddr(REG_SP))
+					p = appendp(p, AGet, regAddr(REG_PC_B))
+					p = appendp(p, AI32Store, constAddr(storeOffset))
+					break
+				}
 				p = appendp(p, AI64ExtendI32U)
 				p = appendp(p, ASet, regAddr(REG_R0))
 				p = appendp(p, AGet, regAddr(REG_SP))
@@ -1416,8 +1200,167 @@ func genWasmImportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 	p = appendp(p, obj.ARET)
 }
 
+// appendUnwindHandler appends to s, after last, the unwind handler entered on
+// an unwind (see runtime.wasmPrepareUnwind), and returns its first
+// instruction and its last PC (numbered from pc).
+//
+// A recovered panic unwinds frames above the recovering one by returning 1,
+// so each call branches to unwindExit, which in s enters this handler. The
+// handler returns 1 unless FRAMEOFF is non-zero and equals wasmUnwindOff;
+// checking FRAMEOFF == 0 prevents a false match on non-recovery unwinds
+// (such as dead-frame reuse or PAUSE), when wasmUnwindOff == 0. Wasm locals
+// start at zero; FRAMEOFF is set after the prologue's stack check and frame
+// allocation (SP -= framesize), and a live frame's offset is never 0. (A
+// frame on g0, whose stack.hi may be 0, has a non-zero FRAMEOFF too, and is
+// never the recovering frame.) The handler is self-contained, so that a
+// recovered panic doesn't re-enter the function's body:
+//
+//	loop $h
+//	    wasmUnwindOff != FRAMEOFF || FRAMEOFF == 0
+//	    if i32.const 1; return end ;; not the recovering frame
+//	    i64.const s+target; call wasm_unwind_stop ;; check it, end the unwinding
+//	    <the exit sequence> ;; its calls' unwinding branches to $h
+//	end
+//
+// s+target is the PC of target, where runtime.recovery resumes the frame:
+// wasm_unwind_stop checks it against the PC that recovery recorded.
+//
+// For a function that calls deferreturn, the exit sequence is a copy of the
+// straight-line code from its first call to deferreturn (target, the one in
+// _func.deferreturn) up to its RET, with the PCDATA in effect at the call.
+// The compiler emits only the result loads and the epilogue there (see
+// ssagen's state.exit, and the open-coded defer exit in genssa), and a
+// function with any other control flow there is rejected. A deferred call
+// the exit sequence runs may panic again, and a recovery into this frame
+// re-enters the handler at $h. For runtime.Goexit (goexit), whose deferred
+// call recovered a panic, it is a call to runtime.wasmGoexitResume, which
+// continues Goexit's defer loop: Goexit's code after its call to
+// _panic.start is that loop, which has control flow and cannot be copied.
+func appendUnwindHandler(ctxt *obj.Link, s *obj.LSym, last, target *obj.Prog, goexit bool, pc int64, newprog obj.ProgAlloc) (*obj.Prog, int64) {
+	q := last
+	add := func(as obj.As, args ...obj.Addr) *obj.Prog {
+		q = obj.Appendp(q, newprog)
+		q.As = as
+		q.Pc = pc
+		q.Pos = target.Pos
+		switch len(args) {
+		case 1:
+			if unaryDst[as] {
+				q.To = args[0]
+			} else {
+				q.From = args[0]
+			}
+		case 2:
+			q.From, q.To = args[0], args[1]
+		}
+		return q
+	}
+	loop := add(ALoop)
+	add(AI32Const, obj.Addr{Type: obj.TYPE_ADDR, Name: obj.NAME_EXTERN, Sym: wasmUnwindOff})
+	add(AI32Load, constAddr(0))
+	add(AGet, regAddr(REG_FRAMEOFF))
+	add(AI32Ne)
+	add(AGet, regAddr(REG_FRAMEOFF))
+	add(AI32Eqz)
+	add(AI32Or)
+	add(AIf)
+	add(AI32Const, constAddr(1))
+	add(AReturn)
+	add(AEnd)
+	add(AI64Const, wasmPCAddr(s, target.Pc))
+	add(ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasm_unwind_stop})
+
+	// The PCDATA in effect at the target: the stack map and unsafe-point
+	// indexes, which the exit sequence's calls need, and the inline tree
+	// index. Copying all of them is safe: the exit sequence runs at the
+	// target's SP, with the target's live values, so each table's value at
+	// the target holds for it too. PCDATA within the exit sequence is copied
+	// with it.
+	pcdata := map[int64]*obj.Prog{}
+	var order []int64
+	for p := s.Func().Text; p != target && p != nil; p = p.Link {
+		if p.As == obj.APCDATA {
+			if _, ok := pcdata[p.From.Offset]; !ok {
+				order = append(order, p.From.Offset)
+			}
+			pcdata[p.From.Offset] = p
+		}
+	}
+	for _, i := range order {
+		add(obj.APCDATA, pcdata[i].From, pcdata[i].To)
+	}
+
+	if goexit {
+		c := add(obj.ACALL)
+		c.To = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmGoexitResume}
+		pc++
+		add(obj.AUNDEF)
+	} else {
+		ret := false
+		for p := target; p != nil && !ret; p = p.Link {
+			switch {
+			case p.As == obj.ANOP || p.As == obj.AFUNCDATA:
+				continue
+			case p.To.Type == obj.TYPE_BRANCH,
+				p.As == ABlock, p.As == ALoop, p.As == AIf, p.As == AElse, p.As == AEnd,
+				p.As == ABr, p.As == ABrIf, p.As == ABrTable:
+				// The copied exit sequence must be straight-line code
+				// inside the handler's loop. Under GOWASM=stackswitch,
+				// calls no longer insert a trailing ARESUMEPOINT (AEnd),
+				// so reject AEnd along with other control flow between
+				// deferreturn and RET.
+				ctxt.Diag("%v: %s: the exit sequence after deferreturn has control flow", p, s.Name)
+				return loop, pc
+			}
+			c := add(p.As)
+			c.From, c.To, c.Reg, c.Pos, c.Spadj = p.From, p.To, p.Reg, p.Pos, p.Spadj
+			c.RestArgs = append([]obj.AddrPos(nil), p.RestArgs...)
+			if p.As == obj.ACALL || p.As == ACALLNORESUME {
+				pc++ // the return address
+			}
+			ret = p.As == obj.ARET
+		}
+		if !ret {
+			ctxt.Diag("%s: no RET after deferreturn", s.Name)
+			return loop, pc
+		}
+	}
+	add(AEnd) // end of Loop
+	return loop, pc
+}
+
+// appendPendingUnwind appends the post-call pending-action check for a host
+// import wrapper under GOWASM=stackswitch (see runtime.wasmHostLevel). If an
+// action is pending at some level, the wrapper calls
+// runtime.wasmImportPending, which returns 1 if this level has one: a
+// recovered panic or runtime.Goexit in a nested host callback during this
+// import. Then the wrapper returns 1 too, to unwind this continuation (to the
+// recovering frame, to wasm_goentry for a Goexit, or after the continuation
+// of an abandoned host level is reused). It returns 0 if this level was
+// entered after the action became pending: the import continues normally.
+//
+// The wrapper calls runtime.wasmImportPending with a Wasm call, without
+// pushing a return address, so that its SP is the wrapper's, and so that the
+// check costs a few instructions in each wrapper.
+func appendPendingUnwind(p *obj.Prog, appendp func(p *obj.Prog, as obj.As, args ...obj.Addr) *obj.Prog) *obj.Prog {
+	if !buildcfg.GOWASM.StackSwitch {
+		return p
+	}
+	p = appendp(p, AI32Const, obj.Addr{Type: obj.TYPE_ADDR, Name: obj.NAME_EXTERN, Sym: wasmUnwindPending})
+	p = appendp(p, AI32Load, constAddr(0))
+	p = appendp(p, AIf)
+	p = appendp(p, AI32Const, constAddr(0)) // PC_B
+	p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmImportPending})
+	p = appendp(p, AIf)
+	p = appendp(p, AI32Const, constAddr(1))
+	p = appendp(p, AReturn)
+	p = appendp(p, AEnd)
+	p = appendp(p, AEnd)
+	return p
+}
+
 // Generate function body for wasmexport wrapper function.
-func genWasmExportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args ...obj.Addr) *obj.Prog) {
+func genWasmExportWrapper(ctxt *obj.Link, s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args ...obj.Addr) *obj.Prog) {
 	we := s.Func().WasmExport
 	we.CreateAuxSym()
 	p := s.Func().Text
@@ -1462,8 +1405,13 @@ func genWasmExportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 		case obj.WasmV128:
 			p = appendp(p, AV128Store, constAddr(f.Offset))
 		case obj.WasmPtr:
-			p = appendp(p, AI64ExtendI32U)
-			p = appendp(p, AI64Store, constAddr(f.Offset))
+			if ctxt.Arch.PtrSize == 4 {
+				// On wasm32 a pointer param slot is 4 bytes wide.
+				p = appendp(p, AI32Store, constAddr(f.Offset))
+			} else {
+				p = appendp(p, AI64ExtendI32U)
+				p = appendp(p, AI64Store, constAddr(f.Offset))
+			}
 		case obj.WasmBool:
 			p = appendp(p, AI32Store8, constAddr(f.Offset))
 		default:
@@ -1471,31 +1419,80 @@ func genWasmExportWrapper(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, args
 		}
 	}
 
-	// Call the Go function, passing the return address for it to push.
-	retAddr := obj.Addr{
-		Type:   obj.TYPE_ADDR,
-		Name:   obj.NAME_EXTERN,
-		Sym:    s, // PC_F
-		Offset: 1, // PC_B=1, past the prologue, so we have the right SP delta
+	if buildcfg.GOWASM.StackSwitch && len(we.Results) == 1 {
+		// A recovery across host calls may abandon the call (see
+		// runtime.wasmHostLevel). The host then gets this result slot,
+		// which the Go function never wrote: make it zero.
+		f := we.Results[0]
+		switch f.Type {
+		case obj.WasmI64, obj.WasmF64:
+			p = appendp(p, AGet, regAddr(REG_SP))
+			p = appendp(p, AI64Const, constAddr(0))
+			p = appendp(p, AI64Store, constAddr(f.Offset))
+		case obj.WasmV128:
+			for off := f.Offset; off < f.Offset+16; off += 8 {
+				p = appendp(p, AGet, regAddr(REG_SP))
+				p = appendp(p, AI64Const, constAddr(0))
+				p = appendp(p, AI64Store, constAddr(off))
+			}
+		case obj.WasmBool:
+			p = appendp(p, AGet, regAddr(REG_SP))
+			p = appendp(p, AI32Const, constAddr(0))
+			p = appendp(p, AI32Store8, constAddr(f.Offset))
+		default: // WasmI32, WasmF32, WasmPtr: a 4-byte result
+			p = appendp(p, AGet, regAddr(REG_SP))
+			p = appendp(p, AI32Const, constAddr(0))
+			p = appendp(p, AI32Store, constAddr(f.Offset))
+		}
 	}
+
+	// Call the Go function.
+	// XXX maybe use ACALL and let later phase expand? But we don't use PC_B. Maybe we should?
+	// Go calling convention expects we push a return PC before call.
+	// SP -= 8
+	p = appendp(p, AGet, regAddr(REG_SP))
+	p = appendp(p, AI32Const, constAddr(8))
+	p = appendp(p, AI32Sub)
+	p = appendp(p, ASet, regAddr(REG_SP))
+	// write return address to Go stack
+	p = appendp(p, AGet, regAddr(REG_SP))
+	retAddr := wasmPCAddr(s, 1) // PC_B=1, past the prologue, so we have the right SP delta
 	if framesize == 0 {
 		// Frameless function, no prologue.
 		retAddr.Offset = 0
 	}
 	p = appendp(p, AI64Const, retAddr)
-	p.Mark = ReturnAddress
-	p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: we.WrappedSym})
-	// Return value is on the top of the stack: SP, or zero to unwind the Wasm stack.
-	// In the unwinding case, we call wasm_pc_f_loop_export to handle stack switch and rewinding,
-	// until a normal return (non-unwinding) back to this function.
-	p = appendp(p, AI32Eqz)
-	p = appendp(p, AIf)
-	p = appendp(p, AI64Const, retAddr)
-	p = appendp(p, AI64Const, constAddr(16))
-	p = appendp(p, AI64ShrU)
-	p = appendp(p, AI32WrapI64)
-	p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasm_pc_f_loop_export})
-	p = appendp(p, AEnd)
+	p = appendp(p, AI64Store, constAddr(0))
+	if buildcfg.GOWASM.StackSwitch {
+		if ctxt.Arch.PtrSize == 4 {
+			ctxt.Diag("%s: GOWASM=stackswitch requires 64-bit PCs for //go:wasmexport", s.Name)
+		}
+		// The Go function may suspend to switch goroutines, so it cannot
+		// run on the host's Wasm stack. wasm_export_call runs it from its
+		// entry PC in a continuation under wasm_host_loop until it returns
+		// to this wrapper.
+		p = appendp(p, AI64Const, obj.Addr{Type: obj.TYPE_ADDR, Name: obj.NAME_EXTERN, Sym: we.WrappedSym})
+		p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasmExportCall})
+	} else {
+		// Set PC_B parameter to function entry
+		p = appendp(p, AI32Const, constAddr(0))
+		p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: we.WrappedSym})
+		// Return value is on the top of the stack, indicating whether to unwind the Wasm stack.
+		// In the unwinding case, we call wasm_pc_f_loop_export to handle stack switch and rewinding,
+		// until a normal return (non-unwinding) back to this function.
+		p = appendp(p, AIf)
+		if ctxt.Arch.PtrSize == 4 {
+			// Stop at this exact logical continuation token.
+			p = appendp(p, AI32Const, retAddr)
+		} else {
+			p = appendp(p, AI64Const, retAddr)
+			p = appendp(p, AI64Const, constAddr(16))
+			p = appendp(p, AI64ShrU)
+			p = appendp(p, AI32WrapI64)
+		}
+		p = appendp(p, ACall, obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_EXTERN, Sym: wasm_pc_f_loop_export})
+		p = appendp(p, AEnd)
+	}
 
 	// Load result
 	if len(we.Results) > 1 {
@@ -1550,11 +1547,14 @@ var notUsePC_B = map[string]bool{
 	"_rt0_wasm_js":            true,
 	"_rt0_wasm_wasip1":        true,
 	"_rt0_wasm_wasip1_lib":    true,
+	"_rt0_wasm32_wasip1":      true,
+	"_rt0_wasm32_wasip1_lib":  true,
 	"wasm_export_run":         true,
 	"wasm_export_resume":      true,
 	"wasm_export_getsp":       true,
 	"wasm_pc_f_loop":          true,
 	"wasm_pc_f_loop_export":   true,
+	"wasm_export_call":        true,
 	"gcWriteBarrier":          true,
 	"runtime.gcWriteBarrier1": true,
 	"runtime.gcWriteBarrier2": true,
@@ -1573,10 +1573,11 @@ var notUsePC_B = map[string]bool{
 	"memeqbody":               true,
 	"memcmp":                  true,
 	"memchr":                  true,
-	"runtime.wasm_goentry":    true,
-	"runtime.wasm_g0entry":    true,
+	"wasm_goentry":            true,
 	"wasm_scheduler_loop":     true,
 	"wasm_resume":             true,
+	"wasm_host_loop":          true,
+	"wasm_unwind_stop":        true,
 }
 
 func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
@@ -1614,16 +1615,46 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	// Keep in sync with notUsePC_B and with wasmFuncTypes in cmd/link/internal/wasm.
 	switch s.Name {
 	case "_rt0_wasm_js", "_rt0_wasm_wasip1", "_rt0_wasm_wasip1_lib",
+		"_rt0_wasm32_wasip1", "_rt0_wasm32_wasip1_lib",
 		"wasm_export_run", "wasm_export_resume", "wasm_export_getsp",
-		"runtime.wasmDiv", "runtime.wasmTruncS", "runtime.wasmTruncU", "memeqbody", "wasm_push_retaddr",
-		"runtime.wasm_goentry", "runtime.wasm_g0entry", "wasm_scheduler_loop", "wasm_resume":
+		"runtime.wasmDiv", "runtime.wasmTruncS", "runtime.wasmTruncU", "memeqbody",
+		"wasm_unwind_stop", "wasm_push_retaddr":
 		varDecls = []*varDecl{}
 		useAssemblyRegMap()
+	case "wasm_scheduler_loop":
+		varDecls = []*varDecl{{count: 1, typ: i32}} // R0
+		useAssemblyRegMap()
 	case "wasm_pc_f_loop":
-		varDecls = []*varDecl{{count: 1, typ: i32}, {count: 1, typ: i64}}
+		varDecls = []*varDecl{}
+		if SPCallConv(ctxt.Arch.Arch) {
+			varDecls = []*varDecl{{count: 1, typ: i32}, {count: 1, typ: i64}}
+		}
+		if ctxt.Arch.PtrSize == 4 {
+			varDecls = []*varDecl{{count: 1, typ: i32}}
+		}
+		useAssemblyRegMap()
+	case "wasm_goentry":
+		varDecls = []*varDecl{{count: 1, typ: i64}} // R0
+		useAssemblyRegMap()
+	case "wasm_resume":
+		// R0 is the i32 slot parameter.
+		varDecls = []*varDecl{{count: 1, typ: contRef}, {count: 1, typ: i32}} // R1, R2
 		useAssemblyRegMap()
 	case "wasm_pc_f_loop_export":
-		varDecls = []*varDecl{{count: 2, typ: i32}, {count: 1, typ: i64}}
+		varDecls = []*varDecl{{count: 2, typ: i32}}
+		if SPCallConv(ctxt.Arch.Arch) {
+			varDecls = append(varDecls, &varDecl{count: 1, typ: i64})
+		}
+		if ctxt.Arch.PtrSize == 4 {
+			varDecls[0].count++
+		}
+		useAssemblyRegMap()
+	case "wasm_export_call":
+		// R0 is the i64 pc parameter.
+		varDecls = []*varDecl{{count: 2, typ: i32}, {count: 1, typ: i64}} // R1, R2, R3
+		useAssemblyRegMap()
+	case "wasm_host_loop":
+		varDecls = []*varDecl{{count: 2, typ: i32}, {count: 1, typ: i64}, {count: 1, typ: i32}} // R0, R1, R2, R3
 		useAssemblyRegMap()
 	case "memchr", "memcmp":
 		varDecls = []*varDecl{{count: 2, typ: i32}}
@@ -1646,7 +1677,7 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		// no locals
 		useAssemblyRegMap()
 	default:
-		if BoundsPanics[s.Name] {
+		if BoundsPanics[s.Name] && SPCallConv(ctxt.Arch.Arch) {
 			useAssemblyRegMap()
 			break
 		}
@@ -1656,8 +1687,13 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			break
 		}
 
-		// Normal calling convention: ENTRY as WebAssembly parameter (see preprocess). First local variable is local SP cache.
-		regVars[REG_ENTRY-MINREG] = &regVar{false, 0}
+		// Normal calling convention: PC_B, or ENTRY (see preprocessSP), as
+		// WebAssembly parameter. First local variable is local SP cache.
+		param := int16(REG_PC_B)
+		if SPCallConv(ctxt.Arch.Arch) {
+			param = REG_ENTRY
+		}
+		regVars[param-MINREG] = &regVar{false, 0}
 		hasLocalSP = true
 
 		var regUsed [MAXREG - MINREG]bool
@@ -1671,13 +1707,16 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		}
 
 		regs := []int16{REG_SP}
-		if regUsed[REG_PC_B-MINREG] {
+		if param != REG_PC_B && regUsed[REG_PC_B-MINREG] {
 			regs = append(regs, REG_PC_B)
 		}
 		for reg := int16(REG_R0); reg <= REG_V15; reg++ {
 			if regUsed[reg-MINREG] {
 				regs = append(regs, reg)
 			}
+		}
+		if regUsed[REG_FRAMEOFF-MINREG] {
+			regs = append(regs, REG_FRAMEOFF)
 		}
 
 		var lastDecl *varDecl
@@ -1703,6 +1742,9 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	for _, decl := range varDecls {
 		writeUleb128(w, decl.count)
 		w.WriteByte(byte(decl.typ))
+		if decl.typ == contRef {
+			w.WriteByte(ContinuationTypeIndex)
+		}
 	}
 
 	if hasLocalSP {
@@ -1809,11 +1851,22 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			// needs no code, as nothing runs at a PC but a resume point.
 			continue
 
-		case AV128Const:
-			writeOpcode(w, AV128Const)
+		case AV128Const, AI8x16Shuffle16:
+			writeOpcode(w, p.As)
 			// Despite what the spec implies, this is the format of a 128-bit constant.
 			writeLE64(w, p.From.Offset)
 			writeLE64(w, p.To.Offset)
+			continue
+		}
+
+		switch p.As {
+		case ARefNull, AContNew, AResume, ASuspend, AThrow, ATryTable:
+			if !buildcfg.GOWASM.StackSwitch {
+				ctxt.Diag("%v: requires GOWASM=stackswitch", p)
+				continue
+			}
+		case AContBind, AResumeThrow, AResumeThrowRef, ASwitch:
+			ctxt.Diag("%v: unsupported instruction", p)
 			continue
 		}
 
@@ -1925,14 +1978,22 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 
 		case AI32Const, AI64Const:
 			if p.From.Name == obj.NAME_EXTERN {
+				size := uint8(8)
+				if p.As == AI32Const {
+					size = 4
+				}
 				typ := objabi.R_ADDR
+				// Only wasm32 needs to pack a function handle into the continuation.
+				if _, ok := p.From.Val.(wasmPCRelocMarker); ok && ctxt.Arch.PtrSize == 4 {
+					typ = objabi.R_WASMPC
+				}
 				if p.Mark&ReturnAddress != 0 {
 					typ = objabi.R_WASMRETADDR
 				}
 				s.AddRel(ctxt, obj.Reloc{
 					Type: typ,
 					Off:  int32(w.Len()),
-					Siz:  1, // actually variable sized
+					Siz:  size, // encoded as a variable-sized SLEB by the linker
 					Sym:  p.From.Sym,
 					Add:  p.From.Offset,
 				})
@@ -1990,27 +2051,41 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 			w.WriteByte(ContinuationTypeIndex)
 
 		case ASuspend:
-			// Hard coded tag index: We only need one tag, call it "yield" for
-			// the WasmFX implementation of the goroutine scheduler.
-			w.WriteByte(0x00)
+			writeUleb128(w, tagOperand(ctxt, p, YieldTagIndex))
 			if hasLocalSP {
 				// The stack may have moved while suspended.
 				updateLocalSP(w)
 			}
-
-		case ASwitch:
-			panic("Unimplemented: Wasm Switch instruction.")
 
 		case AResume:
 			// As with ARefNull, there is only one type at which we use this instruction.
 			w.WriteByte(ContinuationTypeIndex) // Continuation type index.
 			w.WriteByte(0x01)                  // size of handler table
 			w.WriteByte(0x00)                  // "on" clause with handler, not switch
-			w.WriteByte(0x00)                  // tag 0 ->
-			w.WriteByte(0x00)                  //   label 0  (hard-coded for the implementation in asm_wasm.s)
+			writeUleb128(w, YieldTagIndex)     // tag $yield ->
+			w.WriteByte(0x00)                  //   label 0  (hard-coded for wasm_resume in stackswitch_wasm.s)
 
 		case AMemoryCopy:
 			w.WriteByte(0x00)
+			w.WriteByte(0x00)
+
+		case AThrow:
+			writeUleb128(w, tagOperand(ctxt, p, ExitTagIndex))
+
+		case ATryTable:
+			if hasLocalSP {
+				ctxt.Diag("%v: TryTable cannot be used in a function with a local SP", p)
+			}
+			// Unlike Block, Loop, and If, whose From is a block type,
+			// TryTable's From is the tag it catches. It encodes as a
+			// try_table with the empty block type (0x40: no parameters,
+			// no results) and 1 catch clause (0x00 = catch $tag $label)
+			// branching to label 0: the end of the Block enclosing the
+			// TryTable (see preprocess).
+			w.WriteByte(0x40)
+			w.WriteByte(0x01)
+			w.WriteByte(0x00)
+			writeUleb128(w, tagOperand(ctxt, p, ExitTagIndex))
 			w.WriteByte(0x00)
 		}
 	}
@@ -2018,16 +2093,6 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 	w.WriteByte(0x0b) // end
 
 	s.P = w.Bytes()
-}
-
-// returnsSP reports whether call is followed by the Tee of the SP it returns
-// and the check for zero (see obj.ACALL in preprocess), or by a Return.
-func returnsSP(call *obj.Prog) bool {
-	q := call.Link
-	if q != nil && q.As == AReturn {
-		return true
-	}
-	return q != nil && q.As == ATee && q.To.Reg == REG_SP && q.Link != nil && q.Link.As == AI32Eqz && q.Link.Link != nil
 }
 
 func updateLocalSP(w *bytes.Buffer) {
@@ -2041,12 +2106,16 @@ func writeOpcode(w *bytes.Buffer, as obj.As) {
 	switch {
 	case as < AUnreachable:
 		panic(fmt.Sprintf("unexpected assembler op: %s", as))
-	case as < AEnd:
+	case as < AThrow:
 		w.WriteByte(byte(as - AUnreachable + 0x00))
+	case as < AEnd:
+		w.WriteByte(byte(as - AThrow + 0x08))
 	case as < ADrop:
 		w.WriteByte(byte(as - AEnd + 0x0B))
-	case as < ALocalGet:
+	case as < ATryTable:
 		w.WriteByte(byte(as - ADrop + 0x1A))
+	case as < ALocalGet:
+		w.WriteByte(byte(as - ATryTable + 0x1F))
 	case as < AI32Load:
 		w.WriteByte(byte(as - ALocalGet + 0x20))
 	case as < ARefNull:
@@ -2078,11 +2147,16 @@ const (
 	f32  valueType = 0x7D
 	f64  valueType = 0x7C
 	v128 valueType = 0x7b
+
+	// contRef is (ref null $cont), a nullable reference to the continuation
+	// type, for locals under GOWASM=stackswitch. It is encoded as 0x63
+	// followed by ContinuationTypeIndex.
+	contRef valueType = 0x63
 )
 
 func regType(reg int16) valueType {
 	switch {
-	case reg == REG_SP, reg == REG_PC_B:
+	case reg == REG_SP, reg == REG_FRAMEOFF, reg == REG_PC_B:
 		return i32
 	case reg >= REG_R0 && reg <= REG_R15:
 		return i64

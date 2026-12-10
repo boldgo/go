@@ -68,9 +68,6 @@ func (b *Builder) initImageAction(link *Action) *Action {
 		if a1.Package == nil {
 			continue
 		}
-		if ea := exportOf(a1); ea.Actor != nil && initImageInterp {
-			ea.needVet = true
-		}
 		deps = append(deps, a1)
 	}
 	a := &Action{
@@ -84,7 +81,7 @@ func (b *Builder) initImageAction(link *Action) *Action {
 }
 
 // exportOf returns the action that type-checks the package a builds,
-// which holds its vet configuration.
+// from which its vet configuration is built.
 func exportOf(a *Action) *Action {
 	for a.Mode == "build" || a.Mode == "build-install" {
 		a = a.Deps[0]
@@ -235,10 +232,7 @@ func (ia *initImageActor) interpret(b *Builder, a *Action, sh *Shell, xvars []st
 			continue
 		}
 		ea := exportOf(a1)
-		vcfg := ea.vetCfg
-		if vcfg == nil {
-			return fmt.Errorf("init image: no configuration for %s", p1.ImportPath)
-		}
+		vcfg, objdir := buildVetConfig(ea)
 		ip := initImagePkg{
 			ImportPath: p1.ImportPath,
 			LinkPath:   pkgPath(ea),
@@ -250,7 +244,7 @@ func (ia *initImageActor) interpret(b *Builder, a *Action, sh *Shell, xvars []st
 		}
 		for _, f := range vcfg.GoFiles {
 			if !filepath.IsAbs(f) {
-				f = ea.Objdir + f
+				f = objdir + f
 			}
 			ip.GoFiles = append(ip.GoFiles, f)
 		}

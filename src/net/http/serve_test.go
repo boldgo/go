@@ -1343,10 +1343,10 @@ func TestHTTP1ServerIdentityResponse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Verify that the connection is closed when the declared Content-Length
 		// is larger than what the handler wrote.
-		st := newHTTP1ServerTest(t, func(w ResponseWriter, req *Request) {
+		st := newHTTP1ServerTest(t, HandlerFunc(func(w ResponseWriter, req *Request) {
 			w.Header().Set("Content-Length", "500")
 			w.Write([]byte("too short"))
-		})
+		}))
 
 		conn := st.dial()
 		conn.writeMessage(
@@ -3169,6 +3169,12 @@ func TestHandlerPanicWithHijack(t *testing.T) {
 	}, []testMode{http1Mode})
 }
 
+func TestHandlerGoexit(t *testing.T) {
+	runNoSynctest(t, func(t *testing.T, mode testMode) {
+		testHandlerPanic(t, false, mode, nil, "goexit")
+	}, testNotParallel)
+}
+
 func testHandlerPanic(t *testing.T, withHijack bool, mode testMode, wrapper func(Handler) Handler, panicValue any) {
 	synctest.Test(t, func(t *testing.T) {
 		var handler Handler = HandlerFunc(func(w ResponseWriter, r *Request) {
@@ -3178,6 +3184,9 @@ func testHandlerPanic(t *testing.T, withHijack bool, mode testMode, wrapper func
 					t.Logf("unexpected error: %v", err)
 				}
 				defer rwc.Close()
+			}
+			if panicValue == "goexit" {
+				runtime.Goexit()
 			}
 			panic(panicValue)
 		})
@@ -3194,18 +3203,21 @@ func testHandlerPanic(t *testing.T, withHijack bool, mode testMode, wrapper func
 
 		_, err := cst.c.Get(cst.ts.URL)
 		if err == nil {
-			t.Logf("expected an error")
+			t.Errorf("expected an error")
 		}
 
 		cst.ts.Close()
 
 		synctest.Wait()
-		if panicValue == ErrAbortHandler {
+		switch panicValue {
+		case ErrAbortHandler, "goexit":
 			if got := logBuf.String(); got != "" {
 				t.Errorf("unexpected log output:\n%v", got)
 			}
-		} else if logBuf.String() == "" {
-			t.Errorf("nothing logged after panic; want something")
+		default:
+			if logBuf.String() == "" {
+				t.Errorf("nothing logged after panic; want something")
+			}
 		}
 	})
 }
@@ -3644,7 +3656,9 @@ func testRequestBodyLimit(t *testing.T, mode testMode) {
 
 // TestClientWriteShutdown tests that if the client shuts down the write
 // side of their TCP connection, the server doesn't send a 400 Bad Request.
-func TestClientWriteShutdown(t *testing.T) { runSynctest(t, testClientWriteShutdown, http3SkippedMode) }
+func TestClientWriteShutdown(t *testing.T) {
+	runSynctest(t, testClientWriteShutdown, testSkipMode{http3Mode})
+}
 func testClientWriteShutdown(t *testing.T, mode testMode) {
 	if runtime.GOOS == "plan9" {
 		t.Skip("skipping test; see https://golang.org/issue/17906")
@@ -6006,18 +6020,26 @@ func TestServerSetKeepAlivesEnabledClosesConns(t *testing.T) {
 	})
 }
 
-func TestServerShutdown(t *testing.T) { runNoSynctest(t, testServerShutdown, http3SkippedMode) }
+func TestServerShutdown(t *testing.T) { runNoSynctest(t, testServerShutdown) }
 func testServerShutdown(t *testing.T, mode testMode) {
 	var cst *clientServerTest
 
 	var once sync.Once
+	var connStatesMu sync.Mutex
+	connStates := map[net.Conn]ConnState{}
 	statesRes := make(chan map[ConnState]int, 1)
 	shutdownRes := make(chan error, 1)
 	gotOnShutdown := make(chan struct{})
 	handler := HandlerFunc(func(w ResponseWriter, r *Request) {
 		first := false
 		once.Do(func() {
-			statesRes <- cst.ts.Config.ExportAllConnsByState()
+			states := map[ConnState]int{}
+			connStatesMu.Lock()
+			for _, st := range connStates {
+				states[st]++
+			}
+			connStatesMu.Unlock()
+			statesRes <- states
 			go func() {
 				shutdownRes <- cst.ts.Config.Shutdown(context.Background())
 			}()
@@ -6031,6 +6053,8 @@ func testServerShutdown(t *testing.T, mode testMode) {
 			<-gotOnShutdown
 			// TODO(#59038): The HTTP/2 server empirically does not always reject new
 			// requests. As a workaround, loop until we see a failure.
+			// TODO(#70914): The HTTP/3 server also has the same quirk as the
+			// HTTP/2 server.
 			for !t.Failed() {
 				res, err := cst.c.Get(cst.ts.URL)
 				if err != nil {
@@ -6038,7 +6062,7 @@ func testServerShutdown(t *testing.T, mode testMode) {
 				}
 				out, _ := io.ReadAll(res.Body)
 				res.Body.Close()
-				if mode == http2Mode {
+				if mode == http2Mode || mode == http3Mode {
 					t.Logf("%v: unexpected success (%q). Listener should be closed before OnShutdown is called.", cst.ts.URL, out)
 					t.Logf("Retrying to work around https://go.dev/issue/59038.")
 					continue
@@ -6052,6 +6076,11 @@ func testServerShutdown(t *testing.T, mode testMode) {
 
 	cst = newClientServerTest(t, mode, handler, optRealNet, func(srv *httptest.Server) {
 		srv.Config.RegisterOnShutdown(func() { close(gotOnShutdown) })
+		srv.Config.ConnState = func(c net.Conn, st ConnState) {
+			connStatesMu.Lock()
+			defer connStatesMu.Unlock()
+			connStates[c] = st
+		}
 	})
 
 	out := get(t, cst.c, cst.ts.URL) // calls t.Fail on failure
@@ -6126,9 +6155,9 @@ func TestServerCloseDeadlock(t *testing.T) {
 }
 
 // Issue 17717: tests that Server.SetKeepAlivesEnabled is respected by
-// both HTTP/1 and HTTP/2.
+// HTTP/1, HTTP/2, and HTTP/3.
 func TestServerKeepAlivesEnabled(t *testing.T) {
-	runSynctest(t, testServerKeepAlivesEnabled, http3SkippedMode)
+	runSynctest(t, testServerKeepAlivesEnabled)
 }
 func testServerKeepAlivesEnabled(t *testing.T, mode testMode) {
 	cst := newClientServerTest(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {}))
@@ -6567,7 +6596,7 @@ func TestStripPortFromHost(t *testing.T) {
 	}
 }
 
-func TestServerContexts(t *testing.T) { runSynctest(t, testServerContexts, http3SkippedMode) }
+func TestServerContexts(t *testing.T) { runSynctest(t, testServerContexts) }
 func testServerContexts(t *testing.T, mode testMode) {
 	type baseKey struct{}
 	type connKey struct{}
@@ -7865,7 +7894,11 @@ func TestServerConnectionReuse(t *testing.T) {
 				t.Skip(test.skip)
 			}
 			synctest.Test(t, func(t *testing.T) {
-				st := newHTTP1ServerTest(t, test.handler)
+				var handler Handler
+				if test.handler != nil {
+					handler = test.handler
+				}
+				st := newHTTP1ServerTest(t, handler)
 				conn := st.dial()
 				conn.writeMessage(test.message...)
 				resp := conn.readResponse()
@@ -8179,8 +8212,7 @@ func TestServerRequestBodyLength(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				handler := newTestHandler(t)
-				st := newHTTP1ServerTest(t, handler.ServeHTTP)
-				defer handler.Close() // return from handlers before server shutdown
+				st := newHTTP1ServerTest(t, handler)
 				conn := st.dial()
 				conn.conn.Write([]byte(test.message))
 				if test.closeWrite {
@@ -8232,14 +8264,14 @@ func TestServerRequestBodyLength(t *testing.T) {
 func TestServerRequestBodyCloseAfterPartialRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		closeErr := make(chan error, 1)
-		st := newHTTP1ServerTest(t, func(w ResponseWriter, req *Request) {
+		st := newHTTP1ServerTest(t, HandlerFunc(func(w ResponseWriter, req *Request) {
 			// Read part of the body, leaving the rest for Close to drain.
 			if _, err := io.ReadFull(req.Body, make([]byte, 2)); err != nil {
 				closeErr <- fmt.Errorf("reading request body: %v", err)
 				return
 			}
 			closeErr <- req.Body.Close()
-		})
+		}))
 		conn := st.dial()
 		conn.writeMessage(
 			"POST / HTTP/1.1",
@@ -8265,8 +8297,7 @@ func TestServerRequestBodyCloseAfterPartialRead(t *testing.T) {
 func TestServerAbortsWriteOnConnReadError(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		handler := newTestHandler(t)
-		st := newHTTP1ServerTest(t, handler.ServeHTTP)
-		defer handler.Close() // return from handlers before server shutdown
+		st := newHTTP1ServerTest(t, handler)
 		conn := st.dial()
 		conn.writeMessage(
 			"GET / HTTP/1.1",
@@ -8359,7 +8390,7 @@ func testServerIdleKeepAlive(t *testing.T, wrap func(net.Listener) net.Listener)
 		srv.Close()
 		<-srvDone
 	}()
-	defer handler.Close()
+	defer handler.Cleanup()
 
 	conn := li.NewConn()
 	defer conn.Close()
@@ -8407,8 +8438,7 @@ func TestServerIdleKeepAliveNonstandardTimeoutError(t *testing.T) {
 func TestServerCONNECTSuccess(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		handler := newTestHandler(t)
-		st := newHTTP1ServerTest(t, handler.ServeHTTP)
-		defer handler.Close() // return from handlers before server shutdown
+		st := newHTTP1ServerTest(t, handler)
 		conn := st.dial()
 		conn.writeMessage(
 			"CONNECT backend.example.tld:80 HTTP/1.1",
@@ -8446,8 +8476,7 @@ func TestServerCONNECTSuccess(t *testing.T) {
 func TestServerCONNECTFailure(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		handler := newTestHandler(t)
-		st := newHTTP1ServerTest(t, handler.ServeHTTP)
-		defer handler.Close() // return from handlers before server shutdown
+		st := newHTTP1ServerTest(t, handler)
 		conn := st.dial()
 		conn.writeMessage(
 			"CONNECT backend.example.tld:80 HTTP/1.1",
@@ -8545,4 +8574,36 @@ func TestHandleRequest(t *testing.T) {
 			t.Errorf("status = %d, want 200", w.Code)
 		}
 	})
+}
+
+func TestServerHandlerManyTrailers(t *testing.T) { runSynctest(t, testServerHandlerManyTrailers) }
+func testServerHandlerManyTrailers(t *testing.T, mode testMode) {
+	const numTrailers = 100000
+	trailerKey := func(i int) string {
+		return fmt.Sprintf("A-%d", i)
+	}
+
+	cst := newClientServerTest(t, mode, HandlerFunc(func(w ResponseWriter, r *Request) {
+		var trailers strings.Builder
+		for i := range numTrailers {
+			if i > 0 {
+				trailers.WriteString(", ")
+			}
+			trailers.WriteString(trailerKey(i))
+		}
+		w.Header().Set("Trailer", trailers.String())
+		w.WriteHeader(StatusOK)
+		w.Write([]byte("body"))
+		for i := range numTrailers {
+			w.Header().Set(trailerKey(i), strconv.Itoa(i))
+		}
+	}))
+
+	res, err := cst.c.Get(cst.ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	// It's okay if this fails because the server refuses to deal with this nonsense.
+	io.ReadAll(res.Body)
 }

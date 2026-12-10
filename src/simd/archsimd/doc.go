@@ -2,15 +2,17 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
-//go:build goexperiment.simd
+//go:build goexperiment.simdstable
 
 // Package archsimd provides access to architecture-specific SIMD operations.
 //
 // This is a low-level package that exposes hardware-specific functionality.
 // It currently supports amd64, arm64 Neon, and WebAssembly SIMD.
 //
-// This package is experimental, and not subject to the Go 1 compatibility promise.
-// It only exists when building with the GOEXPERIMENT=simd environment variable set.
+// Some of its API is experimental, including all arm64 SVE support. The
+// experimental API exists only when building with the GOEXPERIMENT=simd
+// environment variable set, and it alone is not subject to the Go 1
+// compatibility promise. The rest of the package is.
 //
 // # Vector types and operations
 //
@@ -32,8 +34,8 @@
 //   - Bitwise: And, Or, Xor, etc.
 //   - Comparison: Equal, Greater, etc., which produce a mask.
 //   - Conversion: Convert between different vector types.
-//   - Field selection and rearrangement: GetElem, LookupMod, etc.
-//   - Masking: Masked, Merge.
+//   - Field selection and rearrangement: Elem, LookupMod, etc.
+//   - Masking: Masked, IfElse.
 //
 // The compiler recognizes certain patterns of operations and may optimize
 // them to more performant instructions. For example, on AVX512, an Add operation
@@ -57,6 +59,12 @@
 // It is recommended to check for CPU features before using the corresponding
 // vector operations.
 //
+// The documentation of each vector type lists the CPU feature required to use
+// values of that type, such as loading, storing, and reinterpreting them. A
+// method that requires additional CPU features lists them in its own
+// documentation; a method that lists none requires only the features of the
+// types it operates on.
+//
 // # Notes
 //
 //   - This package is not portable, as the available types and operations depend
@@ -67,4 +75,8 @@
 //     allocate it in the heap, or put it in an aggregate type.
 package archsimd
 
-// BUG(cherry): Using reflect Call to call a vector function/method may not work.
+// BUG(go.dev/issue/83549): On amd64 and arm64, reflect panics when calling or
+// creating a function that has vector or mask parameters or results, for
+// example with [reflect.Value.Call] or [reflect.MakeFunc]. Calling a method
+// through [reflect.Value.Method] works if the method's only vector is its
+// receiver.

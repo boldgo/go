@@ -593,7 +593,11 @@ func rewriteValue_OpAdd16(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -684,7 +688,11 @@ func rewriteValue_OpAdd16(v *ssa.Value) bool {
 			if x != v_1.Args[1] {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -1243,7 +1251,11 @@ func rewriteValue_OpAdd32(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -1334,7 +1346,11 @@ func rewriteValue_OpAdd32(v *ssa.Value) bool {
 			if x != v_1.Args[1] {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -1920,7 +1936,11 @@ func rewriteValue_OpAdd64(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -2011,7 +2031,11 @@ func rewriteValue_OpAdd64(v *ssa.Value) bool {
 			if x != v_1.Args[1] {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -2635,7 +2659,11 @@ func rewriteValue_OpAdd8(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -2726,7 +2754,11 @@ func rewriteValue_OpAdd8(v *ssa.Value) bool {
 			if x != v_1.Args[1] {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -3299,7 +3331,11 @@ func rewriteValue_OpAnd16(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -3366,7 +3402,11 @@ func rewriteValue_OpAnd16(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (And16 (Const16 [-1]) x)
@@ -3377,7 +3417,11 @@ func rewriteValue_OpAnd16(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -3556,7 +3600,11 @@ func rewriteValue_OpAnd32(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -3623,7 +3671,11 @@ func rewriteValue_OpAnd32(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (And32 (Const32 [-1]) x)
@@ -3634,7 +3686,11 @@ func rewriteValue_OpAnd32(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -3813,7 +3869,11 @@ func rewriteValue_OpAnd64(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -3880,7 +3940,11 @@ func rewriteValue_OpAnd64(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (And64 (Const64 [-1]) x)
@@ -3891,7 +3955,11 @@ func rewriteValue_OpAnd64(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -4070,7 +4138,11 @@ func rewriteValue_OpAnd8(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -4137,7 +4209,11 @@ func rewriteValue_OpAnd8(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (And8 (Const8 [-1]) x)
@@ -4148,7 +4224,11 @@ func rewriteValue_OpAnd8(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -6114,7 +6194,11 @@ func rewriteValue_OpAndB(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (AndB (ConstBool [true]) x)
@@ -6125,7 +6209,11 @@ func rewriteValue_OpAndB(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -6154,7 +6242,11 @@ func rewriteValue_OpArraySelect(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (ArraySelect [0] (IData x))
@@ -6443,7 +6535,11 @@ func rewriteValue_OpCom16(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Com16 (Const16 [c]))
@@ -6488,7 +6584,11 @@ func rewriteValue_OpCom32(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Com32 (Const32 [c]))
@@ -6533,7 +6633,11 @@ func rewriteValue_OpCom64(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Com64 (Const64 [c]))
@@ -6578,7 +6682,11 @@ func rewriteValue_OpCom8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Com8 (Const8 [c]))
@@ -6627,7 +6735,11 @@ func rewriteValue_OpCondSelect(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpConstBool || ssa.AuxIntToBool(v_2.AuxInt) != true {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CondSelect _ y (ConstBool [false]))
@@ -6637,7 +6749,11 @@ func rewriteValue_OpCondSelect(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpConstBool || ssa.AuxIntToBool(v_2.AuxInt) != false {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CondSelect x x _)
@@ -6647,7 +6763,11 @@ func rewriteValue_OpCondSelect(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CondSelect op1:(Add8 <t> x c:(Const8)) x bool)
@@ -8565,7 +8685,11 @@ func rewriteValue_OpConvert(v *ssa.Value) bool {
 		if mem != v_1 {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Convert a:(Add64 (Add64 (Convert ptr mem) off1) off2) mem)
@@ -9974,7 +10098,11 @@ func rewriteValue_OpEq16(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst16 || ssa.AuxIntToInt16(v_1.AuxInt) != 1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -10324,7 +10452,11 @@ func rewriteValue_OpEq32(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst32 || ssa.AuxIntToInt32(v_1.AuxInt) != 1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -10697,7 +10829,11 @@ func rewriteValue_OpEq64(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -11132,7 +11268,11 @@ func rewriteValue_OpEq8(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst8 || ssa.AuxIntToInt8(v_1.AuxInt) != 1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -11210,7 +11350,11 @@ func rewriteValue_OpEqB(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -11690,7 +11834,11 @@ func rewriteValue_OpIMake(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpStructMake {
 			break
 		}
-		v.CopyOf(ssa.ImakeOfStructMake(v))
+		r := ssa.ImakeOfStructMake(v)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (IMake _typ (ArrayMake1 val))
@@ -11708,6 +11856,8 @@ func rewriteValue_OpIMake(v *ssa.Value) bool {
 	return false
 }
 func rewriteValue_OpInterLECall(v *ssa.Value) bool {
+	b := v.Block
+	config := b.Func.Config
 	// match: (InterLECall [argsize] {auxCall} (Addr {fn} (SB)) ___)
 	// result: devirtLECall(v, fn.(*obj.LSym))
 	for {
@@ -11723,7 +11873,127 @@ func rewriteValue_OpInterLECall(v *ssa.Value) bool {
 		if v_0_0.Op != ssaop.OpSB {
 			break
 		}
-		v.CopyOf(devirtLECall(v, fn.(*obj.LSym)))
+		r := devirtLECall(v, fn.(*obj.LSym))
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (InterLECall [argsize] {auxCall} (Load (OffPtr [off] (Addr {sym} (SB))) _) ___)
+	// cond: config.Arch == "wasm32" && funcHandleSym(sym, off) != nil
+	// result: devirtLECall(v, funcHandleSym(sym, off))
+	for {
+		if len(v.Args) < 1 {
+			break
+		}
+		v_0 := v.Args[0]
+		if v_0.Op != ssaop.OpLoad {
+			break
+		}
+		v_0_0 := v_0.Args[0]
+		if v_0_0.Op != ssaop.OpOffPtr {
+			break
+		}
+		off := ssa.AuxIntToInt64(v_0_0.AuxInt)
+		v_0_0_0 := v_0_0.Args[0]
+		if v_0_0_0.Op != ssaop.OpAddr {
+			break
+		}
+		sym := ssa.AuxToSym(v_0_0_0.Aux)
+		v_0_0_0_0 := v_0_0_0.Args[0]
+		if v_0_0_0_0.Op != ssaop.OpSB || !(config.Arch == "wasm32" && funcHandleSym(sym, off) != nil) {
+			break
+		}
+		r := devirtLECall(v, funcHandleSym(sym, off))
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (InterLECall [argsize] {auxCall} (Load (OffPtr [off] (ITab (IMake (Addr {sym} (SB)) _))) _) ___)
+	// cond: config.Arch == "wasm32" && funcHandleSym(sym, off) != nil
+	// result: devirtLECall(v, funcHandleSym(sym, off))
+	for {
+		if len(v.Args) < 1 {
+			break
+		}
+		v_0 := v.Args[0]
+		if v_0.Op != ssaop.OpLoad {
+			break
+		}
+		v_0_0 := v_0.Args[0]
+		if v_0_0.Op != ssaop.OpOffPtr {
+			break
+		}
+		off := ssa.AuxIntToInt64(v_0_0.AuxInt)
+		v_0_0_0 := v_0_0.Args[0]
+		if v_0_0_0.Op != ssaop.OpITab {
+			break
+		}
+		v_0_0_0_0 := v_0_0_0.Args[0]
+		if v_0_0_0_0.Op != ssaop.OpIMake {
+			break
+		}
+		v_0_0_0_0_0 := v_0_0_0_0.Args[0]
+		if v_0_0_0_0_0.Op != ssaop.OpAddr {
+			break
+		}
+		sym := ssa.AuxToSym(v_0_0_0_0_0.Aux)
+		v_0_0_0_0_0_0 := v_0_0_0_0_0.Args[0]
+		if v_0_0_0_0_0_0.Op != ssaop.OpSB || !(config.Arch == "wasm32" && funcHandleSym(sym, off) != nil) {
+			break
+		}
+		r := devirtLECall(v, funcHandleSym(sym, off))
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (InterLECall [argsize] {auxCall} (Load (OffPtr [off] (ITab (IMake (Convert (Addr {sym} (SB)) _) _))) _) ___)
+	// cond: config.Arch == "wasm32" && funcHandleSym(sym, off) != nil
+	// result: devirtLECall(v, funcHandleSym(sym, off))
+	for {
+		if len(v.Args) < 1 {
+			break
+		}
+		v_0 := v.Args[0]
+		if v_0.Op != ssaop.OpLoad {
+			break
+		}
+		v_0_0 := v_0.Args[0]
+		if v_0_0.Op != ssaop.OpOffPtr {
+			break
+		}
+		off := ssa.AuxIntToInt64(v_0_0.AuxInt)
+		v_0_0_0 := v_0_0.Args[0]
+		if v_0_0_0.Op != ssaop.OpITab {
+			break
+		}
+		v_0_0_0_0 := v_0_0_0.Args[0]
+		if v_0_0_0_0.Op != ssaop.OpIMake {
+			break
+		}
+		v_0_0_0_0_0 := v_0_0_0_0.Args[0]
+		if v_0_0_0_0_0.Op != ssaop.OpConvert {
+			break
+		}
+		v_0_0_0_0_0_0 := v_0_0_0_0_0.Args[0]
+		if v_0_0_0_0_0_0.Op != ssaop.OpAddr {
+			break
+		}
+		sym := ssa.AuxToSym(v_0_0_0_0_0_0.Aux)
+		v_0_0_0_0_0_0_0 := v_0_0_0_0_0_0.Args[0]
+		if v_0_0_0_0_0_0_0.Op != ssaop.OpSB || !(config.Arch == "wasm32" && funcHandleSym(sym, off) != nil) {
+			break
+		}
+		r := devirtLECall(v, funcHandleSym(sym, off))
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -14653,7 +14923,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(p1, p2) && copyCompatibleType(t1, x.Type) && t1.Size() == t2.Size()) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load <t1> p1 (Store {t2} p2 _ (Store {t3} p3 x _)))
@@ -14678,7 +14952,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(p1, p3) && copyCompatibleType(t1, x.Type) && t1.Size() == t3.Size() && ssa.Disjoint(p3, t3, p2, t2)) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load <t1> p1 (Store {t2} p2 _ (Store {t3} p3 _ (Store {t4} p4 x _))))
@@ -14710,7 +14988,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(p1, p4) && copyCompatibleType(t1, x.Type) && t1.Size() == t4.Size() && ssa.Disjoint(p4, t4, p2, t2) && ssa.Disjoint(p4, t4, p3, t3)) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load <t1> p1 (Store {t2} p2 _ (Store {t3} p3 _ (Store {t4} p4 _ (Store {t5} p5 x _)))))
@@ -14749,7 +15031,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(p1, p5) && copyCompatibleType(t1, x.Type) && t1.Size() == t5.Size() && ssa.Disjoint(p5, t5, p2, t2) && ssa.Disjoint(p5, t5, p3, t3) && ssa.Disjoint(p5, t5, p4, t4)) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load <t1> op1:(OffPtr [o1] p1) move:(Move [n] p2 src mem))
@@ -15246,7 +15532,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(t.IsStruct() && t.Size() > 0 && ssa.CanSSA(t) && !t.IsSIMD()) {
 			break
 		}
-		v.CopyOf(rewriteStructLoad(v))
+		r := rewriteStructLoad(v)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load <t> ptr mem)
@@ -15384,7 +15674,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, 0)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, 0))
+		r := rewriteFixedLoad(v, s, sb, 0)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (Convert (Addr {s} sb) _) _)
@@ -15403,7 +15697,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, 0)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, 0))
+		r := rewriteFixedLoad(v, s, sb, 0)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (ITab (IMake (Addr {s} sb) _)) _)
@@ -15426,7 +15724,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, 0)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, 0))
+		r := rewriteFixedLoad(v, s, sb, 0)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (ITab (IMake (Convert (Addr {s} sb) _) _)) _)
@@ -15453,7 +15755,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, 0)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, 0))
+		r := rewriteFixedLoad(v, s, sb, 0)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (OffPtr [off] (Addr {s} sb) ) _)
@@ -15473,7 +15779,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, off)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, off))
+		r := rewriteFixedLoad(v, s, sb, off)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (OffPtr [off] (Convert (Addr {s} sb) _) ) _)
@@ -15497,7 +15807,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, off)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, off))
+		r := rewriteFixedLoad(v, s, sb, off)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (OffPtr [off] (ITab (IMake (Addr {s} sb) _))) _)
@@ -15525,7 +15839,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, off)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, off))
+		r := rewriteFixedLoad(v, s, sb, off)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Load (OffPtr [off] (ITab (IMake (Convert (Addr {s} sb) _) _))) _)
@@ -15557,7 +15875,11 @@ func rewriteValue_OpLoad(v *ssa.Value) bool {
 		if !(isFixedLoad(v, s, off)) {
 			break
 		}
-		v.CopyOf(rewriteFixedLoad(v, s, sb, off))
+		r := rewriteFixedLoad(v, s, sb, off)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -15691,7 +16013,11 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Lsh16x64 (Const16 [0]) _)
@@ -15833,7 +16159,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 		return true
 	}
 	// match: (Lsh16x64 (And16 (Rsh16x64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 16 && uint64(e) < 16 && c >= e
 	// result: (And16 (Rsh16x64 <t> x (Const64 <t2> [c-e])) (Const16 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd16 {
@@ -15863,7 +16189,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 16 && uint64(e) < 16 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd16)
@@ -15879,7 +16205,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh16x64 (And16 (Rsh16Ux64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 16 && uint64(e) < 16 && c >= e
 	// result: (And16 (Rsh16Ux64 <t> x (Const64 <t2> [c-e])) (Const16 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd16 {
@@ -15909,7 +16235,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 16 && uint64(e) < 16 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd16)
@@ -15925,7 +16251,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh16x64 (And16 (Rsh16x64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 16 && uint64(e) < 16 && c < e
 	// result: (And16 (Lsh16x64 <t> x (Const64 <t2> [e-c])) (Const16 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd16 {
@@ -15955,7 +16281,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 16 && uint64(e) < 16 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd16)
@@ -15971,7 +16297,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh16x64 (And16 (Rsh16Ux64 <t> x (Const64 <t2> [c])) (Const16 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 16 && uint64(e) < 16 && c < e
 	// result: (And16 (Lsh16x64 <t> x (Const64 <t2> [e-c])) (Const16 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd16 {
@@ -16001,7 +16327,7 @@ func rewriteValue_OpLsh16x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 16 && uint64(e) < 16 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd16)
@@ -16219,7 +16545,11 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Lsh32x64 (Const32 [0]) _)
@@ -16361,7 +16691,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 		return true
 	}
 	// match: (Lsh32x64 (And32 (Rsh32x64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 32 && uint64(e) < 32 && c >= e
 	// result: (And32 (Rsh32x64 <t> x (Const64 <t2> [c-e])) (Const32 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd32 {
@@ -16391,7 +16721,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 32 && uint64(e) < 32 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd32)
@@ -16407,7 +16737,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh32x64 (And32 (Rsh32Ux64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 32 && uint64(e) < 32 && c >= e
 	// result: (And32 (Rsh32Ux64 <t> x (Const64 <t2> [c-e])) (Const32 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd32 {
@@ -16437,7 +16767,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 32 && uint64(e) < 32 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd32)
@@ -16453,7 +16783,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh32x64 (And32 (Rsh32x64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 32 && uint64(e) < 32 && c < e
 	// result: (And32 (Lsh32x64 <t> x (Const64 <t2> [e-c])) (Const32 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd32 {
@@ -16483,7 +16813,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 32 && uint64(e) < 32 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd32)
@@ -16499,7 +16829,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh32x64 (And32 (Rsh32Ux64 <t> x (Const64 <t2> [c])) (Const32 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 32 && uint64(e) < 32 && c < e
 	// result: (And32 (Lsh32x64 <t> x (Const64 <t2> [e-c])) (Const32 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd32 {
@@ -16529,7 +16859,7 @@ func rewriteValue_OpLsh32x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 32 && uint64(e) < 32 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd32)
@@ -16747,7 +17077,11 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Lsh64x64 (Const64 [0]) _)
@@ -16889,7 +17223,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 		return true
 	}
 	// match: (Lsh64x64 (And64 (Rsh64x64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 64 && uint64(e) < 64 && c >= e
 	// result: (And64 (Rsh64x64 <t> x (Const64 <t2> [c-e])) (Const64 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd64 {
@@ -16919,7 +17253,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 64 && uint64(e) < 64 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd64)
@@ -16935,7 +17269,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh64x64 (And64 (Rsh64Ux64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 64 && uint64(e) < 64 && c >= e
 	// result: (And64 (Rsh64Ux64 <t> x (Const64 <t2> [c-e])) (Const64 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd64 {
@@ -16965,7 +17299,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 64 && uint64(e) < 64 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd64)
@@ -16981,7 +17315,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh64x64 (And64 (Rsh64x64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 64 && uint64(e) < 64 && c < e
 	// result: (And64 (Lsh64x64 <t> x (Const64 <t2> [e-c])) (Const64 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd64 {
@@ -17011,7 +17345,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 64 && uint64(e) < 64 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd64)
@@ -17027,7 +17361,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh64x64 (And64 (Rsh64Ux64 <t> x (Const64 <t2> [c])) (Const64 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 64 && uint64(e) < 64 && c < e
 	// result: (And64 (Lsh64x64 <t> x (Const64 <t2> [e-c])) (Const64 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd64 {
@@ -17057,7 +17391,7 @@ func rewriteValue_OpLsh64x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 64 && uint64(e) < 64 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd64)
@@ -17275,7 +17609,11 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Lsh8x64 (Const8 [0]) _)
@@ -17417,7 +17755,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 		return true
 	}
 	// match: (Lsh8x64 (And8 (Rsh8x64 <t> x (Const64 <t2> [c])) (Const8 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 8 && uint64(e) < 8 && c >= e
 	// result: (And8 (Rsh8x64 <t> x (Const64 <t2> [c-e])) (Const8 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd8 {
@@ -17447,7 +17785,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 8 && uint64(e) < 8 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd8)
@@ -17463,7 +17801,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh8x64 (And8 (Rsh8Ux64 <t> x (Const64 <t2> [c])) (Const8 [d])) (Const64 [e]))
-	// cond: c >= e
+	// cond: uint64(c) < 8 && uint64(e) < 8 && c >= e
 	// result: (And8 (Rsh8Ux64 <t> x (Const64 <t2> [c-e])) (Const8 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd8 {
@@ -17493,7 +17831,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c >= e) {
+			if !(uint64(c) < 8 && uint64(e) < 8 && c >= e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd8)
@@ -17509,7 +17847,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh8x64 (And8 (Rsh8x64 <t> x (Const64 <t2> [c])) (Const8 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 8 && uint64(e) < 8 && c < e
 	// result: (And8 (Lsh8x64 <t> x (Const64 <t2> [e-c])) (Const8 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd8 {
@@ -17539,7 +17877,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 8 && uint64(e) < 8 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd8)
@@ -17555,7 +17893,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 		break
 	}
 	// match: (Lsh8x64 (And8 (Rsh8Ux64 <t> x (Const64 <t2> [c])) (Const8 [d])) (Const64 [e]))
-	// cond: c < e
+	// cond: uint64(c) < 8 && uint64(e) < 8 && c < e
 	// result: (And8 (Lsh8x64 <t> x (Const64 <t2> [e-c])) (Const8 <t> [d<<e]))
 	for {
 		if v_0.Op != ssaop.OpAnd8 {
@@ -17585,7 +17923,7 @@ func rewriteValue_OpLsh8x64(v *ssa.Value) bool {
 				continue
 			}
 			e := ssa.AuxIntToInt64(v_1.AuxInt)
-			if !(c < e) {
+			if !(uint64(c) < 8 && uint64(e) < 8 && c < e) {
 				continue
 			}
 			v.Reset(ssaop.OpAnd8)
@@ -18318,7 +18656,11 @@ func rewriteValue_OpMod64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != -1<<63 || !(isNonNegative(n)) {
 			break
 		}
-		v.CopyOf(n)
+		r := n
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Mod64 <t> n (Const64 [c]))
@@ -19921,7 +20263,11 @@ func rewriteValue_OpMove(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(dst, src)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -19957,7 +20303,11 @@ func rewriteValue_OpMul16(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -20212,7 +20562,11 @@ func rewriteValue_OpMul32(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -20469,7 +20823,11 @@ func rewriteValue_OpMul32F(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst32F || ssa.AuxIntToFloat32(v_1.AuxInt) != 1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -20628,7 +20986,11 @@ func rewriteValue_OpMul64(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -20885,7 +21247,11 @@ func rewriteValue_OpMul64F(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst64F || ssa.AuxIntToFloat64(v_1.AuxInt) != 1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -21071,7 +21437,11 @@ func rewriteValue_OpMul8(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -21373,7 +21743,11 @@ func rewriteValue_OpNeg16(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Neg16 <t> (Com16 x))
@@ -21470,7 +21844,11 @@ func rewriteValue_OpNeg32(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Neg32 <t> (Com32 x))
@@ -21586,7 +21964,11 @@ func rewriteValue_OpNeg64(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Neg64 <t> (Com64 x))
@@ -21702,7 +22084,11 @@ func rewriteValue_OpNeg8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Neg8 <t> (Com8 x))
@@ -22043,7 +22429,11 @@ func rewriteValue_OpNeq16(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst16 || ssa.AuxIntToInt16(v_1.AuxInt) != 0 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -22393,7 +22783,11 @@ func rewriteValue_OpNeq32(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst32 || ssa.AuxIntToInt32(v_1.AuxInt) != 0 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -22766,7 +23160,11 @@ func rewriteValue_OpNeq64(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -23135,7 +23533,11 @@ func rewriteValue_OpNeq8(v *ssa.Value) bool {
 			if v_1.Op != ssaop.OpConst8 || ssa.AuxIntToInt8(v_1.AuxInt) != 0 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -23199,7 +23601,11 @@ func rewriteValue_OpNeqB(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -23675,7 +24081,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if mem != v_1 {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(SelectN [0] call:(StaticLECall ___)) _)
@@ -23693,7 +24103,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if !(isMalloc(call.Aux) && warnRule(fe.Debug_checknil(), v, "removed nil check")) {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(OffPtr (SelectN [0] call:(StaticLECall ___))) _)
@@ -23715,7 +24129,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if !(isMalloc(call.Aux) && warnRule(fe.Debug_checknil(), v, "removed nil check")) {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(Addr {_} (SB)) _)
@@ -23729,7 +24147,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if ptr_0.Op != ssaop.OpSB {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(Convert (Addr {_} (SB)) _) _)
@@ -23747,7 +24169,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if ptr_0_0.Op != ssaop.OpSB {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(LocalAddr _ _) _)
@@ -23758,7 +24184,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if ptr.Op != ssaop.OpLocalAddr || !(warnRule(fe.Debug_checknil(), v, "removed nil check")) {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(Arg {sym}) _)
@@ -23773,7 +24203,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if !(isDictArgSym(sym)) {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NilCheck ptr:(NilCheck _ _) _ )
@@ -23783,7 +24217,11 @@ func rewriteValue_OpNilCheck(v *ssa.Value) bool {
 		if ptr.Op != ssaop.OpNilCheck {
 			break
 		}
-		v.CopyOf(ptr)
+		r := ptr
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -24214,7 +24652,11 @@ func rewriteValue_OpOffPtr(v *ssa.Value) bool {
 		if !(v.Type.Compare(p.Type) == types.CMPeq) {
 			break
 		}
-		v.CopyOf(p)
+		r := p
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -24278,7 +24720,11 @@ func rewriteValue_OpOr16(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -24291,7 +24737,11 @@ func rewriteValue_OpOr16(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Or16 (Const16 [0]) x)
@@ -24302,7 +24752,11 @@ func rewriteValue_OpOr16(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -24824,7 +25278,11 @@ func rewriteValue_OpOr32(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -24837,7 +25295,11 @@ func rewriteValue_OpOr32(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Or32 (Const32 [0]) x)
@@ -24848,7 +25310,11 @@ func rewriteValue_OpOr32(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -25370,7 +25836,11 @@ func rewriteValue_OpOr64(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -25383,7 +25853,11 @@ func rewriteValue_OpOr64(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Or64 (Const64 [0]) x)
@@ -25394,7 +25868,11 @@ func rewriteValue_OpOr64(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -25916,7 +26394,11 @@ func rewriteValue_OpOr8(v *ssa.Value) bool {
 				if x != v_1_0 {
 					continue
 				}
-				v.CopyOf(x)
+				r := x
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -25929,7 +26411,11 @@ func rewriteValue_OpOr8(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Or8 (Const8 [0]) x)
@@ -25940,7 +26426,11 @@ func rewriteValue_OpOr8(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -28473,7 +28963,11 @@ func rewriteValue_OpOrB(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (OrB (ConstBool [false]) x)
@@ -28484,7 +28978,11 @@ func rewriteValue_OpOrB(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -28852,7 +29350,11 @@ func rewriteValue_OpRotateLeft16(v *ssa.Value) bool {
 		if !(c%16 == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (RotateLeft16 x (And64 y (Const64 [c])))
@@ -29427,7 +29929,11 @@ func rewriteValue_OpRotateLeft32(v *ssa.Value) bool {
 		if !(c%32 == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (RotateLeft32 x (And64 y (Const64 [c])))
@@ -30002,7 +30508,11 @@ func rewriteValue_OpRotateLeft64(v *ssa.Value) bool {
 		if !(c%64 == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (RotateLeft64 x (And64 y (Const64 [c])))
@@ -30577,7 +31087,11 @@ func rewriteValue_OpRotateLeft8(v *ssa.Value) bool {
 		if !(c%8 == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (RotateLeft8 x (And64 y (Const64 [c])))
@@ -31113,7 +31627,11 @@ func rewriteValue_OpRound32F(v *ssa.Value) bool {
 		if x.Op != ssaop.OpConst32F {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -31127,7 +31645,11 @@ func rewriteValue_OpRound64F(v *ssa.Value) bool {
 		if x.Op != ssaop.OpConst64F {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -31276,7 +31798,11 @@ func rewriteValue_OpRsh16Ux64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh16Ux64 (Const16 [0]) _)
@@ -31634,7 +32160,11 @@ func rewriteValue_OpRsh16x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh16x64 (Const16 [0]) _)
@@ -31896,7 +32426,11 @@ func rewriteValue_OpRsh32Ux64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh32Ux64 (Const32 [0]) _)
@@ -32272,7 +32806,11 @@ func rewriteValue_OpRsh32x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh32x64 (Const32 [0]) _)
@@ -32552,7 +33090,11 @@ func rewriteValue_OpRsh64Ux64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh64Ux64 (Const64 [0]) _)
@@ -32946,7 +33488,11 @@ func rewriteValue_OpRsh64x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh64x64 (Const64 [0]) _)
@@ -33244,7 +33790,11 @@ func rewriteValue_OpRsh8Ux64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh8Ux64 (Const8 [0]) _)
@@ -33583,7 +34133,11 @@ func rewriteValue_OpRsh8x64(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpConst64 || ssa.AuxIntToInt64(v_1.AuxInt) != 0 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Rsh8x64 (Const8 [0]) _)
@@ -33726,7 +34280,11 @@ func rewriteValue_OpSelect0(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -33740,7 +34298,11 @@ func rewriteValue_OpSelect1(v *ssa.Value) bool {
 			break
 		}
 		y := v_0.Args[1]
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -33758,7 +34320,11 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		if m.Op != ssaop.OpMakeResult {
 			break
 		}
-		v.CopyOf(m.Args[n])
+		r := m.Args[n]
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} sptr (Const64 [c]) mem))
@@ -34035,7 +34601,11 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		if !(needRaceCleanup(sym, call) && ssa.Clobber(call)) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SelectN [0] call:(StaticLECall {sym} x))
@@ -34054,7 +34624,11 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		if !(needRaceCleanup(sym, call) && ssa.Clobber(call)) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SelectN [1] (StaticCall {sym} _ newLen:(Const64) _ _ _ _))
@@ -34070,7 +34644,11 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		if newLen.Op != ssaop.OpConst64 || !(v.Type.IsInteger() && (ssa.IsSameCall(sym, "runtime.growslice") || ssa.IsSameCall(sym, "runtime.growsliceNoAlias"))) {
 			break
 		}
-		v.CopyOf(newLen)
+		r := newLen
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SelectN [1] (StaticCall {sym} _ newLen:(Const32) _ _ _ _))
@@ -34086,7 +34664,11 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		if newLen.Op != ssaop.OpConst32 || !(v.Type.IsInteger() && (ssa.IsSameCall(sym, "runtime.growslice") || ssa.IsSameCall(sym, "runtime.growsliceNoAlias"))) {
 			break
 		}
-		v.CopyOf(newLen)
+		r := newLen
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SelectN [0] (StaticLECall {f} x y (SelectN [1] c:(StaticLECall {g} x y mem))))
@@ -34135,7 +34717,11 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		if !(c.Uses == 1 && ssa.IsSameCall(f, "runtime.cmpstring") && ssa.Clobber(c)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -34173,7 +34759,11 @@ func rewriteValue_OpSignExt16to32(v *ssa.Value) bool {
 		if !(s >= 16) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -34211,7 +34801,11 @@ func rewriteValue_OpSignExt16to64(v *ssa.Value) bool {
 		if !(s >= 48) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -34249,7 +34843,11 @@ func rewriteValue_OpSignExt32to64(v *ssa.Value) bool {
 		if !(s >= 32) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -34287,7 +34885,11 @@ func rewriteValue_OpSignExt8to16(v *ssa.Value) bool {
 		if !(s >= 8) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SignExt8to16 cvt:(CvtBoolToUint8 bool))
@@ -34336,7 +34938,11 @@ func rewriteValue_OpSignExt8to32(v *ssa.Value) bool {
 		if !(s >= 24) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SignExt8to32 cvt:(CvtBoolToUint8 bool))
@@ -34385,7 +34991,11 @@ func rewriteValue_OpSignExt8to64(v *ssa.Value) bool {
 		if !(s >= 56) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SignExt8to64 cvt:(CvtBoolToUint8 bool))
@@ -34491,7 +35101,11 @@ func rewriteValue_OpSliceCap(v *ssa.Value) bool {
 		if x != v_0_1.Args[2] {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -34570,7 +35184,11 @@ func rewriteValue_OpSliceLen(v *ssa.Value) bool {
 		if x != v_0_1.Args[1] {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SliceLen (SelectN [0] (StaticLECall {sym} _ newLen:(Const64) _ _ _ _)))
@@ -34590,7 +35208,11 @@ func rewriteValue_OpSliceLen(v *ssa.Value) bool {
 		if newLen.Op != ssaop.OpConst64 || !(ssa.IsSameCall(sym, "runtime.growslice") || ssa.IsSameCall(sym, "runtime.growsliceNoAlias")) {
 			break
 		}
-		v.CopyOf(newLen)
+		r := newLen
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SliceLen (SelectN [0] (StaticLECall {sym} _ newLen:(Const32) _ _ _ _)))
@@ -34610,7 +35232,11 @@ func rewriteValue_OpSliceLen(v *ssa.Value) bool {
 		if newLen.Op != ssaop.OpConst32 || !(ssa.IsSameCall(sym, "runtime.growslice") || ssa.IsSameCall(sym, "runtime.growsliceNoAlias")) {
 			break
 		}
-		v.CopyOf(newLen)
+		r := newLen
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -36360,7 +36986,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if mem != v_2 || !(ssa.IsSamePtr(p1, p2) && t2.Size() == t1.Size()) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} p1 (Load <t2> p2 oldmem) mem:(Store {t3} p3 _ oldmem))
@@ -36385,7 +37015,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if oldmem != mem.Args[2] || !(ssa.IsSamePtr(p1, p2) && t2.Size() == t1.Size() && ssa.Disjoint(p1, t1, p3, t3)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} p1 (Load <t2> p2 oldmem) mem:(Store {t3} p3 _ (Store {t4} p4 _ oldmem)))
@@ -36417,7 +37051,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if oldmem != mem_2.Args[2] || !(ssa.IsSamePtr(p1, p2) && t2.Size() == t1.Size() && ssa.Disjoint(p1, t1, p3, t3) && ssa.Disjoint(p1, t1, p4, t4)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} p1 (Load <t2> p2 oldmem) mem:(Store {t3} p3 _ (Store {t4} p4 _ (Store {t5} p5 _ oldmem))))
@@ -36456,7 +37094,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if oldmem != mem_2_2.Args[2] || !(ssa.IsSamePtr(p1, p2) && t2.Size() == t1.Size() && ssa.Disjoint(p1, t1, p3, t3) && ssa.Disjoint(p1, t1, p4, t4) && ssa.Disjoint(p1, t1, p5, t5)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t} (OffPtr [o] p1) x mem:(Zero [n] p2 _))
@@ -36479,7 +37121,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if !(ssa.IsConstZero(x) && o >= 0 && t.Size()+o <= n && ssa.IsSamePtr(p1, p2)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} op1:(OffPtr [o1] p1) x mem:(Store {t2} p2 _ (Zero [n] p3 _)))
@@ -36510,7 +37156,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if !(ssa.IsConstZero(x) && o1 >= 0 && t1.Size()+o1 <= n && ssa.IsSamePtr(p1, p3) && ssa.Disjoint(op1, t1, p2, t2)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} op1:(OffPtr [o1] p1) x mem:(Store {t2} p2 _ (Store {t3} p3 _ (Zero [n] p4 _))))
@@ -36548,7 +37198,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if !(ssa.IsConstZero(x) && o1 >= 0 && t1.Size()+o1 <= n && ssa.IsSamePtr(p1, p4) && ssa.Disjoint(op1, t1, p2, t2) && ssa.Disjoint(op1, t1, p3, t3)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} op1:(OffPtr [o1] p1) x mem:(Store {t2} p2 _ (Store {t3} p3 _ (Store {t4} p4 _ (Zero [n] p5 _)))))
@@ -36593,7 +37247,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if !(ssa.IsConstZero(x) && o1 >= 0 && t1.Size()+o1 <= n && ssa.IsSamePtr(p1, p5) && ssa.Disjoint(op1, t1, p2, t2) && ssa.Disjoint(op1, t1, p3, t3) && ssa.Disjoint(op1, t1, p4, t4)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store _ (StructMake ___) _)
@@ -36602,7 +37260,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if v_1.Op != ssaop.OpStructMake {
 			break
 		}
-		v.CopyOf(ssa.RewriteStructStore(v))
+		r := ssa.RewriteStructStore(v)
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t} dst (Load src mem) mem)
@@ -36673,7 +37335,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 			break
 		}
 		mem := v_2
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store (SelectN [0] call:(StaticLECall ___)) x mem:(SelectN [1] call))
@@ -36692,7 +37358,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if mem.Op != ssaop.OpSelectN || ssa.AuxIntToInt64(mem.AuxInt) != 1 || call != mem.Args[0] || !(ssa.IsConstZero(x) && isMalloc(call.Aux)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store (OffPtr (SelectN [0] call:(StaticLECall ___))) x mem:(SelectN [1] call))
@@ -36715,7 +37385,11 @@ func rewriteValue_OpStore(v *ssa.Value) bool {
 		if mem.Op != ssaop.OpSelectN || ssa.AuxIntToInt64(mem.AuxInt) != 1 || call != mem.Args[0] || !(ssa.IsConstZero(x) && isMalloc(call.Aux)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Store {t1} op1:(OffPtr [o1] p1) d1 m2:(Store {t2} op2:(OffPtr [0] p2) d2 m3:(Move [n] p3 _ mem)))
@@ -37124,7 +37798,11 @@ func rewriteValue_OpStructSelect(v *ssa.Value) bool {
 		if x.Op != ssaop.OpStructMake {
 			break
 		}
-		v.CopyOf(x.Args[i])
+		r := x.Args[i]
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (StructSelect [i] x:(Load <t> ptr mem))
@@ -37360,7 +38038,11 @@ func rewriteValue_OpSub16(v *ssa.Value) bool {
 			if x != v_1 {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -37380,7 +38062,11 @@ func rewriteValue_OpSub16(v *ssa.Value) bool {
 			if y != v_1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -37757,7 +38443,11 @@ func rewriteValue_OpSub32(v *ssa.Value) bool {
 			if x != v_1 {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -37777,7 +38467,11 @@ func rewriteValue_OpSub32(v *ssa.Value) bool {
 			if y != v_1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38178,7 +38872,11 @@ func rewriteValue_OpSub64(v *ssa.Value) bool {
 			if x != v_1 {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38198,7 +38896,11 @@ func rewriteValue_OpSub64(v *ssa.Value) bool {
 			if y != v_1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38634,7 +39336,11 @@ func rewriteValue_OpSub8(v *ssa.Value) bool {
 			if x != v_1 {
 				continue
 			}
-			v.CopyOf(y)
+			r := y
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38654,7 +39360,11 @@ func rewriteValue_OpSub8(v *ssa.Value) bool {
 			if y != v_1 {
 				continue
 			}
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38887,7 +39597,11 @@ func rewriteValue_OpTrunc16to8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc16to8 (SignExt8to16 x))
@@ -38897,7 +39611,11 @@ func rewriteValue_OpTrunc16to8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc16to8 (And16 (Const16 [y]) x))
@@ -38958,7 +39676,11 @@ func rewriteValue_OpTrunc32to16(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc32to16 (SignExt8to32 x))
@@ -38979,7 +39701,11 @@ func rewriteValue_OpTrunc32to16(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc32to16 (And32 (Const32 [y]) x))
@@ -39029,7 +39755,11 @@ func rewriteValue_OpTrunc32to8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc32to8 (SignExt8to32 x))
@@ -39039,7 +39769,11 @@ func rewriteValue_OpTrunc32to8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc32to8 (And32 (Const32 [y]) x))
@@ -39100,7 +39834,11 @@ func rewriteValue_OpTrunc64to16(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc64to16 (SignExt8to64 x))
@@ -39121,7 +39859,11 @@ func rewriteValue_OpTrunc64to16(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc64to16 (And64 (Const64 [y]) x))
@@ -39193,7 +39935,11 @@ func rewriteValue_OpTrunc64to32(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc64to32 (SignExt8to64 x))
@@ -39225,7 +39971,11 @@ func rewriteValue_OpTrunc64to32(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc64to32 (And64 (Const64 [y]) x))
@@ -39275,7 +40025,11 @@ func rewriteValue_OpTrunc64to8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc64to8 (SignExt8to64 x))
@@ -39285,7 +40039,11 @@ func rewriteValue_OpTrunc64to8(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Trunc64to8 (And64 (Const64 [y]) x))
@@ -39358,7 +40116,11 @@ func rewriteValue_OpXor16(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39410,7 +40172,11 @@ func rewriteValue_OpXor16(v *ssa.Value) bool {
 					continue
 				}
 				y := v_1_1
-				v.CopyOf(y)
+				r := y
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -39895,7 +40661,11 @@ func rewriteValue_OpXor32(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39947,7 +40717,11 @@ func rewriteValue_OpXor32(v *ssa.Value) bool {
 					continue
 				}
 				y := v_1_1
-				v.CopyOf(y)
+				r := y
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -40432,7 +41206,11 @@ func rewriteValue_OpXor64(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -40484,7 +41262,11 @@ func rewriteValue_OpXor64(v *ssa.Value) bool {
 					continue
 				}
 				y := v_1_1
-				v.CopyOf(y)
+				r := y
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -40968,7 +41750,11 @@ func rewriteValue_OpXor8(v *ssa.Value) bool {
 				continue
 			}
 			x := v_1
-			v.CopyOf(x)
+			r := x
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -41020,7 +41806,11 @@ func rewriteValue_OpXor8(v *ssa.Value) bool {
 					continue
 				}
 				y := v_1_1
-				v.CopyOf(y)
+				r := y
+				if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+					v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+				}
+				v.CopyOf(r)
 				return true
 			}
 		}
@@ -41468,7 +42258,11 @@ func rewriteValue_OpZero(v *ssa.Value) bool {
 		if mem.Op != ssaop.OpSelectN || ssa.AuxIntToInt64(mem.AuxInt) != 1 || call != mem.Args[0] || !(isMalloc(call.Aux)) {
 			break
 		}
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Zero {t1} [n] p1 store:(Store {t2} (OffPtr [o2] p2) _ mem))
@@ -41566,7 +42360,11 @@ func rewriteValue_OpZero(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(dst1, dst2)) {
 			break
 		}
-		v.CopyOf(zero)
+		r := zero
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Zero {t} [s] dst1 vardef:(VarDef (Zero {t} [s] dst2 _)))
@@ -41588,7 +42386,11 @@ func rewriteValue_OpZero(v *ssa.Value) bool {
 		if !(ssa.IsSamePtr(dst1, dst2)) {
 			break
 		}
-		v.CopyOf(vardef)
+		r := vardef
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41626,7 +42428,11 @@ func rewriteValue_OpZeroExt16to32(v *ssa.Value) bool {
 		if !(s >= 16) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41664,7 +42470,11 @@ func rewriteValue_OpZeroExt16to64(v *ssa.Value) bool {
 		if !(s >= 48) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41702,7 +42512,11 @@ func rewriteValue_OpZeroExt32to64(v *ssa.Value) bool {
 		if !(s >= 32) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41740,7 +42554,11 @@ func rewriteValue_OpZeroExt8to16(v *ssa.Value) bool {
 		if !(s >= 8) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41778,7 +42596,11 @@ func rewriteValue_OpZeroExt8to32(v *ssa.Value) bool {
 		if !(s >= 24) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41816,7 +42638,11 @@ func rewriteValue_OpZeroExt8to64(v *ssa.Value) bool {
 		if !(s >= 56) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false

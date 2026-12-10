@@ -2589,22 +2589,29 @@ func (sc *serverConn) handlerDone() {
 // Run on its own goroutine.
 func (sc *serverConn) runHandler(rw *responseWriter, req *ServerRequest, handleRequest func(*ResponseWriter, *ServerRequest) error) {
 	defer sc.sendServeMsg(handlerDoneMsg)
-	err := handleRequest(rw, req)
-	rw.rws.stream.cancelCtx()
-	if b := rw.rws.stream.reqBody; b != nil {
-		// Closing the body refunds flow control credit for any unconsumed data.
-		// (reqBody is nil for Upgrade: h2c requests, but those do not use flow
-		// control for the request body.)
-		b.Close()
+	handlerPanic := true // or runtime.Goexit
+	defer func() {
+		// handleRequest will recover panics, but do cleanup in a defer
+		// in case the handler calls runtime.Goexit.
+		rw.rws.stream.cancelCtx()
+		if b := rw.rws.stream.reqBody; b != nil {
+			// Closing the body refunds flow control credit for any unconsumed data.
+			// (reqBody is nil for Upgrade: h2c requests, but those do not use flow
+			// control for the request body.)
+			b.Close()
+		}
+		if handlerPanic {
+			sc.writeFrameFromHandler(FrameWriteRequest{
+				write:  handlerPanicRST{rw.rws.stream.id},
+				stream: rw.rws.stream,
+			})
+			return
+		}
+		rw.handlerDone()
+	}()
+	if err := handleRequest(rw, req); err == nil {
+		handlerPanic = false
 	}
-	if err != nil {
-		sc.writeFrameFromHandler(FrameWriteRequest{
-			write:  handlerPanicRST{rw.rws.stream.id},
-			stream: rw.rws.stream,
-		})
-		return
-	}
-	rw.handlerDone()
 }
 
 func handleHeaderListTooLong(w *ResponseWriter, r *ServerRequest) error {
@@ -2830,9 +2837,7 @@ func (rws *responseWriterState) declareTrailer(k string) {
 		rws.conn.logf("ignoring invalid trailer %q", k)
 		return
 	}
-	if !slices.Contains(rws.trailers, k) {
-		rws.trailers = append(rws.trailers, k)
-	}
+	rws.trailers = append(rws.trailers, k)
 }
 
 const TimeFormat = "Mon, 02 Jan 2006 15:04:05 GMT" // keep in sync with net/http
@@ -2924,7 +2929,7 @@ func (rws *responseWriterState) writeChunk(p []byte) (n int, err error) {
 
 	// only send trailers if they have actually been defined by the
 	// server handler.
-	hasNonemptyTrailers := rws.hasNonemptyTrailers()
+	hasNonemptyTrailers := rws.handlerDone && rws.hasNonemptyTrailers()
 	endStream := rws.handlerDone && !hasNonemptyTrailers
 	if len(p) > 0 || endStream {
 		// only send a 0 byte DATA frame if we're ending the stream.
@@ -2933,7 +2938,11 @@ func (rws *responseWriterState) writeChunk(p []byte) (n int, err error) {
 		}
 	}
 
-	if rws.handlerDone && hasNonemptyTrailers {
+	if hasNonemptyTrailers {
+		if len(rws.trailers) > 1 {
+			slices.Sort(rws.trailers)
+			rws.trailers = slices.Compact(rws.trailers)
+		}
 		err = rws.conn.writeHeaders(rws.stream, &writeResHeaders{
 			streamID:  rws.stream.id,
 			h:         rws.handlerHeader,
@@ -2989,10 +2998,6 @@ func (rws *responseWriterState) promoteUndeclaredTrailers() {
 		trailerKey := strings.TrimPrefix(k, TrailerPrefix)
 		rws.declareTrailer(trailerKey)
 		rws.handlerHeader[textproto.CanonicalMIMEHeaderKey(trailerKey)] = vv
-	}
-
-	if len(rws.trailers) > 1 {
-		slices.Sort(rws.trailers)
 	}
 }
 

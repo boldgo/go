@@ -82,6 +82,25 @@
 //
 // means that the body of the loop ran 68453040 times at a speed of 17.8 ns per loop.
 //
+// To also report memory allocations, run the benchmark with the -benchmem flag
+// or call [B.ReportAllocs] inside it:
+//
+//	func BenchmarkSprintf(b *testing.B) {
+//	    b.ReportAllocs()
+//	    for b.Loop() {
+//	        fmt.Sprintf("%d", 42)
+//	    }
+//	}
+//
+// The output
+//
+//	BenchmarkSprintf-8   	54145555	        21.62 ns/op	       2 B/op	       1 allocs/op
+//
+// has two more columns. B/op is the average number of bytes allocated on the heap
+// per iteration, and allocs/op is the average number of heap allocations per
+// iteration. Both are rounded down to an integer. In this example, each iteration
+// allocated 2 bytes in 1 allocation, on average.
+//
 // Only the body of the loop is timed, so benchmarks may do expensive
 // setup before calling b.Loop, which will not be counted toward the
 // benchmark measurement:
@@ -1596,6 +1615,7 @@ func (c *common) makeTempDir() (string, error) {
 		_, err := os.Stat(c.tempDir)
 		nonExistent = os.IsNotExist(err)
 		if err != nil && !nonExistent {
+			c.tempDirMu.Unlock()
 			return "", err
 		}
 	}
@@ -1915,6 +1935,8 @@ func parallelConflict(op string) string {
 
 // Parallel signals that this test is to be run in parallel with (and only with)
 // other parallel tests, and pauses until all non-parallel tests have finished.
+// When called in a subtest, execution does not resume until the parent
+// test function has returned.
 //
 // When a test is run multiple times due to use of -test.count or -test.cpu,
 // multiple instances of a single test never run in parallel with each other.

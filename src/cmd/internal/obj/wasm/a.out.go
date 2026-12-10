@@ -34,6 +34,8 @@ const (
 	AIf
 	AElse
 
+	AThrow // opcode 0x08
+
 	AEnd // opcode 0x0B
 	ABr
 	ABrIf
@@ -46,6 +48,8 @@ const (
 
 	ADrop // opcode 0x1A
 	ASelect
+
+	ATryTable // opcode 0x1F
 
 	ALocalGet // opcode 0x20
 	ALocalSet
@@ -646,8 +650,15 @@ const (
 	REG_V14
 	REG_V15
 
-	REG_PC_B  // resume point, i32
-	REG_ENTRY // first parameter, i64: how the function is entered (see preprocess)
+	REG_PC_B  // resume point, i32; the first parameter where SPCallConv is false
+	REG_ENTRY // first parameter, i64: how the function is entered (see preprocessSP)
+
+	// REG_FRAMEOFF is an i32 local in functions that call runtime.deferreturn
+	// (and runtime.Goexit) under GOWASM=stackswitch. It holds the frame's
+	// offset below g.stack.hi, compared against runtime.wasmUnwindOff when
+	// unwinding a recovered panic (see appendUnwindHandler). It is not
+	// available to hand-written assembly and is emitted only by preprocess.
+	REG_FRAMEOFF
 
 	MAXREG
 

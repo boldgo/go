@@ -14,6 +14,7 @@ import (
 	"cmd/internal/src"
 	"encoding/base64"
 	"fmt"
+	"internal/buildcfg"
 	"unicode/utf8"
 )
 
@@ -273,6 +274,7 @@ const (
 	funcOpenCodedDeferDisallowed             // can't do open-coded defers
 	funcClosureResultsLost                   // closure is called indirectly and we lost track of its results; used by escape analysis
 	funcPackageInit                          // compiler emitted .init func for package
+	funcCompiledByImport                     // generic instantiation compiled by an import
 )
 
 type SymAndPos struct {
@@ -292,6 +294,21 @@ func (f *Func) OpenCodedDeferDisallowed() bool { return f.flags&funcOpenCodedDef
 func (f *Func) ClosureResultsLost() bool       { return f.flags&funcClosureResultsLost != 0 }
 func (f *Func) IsPackageInit() bool            { return f.flags&funcPackageInit != 0 }
 
+// CompiledByImport reports whether f (or its outermost enclosing function) is a generic
+// instantiation already compiled by an imported package (see noder.DropUnusedImportedInsts).
+func (f *Func) CompiledByImport() bool {
+	f = f.Outermost()
+	return f != nil && f.flags&funcCompiledByImport != 0
+}
+
+// Outermost returns the outermost function enclosing f, or f itself if not a closure.
+func (f *Func) Outermost() *Func {
+	for f != nil && f.ClosureParent != nil {
+		f = f.ClosureParent
+	}
+	return f
+}
+
 func (f *Func) SetDupok(b bool)                    { f.flags.set(funcDupok, b) }
 func (f *Func) SetWrapper(b bool)                  { f.flags.set(funcWrapper, b) }
 func (f *Func) SetABIWrapper(b bool)               { f.flags.set(funcABIWrapper, b) }
@@ -303,6 +320,7 @@ func (f *Func) SetNeverReturns(b bool)             { f.flags.set(funcNeverReturn
 func (f *Func) SetOpenCodedDeferDisallowed(b bool) { f.flags.set(funcOpenCodedDeferDisallowed, b) }
 func (f *Func) SetClosureResultsLost(b bool)       { f.flags.set(funcClosureResultsLost, b) }
 func (f *Func) SetIsPackageInit(b bool)            { f.flags.set(funcPackageInit, b) }
+func (f *Func) SetCompiledByImport(b bool)         { f.flags.set(funcCompiledByImport, b) }
 
 func (f *Func) SetWBPos(pos src.XPos) {
 	if base.Debug.WB != 0 {
@@ -663,6 +681,26 @@ func FuncPC(pos src.XPos, n Node, wantABI obj.ABI) Node {
 	e = NewStarExpr(pos, e)
 	e.SetType(types.Types[types.TUINTPTR])
 	e.SetTypecheck(1)
+	if buildcfg.GOARCH == "wasm32" {
+		// Function values contain call_indirect table handles, whereas
+		// FuncPC returns a logical entry PC. The linker builds this table
+		// with one uint32 entry per handle, including a zero sentinel.
+		typ := types.Types[types.TUINTPTR]
+		table := NewLinksymExpr(pos, base.Ctxt.Lookup("runtime.wasmFuncEntry"), typ)
+		addr := NewConvExpr(pos, OCONVNOP, typ, NewAddrExpr(pos, table))
+		addr.SetTypecheck(1)
+		offset := NewBinaryExpr(pos, OMUL, e, NewUintptr(pos, 4))
+		offset.SetType(typ)
+		offset.SetTypecheck(1)
+		entry := NewBinaryExpr(pos, OADD, addr, offset)
+		entry.SetType(typ)
+		entry.SetTypecheck(1)
+		ptr := NewConvExpr(pos, OCONVNOP, typ.PtrTo(), entry)
+		ptr.SetTypecheck(1)
+		e = NewStarExpr(pos, ptr)
+		e.SetType(typ)
+		e.SetTypecheck(1)
+	}
 	return e
 }
 

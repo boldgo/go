@@ -80,7 +80,7 @@ func cname(s string) string {
 //  1. discards all #cgo CFLAGS, LDFLAGS, nocallback, noescape and nonblocking directives,
 //     so they don't make their way into _cgo_export.h.
 //  2. parse the nocallback, noescape and nonblocking directives.
-func (f *File) ProcessCgoDirectives() {
+func (f *File) ProcessCgoDirectives(p *Package) {
 	linesIn := strings.Split(f.Preamble, "\n")
 	linesOut := make([]string, 0, len(linesIn))
 	f.NoCallbacks = make(map[string]bool)
@@ -94,7 +94,7 @@ func (f *File) ProcessCgoDirectives() {
 			linesOut = append(linesOut, "")
 
 			// #cgo (nocallback|noescape|nonblocking) <function name>
-			if fields := strings.Fields(l); len(fields) == 3 {
+			if fields := strings.Fields(l); len(fields) == 3 && (fields[1] == "nocallback" || fields[1] == "noescape" || fields[1] == "nonblocking") {
 				directive := fields[1]
 				funcName := fields[2]
 				switch directive {
@@ -104,6 +104,37 @@ func (f *File) ProcessCgoDirectives() {
 					f.NoEscapes[funcName] = true
 				case "nonblocking":
 					f.NonBlocking[funcName] = true
+				}
+				continue
+			}
+
+			if *genBinding {
+				verb, flags, matched, ok := parseCgoDirective(l)
+				if !ok {
+					fatalf("invalid #cgo line: %s", line)
+				}
+				if !matched || flags == "" {
+					continue
+				}
+				if verb == "pkg-config" {
+					fatalf("-gen-binding does not support #cgo pkg-config")
+				}
+				args, err := splitQuoted(flags)
+				if err != nil {
+					fatalf("invalid #cgo %s: %v", verb, err)
+				}
+				if f.gen != nil && f.gen.srcDir != "" {
+					srcDir := filepath.ToSlash(f.gen.srcDir)
+					for i, arg := range args {
+						args[i] = strings.ReplaceAll(arg, "${SRCDIR}", srcDir)
+					}
+				}
+				if len(args) > 0 {
+					if verb == "CFLAGS" || verb == "CPPFLAGS" {
+						p.addToFlag("CFLAGS", args)
+					} else if verb == "LDFLAGS" {
+						p.addToFlag("LDFLAGS", args)
+					}
 				}
 			}
 		}
@@ -217,6 +248,10 @@ func (f *File) loadDebug(p *Package) {
 		needType := p.guessKinds(f)
 		if len(needType) > 0 {
 			f.debugs = append(f.debugs, p.loadDWARF(f, &ft, needType))
+		} else if *genBinding && strings.TrimSpace(f.Preamble) != "" {
+			if err := p.gccErrors([]byte(builtinProlog + f.Preamble)); err != "" {
+				error_(token.NoPos, "\n%s", err)
+			}
 		}
 
 		// In godefs mode we're OK with the typedefs, which
@@ -548,6 +583,16 @@ func (p *Package) loadDWARF(f *File, ft *fileTypedefs, names []*Name) *debug {
 	//	__typeof__(names[i]) *__cgo__i;
 	// for each entry in names and then dereference the type we
 	// learn for __cgo__i.
+	//
+	// For an integer constant, also emit
+	//	__typeof__(+(names[i])) *__cgo_promoted__i;
+	// The unary + applies the integer promotions, which convert an
+	// enumerator of an enum type to an integer type with the
+	// signedness of the enum. That tells whether the value of an
+	// enumerator of a 64-bit enum that reads as negative is really
+	// unsigned, which the DWARF for the enum does not tell us
+	// reliably: Clang does not record its underlying type in DWARF 2.
+	// See issue 83651.
 	var b bytes.Buffer
 	b.WriteString(builtinProlog)
 	b.WriteString(f.Preamble)
@@ -556,6 +601,7 @@ func (p *Package) loadDWARF(f *File, ft *fileTypedefs, names []*Name) *debug {
 		fmt.Fprintf(&b, "__typeof__(%s) *__cgo__%d;\n", n.C, i)
 		if n.Kind == "iconst" {
 			fmt.Fprintf(&b, "enum { __cgo_enum__%d = %s };\n", i, n.C)
+			fmt.Fprintf(&b, "__typeof__(+(%s)) *__cgo_promoted__%d;\n", n.C, i)
 		}
 	}
 
@@ -601,6 +647,7 @@ func (p *Package) loadDWARF(f *File, ft *fileTypedefs, names []*Name) *debug {
 
 	// Scan DWARF info for top-level TagVariable entries with AttrName __cgo__i.
 	types := make([]dwarf.Type, len(names))
+	promoted := make([]dwarf.Type, len(names))
 	r := d.Reader()
 	for {
 		e, err := r.Next()
@@ -637,7 +684,15 @@ func (p *Package) loadDWARF(f *File, ft *fileTypedefs, names []*Name) *debug {
 				}
 				fatalf("malformed DWARF TagVariable entry")
 			}
-			if !strings.HasPrefix(name, "__cgo__") {
+			var dst []dwarf.Type
+			var index string
+			switch {
+			case strings.HasPrefix(name, "__cgo__"):
+				dst, index = types, name[len("__cgo__"):]
+			case strings.HasPrefix(name, "__cgo_promoted__"):
+				dst, index = promoted, name[len("__cgo_promoted__"):]
+			}
+			if dst == nil {
 				break
 			}
 			typ, err := d.Type(typOff)
@@ -648,32 +703,35 @@ func (p *Package) loadDWARF(f *File, ft *fileTypedefs, names []*Name) *debug {
 			if !ok || t == nil {
 				fatalf("internal error: %s has non-pointer type", name)
 			}
-			i, err := strconv.Atoi(name[7:])
+			i, err := strconv.Atoi(index)
 			if err != nil {
 				fatalf("malformed __cgo__ name: %s", name)
 			}
-			types[i] = t.Type
-			ft.recordTypedefs(t.Type, f.NamePos[names[i]])
+			dst[i] = t.Type
+			if strings.HasPrefix(name, "__cgo__") {
+				ft.recordTypedefs(t.Type, f.NamePos[names[i]])
+			}
 		}
 		if e.Tag != dwarf.TagCompileUnit {
 			r.SkipChildren()
 		}
 	}
 
-	return &debug{names, types, ints, floats, strs}
+	return &debug{names, types, promoted, ints, floats, strs}
 }
 
 // debug is the data extracted by running an iteration of loadDWARF on a file.
 type debug struct {
-	names  []*Name
-	types  []dwarf.Type
-	ints   []int64
-	floats []float64
-	strs   []string
+	names    []*Name
+	types    []dwarf.Type
+	promoted []dwarf.Type // for integer constants, the promoted type
+	ints     []int64
+	floats   []float64
+	strs     []string
 }
 
 func (p *Package) recordTypes(f *File, data *debug, conv *typeConv) {
-	names, types, ints, floats, strs := data.names, data.types, data.ints, data.floats, data.strs
+	names, types, promoted, ints, floats, strs := data.names, data.types, data.promoted, data.ints, data.floats, data.strs
 
 	// Record types and typedef information.
 	for i, n := range names {
@@ -695,7 +753,14 @@ func (p *Package) recordTypes(f *File, data *debug, conv *typeConv) {
 			switch n.Kind {
 			case "iconst":
 				if i < len(ints) {
-					if _, ok := types[i].(*dwarf.UintType); ok {
+					unsigned := false
+					switch types[i].(type) {
+					case *dwarf.UintType:
+						unsigned = true
+					case *dwarf.EnumType:
+						unsigned = promoted[i] != nil && isUnsigned(promoted[i])
+					}
+					if unsigned {
 						n.Const = fmt.Sprintf("%#x", uint64(ints[i]))
 					} else {
 						n.Const = fmt.Sprintf("%#x", ints[i])
@@ -1615,9 +1680,10 @@ func (p *Package) rewriteRef(f *File) {
 	}
 
 	// Remove functions only used as expressions, so their respective
-	// bridge functions are not generated.
+	// bridge functions are not generated. In -gen-binding mode the
+	// functions come from pragmas, not calls, so keep them all.
 	for name, used := range functions {
-		if !used {
+		if !used && !*genBinding {
 			delete(f.Name, name)
 		}
 	}
@@ -2414,6 +2480,16 @@ func base(dt dwarf.Type) dwarf.Type {
 	return dt
 }
 
+// isUnsigned reports whether dt, after stripping typedefs and
+// qualifiers, is an unsigned integer type.
+func isUnsigned(dt dwarf.Type) bool {
+	switch base(dt).(type) {
+	case *dwarf.UintType, *dwarf.UcharType:
+		return true
+	}
+	return false
+}
+
 // unqual strips away qualifiers from a DWARF type.
 // In general we don't care about top-level qualifiers.
 func unqual(dt dwarf.Type) dwarf.Type {
@@ -2603,6 +2679,13 @@ func (c *typeConv) loadType(dtype dwarf.Type, pos token.Pos, parent string) *Typ
 		case 8 + signedDelta:
 			t.Go = c.int64
 		}
+		if *genBinding && dt.EnumName != "" {
+			name := "_Ctype_enum_" + dt.EnumName
+			if typedef[name] == nil {
+				tt := *t
+				typedef[name] = &tt
+			}
+		}
 
 	case *dwarf.FloatType:
 		switch t.Size {
@@ -2623,8 +2706,10 @@ func (c *typeConv) loadType(dtype dwarf.Type, pos token.Pos, parent string) *Typ
 			fatalf("%s: unexpected: %d-byte complex type - %s", lineno(pos), t.Size, dtype)
 		case 8:
 			t.Go = c.complex64
+			t.C.Set(cname("complexfloat"))
 		case 16:
 			t.Go = c.complex128
+			t.C.Set(cname("complexdouble"))
 		}
 		if t.Align = t.Size / 2; t.Align >= c.ptrSize {
 			t.Align = c.ptrSize
@@ -2753,12 +2838,25 @@ func (c *typeConv) loadType(dtype dwarf.Type, pos token.Pos, parent string) *Typ
 		}
 		switch dt.Kind {
 		case "class", "union":
+			if t.C.Empty() {
+				t.C.Set("__typeof__(unsigned char[%d])", t.Size)
+			}
+			if *genBinding && dt.Kind == "union" && t.Size > 0 {
+				if g, align := c.unionFloatArray(dt, t.Size); g != nil {
+					t.Align = align
+					if dt.StructName == "" {
+						t.Go = g
+					} else {
+						tt := *t
+						tt.Go = g
+						typedef[name.Name] = &tt
+					}
+					break
+				}
+			}
 			t.Go = c.Opaque(t.Size)
 			if c.dwarfHasPointer(dt, pos) {
 				unionWithPointer[t.Go] = true
-			}
-			if t.C.Empty() {
-				t.C.Set("__typeof__(unsigned char[%d])", t.Size)
 			}
 			t.Align = 1 // TODO: should probably base this on field alignment.
 			typedef[name.Name] = t
@@ -2850,6 +2948,7 @@ func (c *typeConv) loadType(dtype dwarf.Type, pos token.Pos, parent string) *Typ
 		}
 		t.Size = sub.Size
 		t.Align = sub.Align
+		t.EnumValues = sub.EnumValues
 		oldType := typedef[name.Name]
 		if oldType == nil {
 			tt := *t
@@ -3210,7 +3309,12 @@ func (c *typeConv) Struct(dt *dwarf.StructType, pos token.Pos) (expr *ast.Struct
 			align = talign
 		}
 	}
-	if off < dt.ByteSize {
+	if *genBinding && len(sizes) > 0 && sizes[len(sizes)-1] > 0 && (off+align-1)&^(align-1) == dt.ByteSize {
+		// In -gen-binding mode, omit trailing padding when Go's struct
+		// alignment already rounds the size up to dt.ByteSize, avoiding
+		// synthetic `_ [N]byte` fields that ABI layout treats as byte arrays.
+		off = dt.ByteSize
+	} else if off < dt.ByteSize {
 		fld, sizes = c.pad(fld, sizes, dt.ByteSize-off)
 		off = dt.ByteSize
 	}
@@ -3600,4 +3704,51 @@ var jniTypes = map[string]string{
 	"jdoubleArray":  "jarray",
 	"jobjectArray":  "jarray",
 	"jweak":         "jobject",
+}
+
+func (c *typeConv) unionFloatArray(dt *dwarf.StructType, size int64) (ast.Expr, int64) {
+	hasFloat32, hasFloat64, hasNonFloat := false, false, false
+	var walk func(t dwarf.Type)
+	walk = func(t dwarf.Type) {
+		if hasNonFloat {
+			return
+		}
+		switch x := base(t).(type) {
+		case *dwarf.FloatType:
+			switch x.ByteSize {
+			case 4:
+				hasFloat32 = true
+			case 8:
+				hasFloat64 = true
+			default:
+				hasNonFloat = true
+			}
+		case *dwarf.ArrayType:
+			walk(x.Type)
+		case *dwarf.StructType:
+			if len(x.Field) == 0 {
+				hasNonFloat = true
+				return
+			}
+			for _, f := range x.Field {
+				walk(f.Type)
+			}
+		default:
+			hasNonFloat = true
+		}
+	}
+	walk(dt)
+	if hasNonFloat || (!hasFloat32 && !hasFloat64) {
+		return nil, 1
+	}
+	if hasFloat32 && !hasFloat64 && size%4 == 0 && size <= 16 {
+		return &ast.ArrayType{Len: c.intExpr(size / 4), Elt: c.float32}, 4
+	}
+	if hasFloat64 && !hasFloat32 && size%8 == 0 && size <= 32 {
+		return &ast.ArrayType{Len: c.intExpr(size / 8), Elt: c.float64}, 8
+	}
+	if goarch == "amd64" && goos != "windows" && size%8 == 0 && size <= 16 {
+		return &ast.ArrayType{Len: c.intExpr(size / 8), Elt: c.float64}, 8
+	}
+	return nil, 1
 }

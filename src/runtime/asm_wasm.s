@@ -51,9 +51,13 @@ TEXT runtime·gogo(SB), NOSPLIT, $0-8
 	MOVD $0, gobuf_sp(R0)
 	MOVD $0, gobuf_ctxt(R0)
 
+#ifdef GOWASM_stackswitch
+	I32Const $1
+#else
 	I32Const $0 // unwind the WebAssembly stack
+#endif
 	Return
-
+#ifndef GOWASM_stackswitch // see stackswitch_wasm.s
 // func mcall(fn func(*g))
 // Switch to m->g0's stack, call fn(g).
 // Fn must never return. It should gogo(&g->sched)
@@ -103,7 +107,7 @@ TEXT runtime·mcall(SB), NOSPLIT, $0-8
 	Set SP
 
 	JMP runtime·badmcall2(SB)
-
+#endif
 // func systemstack(fn func())
 TEXT runtime·systemstack(SB), NOSPLIT, $0-8
 	// R0 = fn
@@ -217,7 +221,7 @@ TEXT runtime·switchToCrashStack0(SB), NOSPLIT, $0-8
 	// should never return
 	CALL	runtime·abort(SB)
 	UNDEF
-
+#ifndef GOWASM_stackswitch // see stackswitch_wasm.s
 // Called during function prolog when more stack is needed.
 //
 // The traceback routines see morestack on a g0 as being
@@ -266,7 +270,7 @@ TEXT runtime·morestack(SB), NOSPLIT, $0-0
 	MOVD g_sched+gobuf_sp(R2), SP
 	CALL runtime·newstack(SB)
 	UNDEF // crash if newstack returns
-
+#endif
 // morestack but not preserving ctxt.
 TEXT runtime·morestack_noctxt(SB),NOSPLIT,$0
 	MOVD $0, CTXT
@@ -497,6 +501,95 @@ TEXT runtime·gcWriteBarrier8<ABIInternal>(SB),NOSPLIT,$0
 	Call	gcWriteBarrier<>(SB)
 	Return
 
+#ifdef GOWASM_stackswitch
+TEXT wasm_pc_f_loop(SB),NOSPLIT,$0
+// Call the function for the current PC_F. Repeat until PAUSE != 0 indicates pause or exit.
+// The WebAssembly stack may unwind, e.g. when switching goroutines.
+// The Go stack on the linear memory is then used to jump to the correct functions
+// with this loop, without having to restore the full WebAssembly stack.
+// It is expected to have a pending call before entering the loop, so check PAUSE first.
+	Get PAUSE
+	I32Eqz
+	If
+	loop:
+		Loop
+			// Get PC_B & PC_F from -8(SP)
+			Get SP
+			I32Const $8
+			I32Sub
+			I32Load16U $0 // PC_B
+
+			Get SP
+			I32Const $8
+			I32Sub
+			I32Load $2 // PC_F
+
+			CallIndirect $0
+			Drop
+
+			Get PAUSE
+			I32Eqz
+			BrIf loop
+		End
+	End
+
+	I32Const $0
+	Set PAUSE
+
+	Return
+
+// wasm_pc_f_loop_export is like wasm_pc_f_loop, except that this takes an
+// argument (on Wasm stack) that is a PC_F, and the loop stops when we get
+// to that PC in a normal return (not unwinding).
+// This is for handling an wasmexport function when it needs to switch the
+// stack.
+TEXT wasm_pc_f_loop_export(SB),NOSPLIT,$0
+	Get PAUSE
+	I32Eqz
+outer:
+	If
+		// R1 is whether a function return normally (0) or unwinding (1).
+		// Start with unwinding.
+		I32Const $1
+		Set R1
+	loop:
+		Loop
+			// Get PC_F & PC_B from -8(SP)
+			Get SP
+			I32Const $8
+			I32Sub
+			I32Load $2 // PC_F
+			Tee R2
+
+			Get R0
+			I32Eq
+			If // PC_F == R0, we're at the stop PC
+				Get R1
+				I32Eqz
+				// Break if it is a normal return
+				BrIf outer // actually jump to after the corresponding End
+			End
+
+			Get SP
+			I32Const $8
+			I32Sub
+			I32Load16U $0 // PC_B
+
+			Get R2 // PC_F
+			CallIndirect $0
+			Set R1 // save return/unwinding state for next iteration
+
+			Get PAUSE
+			I32Eqz
+			BrIf loop
+		End
+	End
+
+	I32Const $0
+	Set PAUSE
+
+	Return
+#else
 TEXT wasm_pc_f_loop(SB),NOSPLIT,$0
 // Call the function for the current PC_F. Repeat until PAUSE != 0 indicates pause or exit.
 // The WebAssembly stack may unwind, e.g. when switching goroutines.
@@ -623,6 +716,7 @@ outer:
 	Set PAUSE
 
 	Return
+#endif
 
 TEXT wasm_export_lib(SB),NOSPLIT,$0
 	UNDEF
@@ -633,6 +727,7 @@ TEXT runtime·pause(SB), NOSPLIT, $0-8
 	Set PAUSE
 	RETUNWIND
 
+#ifndef GOWASM_stackswitch
 // wasm_push_retaddr pushes on the Go stack the return address that a call
 // passes, rotated left by one bit, and returns the new SP. A function that
 // takes its return address from the call calls it on entry: see preprocess
@@ -649,13 +744,22 @@ TEXT wasm_push_retaddr(SB), NOSPLIT, $0
 	I64Store $0
 	Get SP
 	Return
+#endif
 
 // Called if a wasmexport function is called before runtime initialization
 TEXT runtime·notInitialized(SB), NOSPLIT, $0
 	MOVD $runtime·wasmStack+(m0Stack__size-16-8)(SB), SP
-	I64Const $0 // entry PC_B
+#ifdef GOWASM_stackswitch
+	I32Const $0 // entry PC_B
+#else
+	I64Const $0 // ENTRY
+#endif
 	Call runtime·notInitialized1(SB)
 	Drop
-	I64Const $0 // entry PC_B
+#ifdef GOWASM_stackswitch
+	I32Const $0 // entry PC_B
+#else
+	I64Const $0 // ENTRY
+#endif
 	Call runtime·abort(SB)
 	UNDEF

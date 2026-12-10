@@ -25,6 +25,10 @@ var boolGetters = [...]struct {
 		m, ok := n.(interface{ ClosureResultsLost() bool })
 		return ok && m.ClosureResultsLost()
 	}},
+	{"CompiledByImport", func(n Node) bool {
+		m, ok := n.(interface{ CompiledByImport() bool })
+		return ok && m.CompiledByImport()
+	}},
 	{"CoverageAuxVar", func(n Node) bool { m, ok := n.(interface{ CoverageAuxVar() bool }); return ok && m.CoverageAuxVar() }},
 	{"Dupok", func(n Node) bool { m, ok := n.(interface{ Dupok() bool }); return ok && m.Dupok() }},
 	{"HasDefer", func(n Node) bool { m, ok := n.(interface{ HasDefer() bool }); return ok && m.HasDefer() }},

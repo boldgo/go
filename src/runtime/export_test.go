@@ -578,6 +578,10 @@ func NextArenaHint() (uintptr, bool) {
 
 const RandomizeHeapBase = randomizeHeapBase
 
+func ValidArenaAddr(p uintptr) bool {
+	return arenaIndex(p) < 1<<arenaBits
+}
+
 // ArenaHintAddrs returns the heap's remaining arena hint addresses, in
 // chain order.
 func ArenaHintAddrs() []uintptr {
@@ -599,6 +603,8 @@ type WaitingG = waitingG
 type XRegPerG = xRegPerG
 
 type ValgrindPerG = valgrindPerG
+
+type WasmContPerG = wasmContPerG
 
 func Getg() *G {
 	return getg()
@@ -1335,6 +1341,10 @@ func NoteTSleepG0(n *Note, ns int64) bool {
 	return ok
 }
 
+func Semacreate()            { semacreate(getg().m) }
+func Semasleep(ns int64) int { return int(semasleep(ns)) }
+func SemawakeupSelf()        { semawakeup(getg().m) }
+
 type Mutex = mutex
 
 var Lock = lock
@@ -1943,6 +1953,32 @@ func BlockUntilEmptyCleanupQueue(timeout int64) bool {
 	return gcCleanups.blockUntilEmpty(timeout)
 }
 
+// QueueCleanupOnP queues f in the cleanup block of P id.
+func QueueCleanupOnP(id int, f func()) {
+	// Make sure there's a cleanup goroutine, like AddCleanup does.
+	if gcCleanups.needG() {
+		gcCleanups.createGs()
+	}
+	c := cleanupFn{
+		call: callCleanupNoArg,
+		fn:   *(**funcval)(unsafe.Pointer(&f)),
+	}
+
+	// With gcsema held the GC isn't marking, and with the world
+	// stopped no sweeper is running.
+	stw := stopTheWorldGC(stwForTestQueueCleanupOnP)
+	if id < 0 || id >= len(allp) {
+		throw("QueueCleanupOnP: invalid P id")
+	}
+	gcCleanups.enqueueOn(allp[id], c)
+	startTheWorldGC(stw)
+}
+
+func callCleanupNoArg(fn *funcval, _ unsafe.Pointer) {
+	f := *(*func())(unsafe.Pointer(&fn))
+	f()
+}
+
 func FrameStartLine(f *Frame) int {
 	return f.startLine
 }
@@ -2071,8 +2107,6 @@ func TraceStack(gp *G, tab *TraceStackTable) {
 	traceStack(0, gp, (*traceStackTable)(tab))
 }
 
-var X86HasAVX = &x86HasAVX
-
 var DebugDecorateMappings = &debug.decoratemappings
 
 func SetVMANameSupported() bool { return setVMANameSupported() }
@@ -2125,48 +2159,56 @@ func (head *ListHeadManual) Remove(p unsafe.Pointer) {
 	head.l.remove(p)
 }
 
+// capturePrint calls f. Any print output of f is appended to buf and
+// returned. Output that does not fit in cap(buf) is dropped.
+func capturePrint(buf []byte, f func()) []byte {
+	// The goroutine must stay on this M while writebufg is set.
+	mp := acquirem()
+	mp.writebuf = buf
+	mp.writebufg.set(getg())
+	f()
+	buf = mp.writebuf
+	mp.writebuf = nil
+	mp.writebufg = 0
+	releasem(mp)
+	return buf
+}
+
 func Hexdumper(base uintptr, wordBytes int, mark func(addr uintptr, start func()), data ...[]byte) string {
-	buf := make([]byte, 0, 2048)
-	getg().writebuf = buf
-	h := hexdumper{addr: base, addrBytes: 4, wordBytes: uint8(wordBytes)}
-	if mark != nil {
-		h.mark = func(addr uintptr, m hexdumpMarker) {
-			mark(addr, m.start)
+	buf := capturePrint(make([]byte, 0, 2048), func() {
+		h := hexdumper{addr: base, addrBytes: 4, wordBytes: uint8(wordBytes)}
+		if mark != nil {
+			h.mark = func(addr uintptr, m hexdumpMarker) {
+				mark(addr, m.start)
+			}
 		}
-	}
-	for _, d := range data {
-		h.write(d)
-	}
-	h.close()
-	n := len(getg().writebuf)
-	getg().writebuf = nil
-	if n == cap(buf) {
+		for _, d := range data {
+			h.write(d)
+		}
+		h.close()
+	})
+	if len(buf) == cap(buf) {
 		panic("Hexdumper buf too small")
 	}
-	return string(buf[:n])
+	return string(buf)
 }
 
 func HexdumpWords(p, bytes uintptr) string {
-	buf := make([]byte, 0, 2048)
-	getg().writebuf = buf
-	hexdumpWords(p, bytes, nil)
-	n := len(getg().writebuf)
-	getg().writebuf = nil
-	if n == cap(buf) {
+	buf := capturePrint(make([]byte, 0, 2048), func() {
+		hexdumpWords(p, bytes, nil)
+	})
+	if len(buf) == cap(buf) {
 		panic("HexdumpWords buf too small")
 	}
-	return string(buf[:n])
+	return string(buf)
 }
 
 // DumpPrintQuoted provides access to print(quoted()) for the tests in
 // runtime/print_quoted_test.go, allowing us to test that implementation.
 func DumpPrintQuoted(s string) string {
-	gp := getg()
-	gp.writebuf = make([]byte, 0, 1<<20)
-	print(quoted(s))
-	buf := gp.writebuf
-	gp.writebuf = nil
-
+	buf := capturePrint(make([]byte, 0, 1<<20), func() {
+		print(quoted(s))
+	})
 	return string(buf)
 }
 
@@ -2181,12 +2223,9 @@ func PrintBacklog() []byte {
 
 // DumpPrint returns the output of print(v).
 func DumpPrint[T any](v T) string {
-	gp := getg()
-	gp.writebuf = make([]byte, 0, 2048)
-	print(v)
-	buf := gp.writebuf
-	gp.writebuf = nil
-
+	buf := capturePrint(make([]byte, 0, 2048), func() {
+		print(v)
+	})
 	return string(buf)
 }
 
@@ -2223,3 +2262,24 @@ func FuncNamePiecesForPrint(name string) (string, string, string, string, string
 }
 
 var InHeapOrStack = inHeapOrStack
+
+func SysRSS() (rss, shared uint64, hasShared bool) { return sysRSS() }
+
+// TracebackHexdump calls tracebackHexdump on the calling goroutine's stack.
+// The frame's SP is on that stack if where is 0, below the stack if where
+// is negative, and above it if where is positive.
+func TracebackHexdump(where int) {
+	gp := getg()
+	sp := sys.GetCallerSP()
+	// Run on the system stack, as the callers of tracebackHexdump do,
+	// so that gp's stack cannot move while it is being dumped.
+	systemstack(func() {
+		frame := stkframe{sp: sp}
+		if where < 0 {
+			frame.sp = gp.stack.lo - 1<<20
+		} else if where > 0 {
+			frame.sp = gp.stack.hi + 1<<20
+		}
+		tracebackHexdump(gp.stack, &frame, 0)
+	})
+}

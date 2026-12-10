@@ -263,10 +263,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64HMULQ(v)
 	case ssaop.OpAMD64HMULQU:
 		return rewriteValue_OpAMD64HMULQU(v)
-	case ssaop.OpAMD64KANDB:
-		return rewriteValue_OpAMD64KANDB(v)
-	case ssaop.OpAMD64KANDW:
-		return rewriteValue_OpAMD64KANDW(v)
 	case ssaop.OpAMD64KMOVBk:
 		return rewriteValue_OpAMD64KMOVBk(v)
 	case ssaop.OpAMD64KMOVDk:
@@ -283,6 +279,10 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64KNOTQ(v)
 	case ssaop.OpAMD64KNOTW:
 		return rewriteValue_OpAMD64KNOTW(v)
+	case ssaop.OpAMD64KORB:
+		return rewriteValue_OpAMD64KORB(v)
+	case ssaop.OpAMD64KORW:
+		return rewriteValue_OpAMD64KORW(v)
 	case ssaop.OpAMD64KXORB:
 		return rewriteValue_OpAMD64KXORB(v)
 	case ssaop.OpAMD64KXORD:
@@ -659,6 +659,14 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64VAESIMC128(v)
 	case ssaop.OpAMD64VAESKEYGENASSIST128:
 		return rewriteValue_OpAMD64VAESKEYGENASSIST128(v)
+	case ssaop.OpAMD64VANDNPD128:
+		return rewriteValue_OpAMD64VANDNPD128(v)
+	case ssaop.OpAMD64VANDNPD256:
+		return rewriteValue_OpAMD64VANDNPD256(v)
+	case ssaop.OpAMD64VANDNPS128:
+		return rewriteValue_OpAMD64VANDNPS128(v)
+	case ssaop.OpAMD64VANDNPS256:
+		return rewriteValue_OpAMD64VANDNPS256(v)
 	case ssaop.OpAMD64VANDPD128:
 		return rewriteValue_OpAMD64VANDPD128(v)
 	case ssaop.OpAMD64VANDPD256:
@@ -1159,8 +1167,20 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64VMINPSMasked256(v)
 	case ssaop.OpAMD64VMINPSMasked512:
 		return rewriteValue_OpAMD64VMINPSMasked512(v)
+	case ssaop.OpAMD64VMOVAPD256:
+		return rewriteValue_OpAMD64VMOVAPD256(v)
+	case ssaop.OpAMD64VMOVAPD512:
+		return rewriteValue_OpAMD64VMOVAPD512(v)
+	case ssaop.OpAMD64VMOVAPS256:
+		return rewriteValue_OpAMD64VMOVAPS256(v)
+	case ssaop.OpAMD64VMOVAPS512:
+		return rewriteValue_OpAMD64VMOVAPS512(v)
 	case ssaop.OpAMD64VMOVD:
 		return rewriteValue_OpAMD64VMOVD(v)
+	case ssaop.OpAMD64VMOVDQA256:
+		return rewriteValue_OpAMD64VMOVDQA256(v)
+	case ssaop.OpAMD64VMOVDQA512:
+		return rewriteValue_OpAMD64VMOVDQA512(v)
 	case ssaop.OpAMD64VMOVDQU16Masked128:
 		return rewriteValue_OpAMD64VMOVDQU16Masked128(v)
 	case ssaop.OpAMD64VMOVDQU16Masked256:
@@ -1227,6 +1247,14 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64VMULPSMasked256(v)
 	case ssaop.OpAMD64VMULPSMasked512:
 		return rewriteValue_OpAMD64VMULPSMasked512(v)
+	case ssaop.OpAMD64VORPD128:
+		return rewriteValue_OpAMD64VORPD128(v)
+	case ssaop.OpAMD64VORPD256:
+		return rewriteValue_OpAMD64VORPD256(v)
+	case ssaop.OpAMD64VORPS128:
+		return rewriteValue_OpAMD64VORPS128(v)
+	case ssaop.OpAMD64VORPS256:
+		return rewriteValue_OpAMD64VORPS256(v)
 	case ssaop.OpAMD64VPABSB128:
 		return rewriteValue_OpAMD64VPABSB128(v)
 	case ssaop.OpAMD64VPABSB256:
@@ -1773,6 +1801,8 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64VPHADDW128(v)
 	case ssaop.OpAMD64VPHADDW256:
 		return rewriteValue_OpAMD64VPHADDW256(v)
+	case ssaop.OpAMD64VPHMINPOSUW128:
+		return rewriteValue_OpAMD64VPHMINPOSUW128(v)
 	case ssaop.OpAMD64VPHSUBD128:
 		return rewriteValue_OpAMD64VPHSUBD128(v)
 	case ssaop.OpAMD64VPHSUBD256:
@@ -3245,6 +3275,14 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpAMD64VSUBPSMasked256(v)
 	case ssaop.OpAMD64VSUBPSMasked512:
 		return rewriteValue_OpAMD64VSUBPSMasked512(v)
+	case ssaop.OpAMD64VXORPD128:
+		return rewriteValue_OpAMD64VXORPD128(v)
+	case ssaop.OpAMD64VXORPD256:
+		return rewriteValue_OpAMD64VXORPD256(v)
+	case ssaop.OpAMD64VXORPS128:
+		return rewriteValue_OpAMD64VXORPS128(v)
+	case ssaop.OpAMD64VXORPS256:
+		return rewriteValue_OpAMD64VXORPS256(v)
 	case ssaop.OpAMD64XADDLlock:
 		return rewriteValue_OpAMD64XADDLlock(v)
 	case ssaop.OpAMD64XADDQlock:
@@ -3519,78 +3557,63 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpAndInt8x64:
 		v.Op = ssaop.OpAMD64VPANDD512
 		return true
+	case ssaop.OpAndMask256:
+		return rewriteValue_OpAndMask256(v)
+	case ssaop.OpAndMask512:
+		v.Op = ssaop.OpAMD64VPANDD512
+		return true
 	case ssaop.OpAndNotInt16x16:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotInt16x16(v)
 	case ssaop.OpAndNotInt16x32:
-		v.Op = ssaop.OpAMD64VPANDND512
-		return true
+		return rewriteValue_OpAndNotInt16x32(v)
 	case ssaop.OpAndNotInt16x8:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotInt16x8(v)
 	case ssaop.OpAndNotInt32x16:
-		v.Op = ssaop.OpAMD64VPANDND512
-		return true
+		return rewriteValue_OpAndNotInt32x16(v)
 	case ssaop.OpAndNotInt32x4:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotInt32x4(v)
 	case ssaop.OpAndNotInt32x8:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotInt32x8(v)
 	case ssaop.OpAndNotInt64x2:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotInt64x2(v)
 	case ssaop.OpAndNotInt64x4:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotInt64x4(v)
 	case ssaop.OpAndNotInt64x8:
-		v.Op = ssaop.OpAMD64VPANDNQ512
-		return true
+		return rewriteValue_OpAndNotInt64x8(v)
 	case ssaop.OpAndNotInt8x16:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotInt8x16(v)
 	case ssaop.OpAndNotInt8x32:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotInt8x32(v)
 	case ssaop.OpAndNotInt8x64:
-		v.Op = ssaop.OpAMD64VPANDND512
-		return true
+		return rewriteValue_OpAndNotInt8x64(v)
+	case ssaop.OpAndNotMask256:
+		return rewriteValue_OpAndNotMask256(v)
+	case ssaop.OpAndNotMask512:
+		return rewriteValue_OpAndNotMask512(v)
 	case ssaop.OpAndNotUint16x16:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotUint16x16(v)
 	case ssaop.OpAndNotUint16x32:
-		v.Op = ssaop.OpAMD64VPANDND512
-		return true
+		return rewriteValue_OpAndNotUint16x32(v)
 	case ssaop.OpAndNotUint16x8:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotUint16x8(v)
 	case ssaop.OpAndNotUint32x16:
-		v.Op = ssaop.OpAMD64VPANDND512
-		return true
+		return rewriteValue_OpAndNotUint32x16(v)
 	case ssaop.OpAndNotUint32x4:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotUint32x4(v)
 	case ssaop.OpAndNotUint32x8:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotUint32x8(v)
 	case ssaop.OpAndNotUint64x2:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotUint64x2(v)
 	case ssaop.OpAndNotUint64x4:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotUint64x4(v)
 	case ssaop.OpAndNotUint64x8:
-		v.Op = ssaop.OpAMD64VPANDNQ512
-		return true
+		return rewriteValue_OpAndNotUint64x8(v)
 	case ssaop.OpAndNotUint8x16:
-		v.Op = ssaop.OpAMD64VPANDN128
-		return true
+		return rewriteValue_OpAndNotUint8x16(v)
 	case ssaop.OpAndNotUint8x32:
-		v.Op = ssaop.OpAMD64VPANDN256
-		return true
+		return rewriteValue_OpAndNotUint8x32(v)
 	case ssaop.OpAndNotUint8x64:
-		v.Op = ssaop.OpAMD64VPANDND512
-		return true
+		return rewriteValue_OpAndNotUint8x64(v)
 	case ssaop.OpAndUint16x16:
 		v.Op = ssaop.OpAMD64VPAND256
 		return true
@@ -4003,15 +4026,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpConcatSaturateToUint16Int32x4:
 		v.Op = ssaop.OpAMD64VPACKUSDW128
 		return true
-	case ssaop.OpConcatShiftBytesRightGroupedUint8x32:
-		v.Op = ssaop.OpAMD64VPALIGNR256
-		return true
-	case ssaop.OpConcatShiftBytesRightGroupedUint8x64:
-		v.Op = ssaop.OpAMD64VPALIGNR512
-		return true
-	case ssaop.OpConcatShiftBytesRightUint8x16:
-		v.Op = ssaop.OpAMD64VPALIGNR128
-		return true
 	case ssaop.OpConcatSubPairsFloat32x4:
 		v.Op = ssaop.OpAMD64VHSUBPS128
 		return true
@@ -4053,6 +4067,15 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpConcatSubPairsUint32x4:
 		v.Op = ssaop.OpAMD64VPHSUBD128
+		return true
+	case ssaop.OpConcatWindowGroupedUint8x32:
+		v.Op = ssaop.OpAMD64VPALIGNR256
+		return true
+	case ssaop.OpConcatWindowGroupedUint8x64:
+		v.Op = ssaop.OpAMD64VPALIGNR512
+		return true
+	case ssaop.OpConcatWindowUint8x16:
+		v.Op = ssaop.OpAMD64VPALIGNR128
 		return true
 	case ssaop.OpCondSelect:
 		return rewriteValue_OpCondSelect(v)
@@ -4397,6 +4420,36 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpDotProductPairsSaturatedUint8x64:
 		v.Op = ssaop.OpAMD64VPMADDUBSW512
+		return true
+	case ssaop.OpElemFloat32x4:
+		v.Op = ssaop.OpAMD64VPEXTRD128
+		return true
+	case ssaop.OpElemFloat64x2:
+		v.Op = ssaop.OpAMD64VPEXTRQ128
+		return true
+	case ssaop.OpElemInt16x8:
+		v.Op = ssaop.OpAMD64VPEXTRW128
+		return true
+	case ssaop.OpElemInt32x4:
+		v.Op = ssaop.OpAMD64VPEXTRD128
+		return true
+	case ssaop.OpElemInt64x2:
+		v.Op = ssaop.OpAMD64VPEXTRQ128
+		return true
+	case ssaop.OpElemInt8x16:
+		v.Op = ssaop.OpAMD64VPEXTRB128
+		return true
+	case ssaop.OpElemUint16x8:
+		v.Op = ssaop.OpAMD64VPEXTRW128
+		return true
+	case ssaop.OpElemUint32x4:
+		v.Op = ssaop.OpAMD64VPEXTRD128
+		return true
+	case ssaop.OpElemUint64x2:
+		v.Op = ssaop.OpAMD64VPEXTRQ128
+		return true
+	case ssaop.OpElemUint8x16:
+		v.Op = ssaop.OpAMD64VPEXTRB128
 		return true
 	case ssaop.OpEnlargeFloat32x4:
 		v.Op = ssaop.OpAMD64VMOVAPS256
@@ -4820,118 +4873,8 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpGetClosurePtr:
 		v.Op = ssaop.OpAMD64LoweredGetClosurePtr
 		return true
-	case ssaop.OpGetElemFloat32x4:
-		v.Op = ssaop.OpAMD64VPEXTRD128
-		return true
-	case ssaop.OpGetElemFloat64x2:
-		v.Op = ssaop.OpAMD64VPEXTRQ128
-		return true
-	case ssaop.OpGetElemInt16x8:
-		v.Op = ssaop.OpAMD64VPEXTRW128
-		return true
-	case ssaop.OpGetElemInt32x4:
-		v.Op = ssaop.OpAMD64VPEXTRD128
-		return true
-	case ssaop.OpGetElemInt64x2:
-		v.Op = ssaop.OpAMD64VPEXTRQ128
-		return true
-	case ssaop.OpGetElemInt8x16:
-		v.Op = ssaop.OpAMD64VPEXTRB128
-		return true
-	case ssaop.OpGetElemUint16x8:
-		v.Op = ssaop.OpAMD64VPEXTRW128
-		return true
-	case ssaop.OpGetElemUint32x4:
-		v.Op = ssaop.OpAMD64VPEXTRD128
-		return true
-	case ssaop.OpGetElemUint64x2:
-		v.Op = ssaop.OpAMD64VPEXTRQ128
-		return true
-	case ssaop.OpGetElemUint8x16:
-		v.Op = ssaop.OpAMD64VPEXTRB128
-		return true
 	case ssaop.OpGetG:
 		return rewriteValue_OpGetG(v)
-	case ssaop.OpGetHiFloat32x16:
-		return rewriteValue_OpGetHiFloat32x16(v)
-	case ssaop.OpGetHiFloat32x8:
-		return rewriteValue_OpGetHiFloat32x8(v)
-	case ssaop.OpGetHiFloat64x4:
-		return rewriteValue_OpGetHiFloat64x4(v)
-	case ssaop.OpGetHiFloat64x8:
-		return rewriteValue_OpGetHiFloat64x8(v)
-	case ssaop.OpGetHiInt16x16:
-		return rewriteValue_OpGetHiInt16x16(v)
-	case ssaop.OpGetHiInt16x32:
-		return rewriteValue_OpGetHiInt16x32(v)
-	case ssaop.OpGetHiInt32x16:
-		return rewriteValue_OpGetHiInt32x16(v)
-	case ssaop.OpGetHiInt32x8:
-		return rewriteValue_OpGetHiInt32x8(v)
-	case ssaop.OpGetHiInt64x4:
-		return rewriteValue_OpGetHiInt64x4(v)
-	case ssaop.OpGetHiInt64x8:
-		return rewriteValue_OpGetHiInt64x8(v)
-	case ssaop.OpGetHiInt8x32:
-		return rewriteValue_OpGetHiInt8x32(v)
-	case ssaop.OpGetHiInt8x64:
-		return rewriteValue_OpGetHiInt8x64(v)
-	case ssaop.OpGetHiUint16x16:
-		return rewriteValue_OpGetHiUint16x16(v)
-	case ssaop.OpGetHiUint16x32:
-		return rewriteValue_OpGetHiUint16x32(v)
-	case ssaop.OpGetHiUint32x16:
-		return rewriteValue_OpGetHiUint32x16(v)
-	case ssaop.OpGetHiUint32x8:
-		return rewriteValue_OpGetHiUint32x8(v)
-	case ssaop.OpGetHiUint64x4:
-		return rewriteValue_OpGetHiUint64x4(v)
-	case ssaop.OpGetHiUint64x8:
-		return rewriteValue_OpGetHiUint64x8(v)
-	case ssaop.OpGetHiUint8x32:
-		return rewriteValue_OpGetHiUint8x32(v)
-	case ssaop.OpGetHiUint8x64:
-		return rewriteValue_OpGetHiUint8x64(v)
-	case ssaop.OpGetLoFloat32x16:
-		return rewriteValue_OpGetLoFloat32x16(v)
-	case ssaop.OpGetLoFloat32x8:
-		return rewriteValue_OpGetLoFloat32x8(v)
-	case ssaop.OpGetLoFloat64x4:
-		return rewriteValue_OpGetLoFloat64x4(v)
-	case ssaop.OpGetLoFloat64x8:
-		return rewriteValue_OpGetLoFloat64x8(v)
-	case ssaop.OpGetLoInt16x16:
-		return rewriteValue_OpGetLoInt16x16(v)
-	case ssaop.OpGetLoInt16x32:
-		return rewriteValue_OpGetLoInt16x32(v)
-	case ssaop.OpGetLoInt32x16:
-		return rewriteValue_OpGetLoInt32x16(v)
-	case ssaop.OpGetLoInt32x8:
-		return rewriteValue_OpGetLoInt32x8(v)
-	case ssaop.OpGetLoInt64x4:
-		return rewriteValue_OpGetLoInt64x4(v)
-	case ssaop.OpGetLoInt64x8:
-		return rewriteValue_OpGetLoInt64x8(v)
-	case ssaop.OpGetLoInt8x32:
-		return rewriteValue_OpGetLoInt8x32(v)
-	case ssaop.OpGetLoInt8x64:
-		return rewriteValue_OpGetLoInt8x64(v)
-	case ssaop.OpGetLoUint16x16:
-		return rewriteValue_OpGetLoUint16x16(v)
-	case ssaop.OpGetLoUint16x32:
-		return rewriteValue_OpGetLoUint16x32(v)
-	case ssaop.OpGetLoUint32x16:
-		return rewriteValue_OpGetLoUint32x16(v)
-	case ssaop.OpGetLoUint32x8:
-		return rewriteValue_OpGetLoUint32x8(v)
-	case ssaop.OpGetLoUint64x4:
-		return rewriteValue_OpGetLoUint64x4(v)
-	case ssaop.OpGetLoUint64x8:
-		return rewriteValue_OpGetLoUint64x8(v)
-	case ssaop.OpGetLoUint8x32:
-		return rewriteValue_OpGetLoUint8x32(v)
-	case ssaop.OpGetLoUint8x64:
-		return rewriteValue_OpGetLoUint8x64(v)
 	case ssaop.OpGreaterEqualFloat32x16:
 		return rewriteValue_OpGreaterEqualFloat32x16(v)
 	case ssaop.OpGreaterEqualFloat32x4:
@@ -5014,6 +4957,46 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpGreaterUint8x64(v)
 	case ssaop.OpHasCPUFeature:
 		return rewriteValue_OpHasCPUFeature(v)
+	case ssaop.OpHiFloat32x16:
+		return rewriteValue_OpHiFloat32x16(v)
+	case ssaop.OpHiFloat32x8:
+		return rewriteValue_OpHiFloat32x8(v)
+	case ssaop.OpHiFloat64x4:
+		return rewriteValue_OpHiFloat64x4(v)
+	case ssaop.OpHiFloat64x8:
+		return rewriteValue_OpHiFloat64x8(v)
+	case ssaop.OpHiInt16x16:
+		return rewriteValue_OpHiInt16x16(v)
+	case ssaop.OpHiInt16x32:
+		return rewriteValue_OpHiInt16x32(v)
+	case ssaop.OpHiInt32x16:
+		return rewriteValue_OpHiInt32x16(v)
+	case ssaop.OpHiInt32x8:
+		return rewriteValue_OpHiInt32x8(v)
+	case ssaop.OpHiInt64x4:
+		return rewriteValue_OpHiInt64x4(v)
+	case ssaop.OpHiInt64x8:
+		return rewriteValue_OpHiInt64x8(v)
+	case ssaop.OpHiInt8x32:
+		return rewriteValue_OpHiInt8x32(v)
+	case ssaop.OpHiInt8x64:
+		return rewriteValue_OpHiInt8x64(v)
+	case ssaop.OpHiUint16x16:
+		return rewriteValue_OpHiUint16x16(v)
+	case ssaop.OpHiUint16x32:
+		return rewriteValue_OpHiUint16x32(v)
+	case ssaop.OpHiUint32x16:
+		return rewriteValue_OpHiUint32x16(v)
+	case ssaop.OpHiUint32x8:
+		return rewriteValue_OpHiUint32x8(v)
+	case ssaop.OpHiUint64x4:
+		return rewriteValue_OpHiUint64x4(v)
+	case ssaop.OpHiUint64x8:
+		return rewriteValue_OpHiUint64x8(v)
+	case ssaop.OpHiUint8x32:
+		return rewriteValue_OpHiUint8x32(v)
+	case ssaop.OpHiUint8x64:
+		return rewriteValue_OpHiUint8x64(v)
 	case ssaop.OpHmul32:
 		v.Op = ssaop.OpAMD64HMULL
 		return true
@@ -5047,54 +5030,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpInterCall:
 		v.Op = ssaop.OpAMD64CALLinter
 		return true
-	case ssaop.OpInterleaveHiGroupedInt16x16:
-		v.Op = ssaop.OpAMD64VPUNPCKHWD256
-		return true
-	case ssaop.OpInterleaveHiGroupedInt16x32:
-		v.Op = ssaop.OpAMD64VPUNPCKHWD512
-		return true
-	case ssaop.OpInterleaveHiGroupedInt32x16:
-		v.Op = ssaop.OpAMD64VPUNPCKHDQ512
-		return true
-	case ssaop.OpInterleaveHiGroupedInt32x8:
-		v.Op = ssaop.OpAMD64VPUNPCKHDQ256
-		return true
-	case ssaop.OpInterleaveHiGroupedInt64x4:
-		v.Op = ssaop.OpAMD64VPUNPCKHQDQ256
-		return true
-	case ssaop.OpInterleaveHiGroupedInt64x8:
-		v.Op = ssaop.OpAMD64VPUNPCKHQDQ512
-		return true
-	case ssaop.OpInterleaveHiGroupedInt8x32:
-		v.Op = ssaop.OpAMD64VPUNPCKHBW256
-		return true
-	case ssaop.OpInterleaveHiGroupedInt8x64:
-		v.Op = ssaop.OpAMD64VPUNPCKHBW512
-		return true
-	case ssaop.OpInterleaveHiGroupedUint16x16:
-		v.Op = ssaop.OpAMD64VPUNPCKHWD256
-		return true
-	case ssaop.OpInterleaveHiGroupedUint16x32:
-		v.Op = ssaop.OpAMD64VPUNPCKHWD512
-		return true
-	case ssaop.OpInterleaveHiGroupedUint32x16:
-		v.Op = ssaop.OpAMD64VPUNPCKHDQ512
-		return true
-	case ssaop.OpInterleaveHiGroupedUint32x8:
-		v.Op = ssaop.OpAMD64VPUNPCKHDQ256
-		return true
-	case ssaop.OpInterleaveHiGroupedUint64x4:
-		v.Op = ssaop.OpAMD64VPUNPCKHQDQ256
-		return true
-	case ssaop.OpInterleaveHiGroupedUint64x8:
-		v.Op = ssaop.OpAMD64VPUNPCKHQDQ512
-		return true
-	case ssaop.OpInterleaveHiGroupedUint8x32:
-		v.Op = ssaop.OpAMD64VPUNPCKHBW256
-		return true
-	case ssaop.OpInterleaveHiGroupedUint8x64:
-		v.Op = ssaop.OpAMD64VPUNPCKHBW512
-		return true
 	case ssaop.OpInterleaveHiInt16x8:
 		v.Op = ssaop.OpAMD64VPUNPCKHWD128
 		return true
@@ -5118,54 +5053,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpInterleaveHiUint8x16:
 		v.Op = ssaop.OpAMD64VPUNPCKHBW128
-		return true
-	case ssaop.OpInterleaveLoGroupedInt16x16:
-		v.Op = ssaop.OpAMD64VPUNPCKLWD256
-		return true
-	case ssaop.OpInterleaveLoGroupedInt16x32:
-		v.Op = ssaop.OpAMD64VPUNPCKLWD512
-		return true
-	case ssaop.OpInterleaveLoGroupedInt32x16:
-		v.Op = ssaop.OpAMD64VPUNPCKLDQ512
-		return true
-	case ssaop.OpInterleaveLoGroupedInt32x8:
-		v.Op = ssaop.OpAMD64VPUNPCKLDQ256
-		return true
-	case ssaop.OpInterleaveLoGroupedInt64x4:
-		v.Op = ssaop.OpAMD64VPUNPCKLQDQ256
-		return true
-	case ssaop.OpInterleaveLoGroupedInt64x8:
-		v.Op = ssaop.OpAMD64VPUNPCKLQDQ512
-		return true
-	case ssaop.OpInterleaveLoGroupedInt8x32:
-		v.Op = ssaop.OpAMD64VPUNPCKLBW256
-		return true
-	case ssaop.OpInterleaveLoGroupedInt8x64:
-		v.Op = ssaop.OpAMD64VPUNPCKLBW512
-		return true
-	case ssaop.OpInterleaveLoGroupedUint16x16:
-		v.Op = ssaop.OpAMD64VPUNPCKLWD256
-		return true
-	case ssaop.OpInterleaveLoGroupedUint16x32:
-		v.Op = ssaop.OpAMD64VPUNPCKLWD512
-		return true
-	case ssaop.OpInterleaveLoGroupedUint32x16:
-		v.Op = ssaop.OpAMD64VPUNPCKLDQ512
-		return true
-	case ssaop.OpInterleaveLoGroupedUint32x8:
-		v.Op = ssaop.OpAMD64VPUNPCKLDQ256
-		return true
-	case ssaop.OpInterleaveLoGroupedUint64x4:
-		v.Op = ssaop.OpAMD64VPUNPCKLQDQ256
-		return true
-	case ssaop.OpInterleaveLoGroupedUint64x8:
-		v.Op = ssaop.OpAMD64VPUNPCKLQDQ512
-		return true
-	case ssaop.OpInterleaveLoGroupedUint8x32:
-		v.Op = ssaop.OpAMD64VPUNPCKLBW256
-		return true
-	case ssaop.OpInterleaveLoGroupedUint8x64:
-		v.Op = ssaop.OpAMD64VPUNPCKLBW512
 		return true
 	case ssaop.OpInterleaveLoInt16x8:
 		v.Op = ssaop.OpAMD64VPUNPCKLWD128
@@ -5343,6 +5230,46 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpLessUint64x8(v)
 	case ssaop.OpLessUint8x64:
 		return rewriteValue_OpLessUint8x64(v)
+	case ssaop.OpLoFloat32x16:
+		return rewriteValue_OpLoFloat32x16(v)
+	case ssaop.OpLoFloat32x8:
+		return rewriteValue_OpLoFloat32x8(v)
+	case ssaop.OpLoFloat64x4:
+		return rewriteValue_OpLoFloat64x4(v)
+	case ssaop.OpLoFloat64x8:
+		return rewriteValue_OpLoFloat64x8(v)
+	case ssaop.OpLoInt16x16:
+		return rewriteValue_OpLoInt16x16(v)
+	case ssaop.OpLoInt16x32:
+		return rewriteValue_OpLoInt16x32(v)
+	case ssaop.OpLoInt32x16:
+		return rewriteValue_OpLoInt32x16(v)
+	case ssaop.OpLoInt32x8:
+		return rewriteValue_OpLoInt32x8(v)
+	case ssaop.OpLoInt64x4:
+		return rewriteValue_OpLoInt64x4(v)
+	case ssaop.OpLoInt64x8:
+		return rewriteValue_OpLoInt64x8(v)
+	case ssaop.OpLoInt8x32:
+		return rewriteValue_OpLoInt8x32(v)
+	case ssaop.OpLoInt8x64:
+		return rewriteValue_OpLoInt8x64(v)
+	case ssaop.OpLoUint16x16:
+		return rewriteValue_OpLoUint16x16(v)
+	case ssaop.OpLoUint16x32:
+		return rewriteValue_OpLoUint16x32(v)
+	case ssaop.OpLoUint32x16:
+		return rewriteValue_OpLoUint32x16(v)
+	case ssaop.OpLoUint32x8:
+		return rewriteValue_OpLoUint32x8(v)
+	case ssaop.OpLoUint64x4:
+		return rewriteValue_OpLoUint64x4(v)
+	case ssaop.OpLoUint64x8:
+		return rewriteValue_OpLoUint64x8(v)
+	case ssaop.OpLoUint8x32:
+		return rewriteValue_OpLoUint8x32(v)
+	case ssaop.OpLoUint8x64:
+		return rewriteValue_OpLoUint8x64(v)
 	case ssaop.OpLoad:
 		return rewriteValue_OpLoad(v)
 	case ssaop.OpLoadMasked16:
@@ -6073,6 +6000,11 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpOrInt8x64:
 		v.Op = ssaop.OpAMD64VPORD512
 		return true
+	case ssaop.OpOrMask256:
+		return rewriteValue_OpOrMask256(v)
+	case ssaop.OpOrMask512:
+		v.Op = ssaop.OpAMD64VPORD512
+		return true
 	case ssaop.OpOrUint16x16:
 		v.Op = ssaop.OpAMD64VPOR256
 		return true
@@ -6547,15 +6479,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return rewriteValue_OpSetLoUint8x32(v)
 	case ssaop.OpSetLoUint8x64:
 		return rewriteValue_OpSetLoUint8x64(v)
-	case ssaop.OpShiftAllLeftConcatMod16Int16x16:
-		v.Op = ssaop.OpAMD64VPSHLDW256
-		return true
-	case ssaop.OpShiftAllLeftConcatMod16Int16x32:
-		v.Op = ssaop.OpAMD64VPSHLDW512
-		return true
-	case ssaop.OpShiftAllLeftConcatMod16Int16x8:
-		v.Op = ssaop.OpAMD64VPSHLDW128
-		return true
 	case ssaop.OpShiftAllLeftConcatMod16Uint16x16:
 		v.Op = ssaop.OpAMD64VPSHLDW256
 		return true
@@ -6565,15 +6488,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftAllLeftConcatMod16Uint16x8:
 		v.Op = ssaop.OpAMD64VPSHLDW128
 		return true
-	case ssaop.OpShiftAllLeftConcatMod32Int32x16:
-		v.Op = ssaop.OpAMD64VPSHLDD512
-		return true
-	case ssaop.OpShiftAllLeftConcatMod32Int32x4:
-		v.Op = ssaop.OpAMD64VPSHLDD128
-		return true
-	case ssaop.OpShiftAllLeftConcatMod32Int32x8:
-		v.Op = ssaop.OpAMD64VPSHLDD256
-		return true
 	case ssaop.OpShiftAllLeftConcatMod32Uint32x16:
 		v.Op = ssaop.OpAMD64VPSHLDD512
 		return true
@@ -6582,15 +6496,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpShiftAllLeftConcatMod32Uint32x8:
 		v.Op = ssaop.OpAMD64VPSHLDD256
-		return true
-	case ssaop.OpShiftAllLeftConcatMod64Int64x2:
-		v.Op = ssaop.OpAMD64VPSHLDQ128
-		return true
-	case ssaop.OpShiftAllLeftConcatMod64Int64x4:
-		v.Op = ssaop.OpAMD64VPSHLDQ256
-		return true
-	case ssaop.OpShiftAllLeftConcatMod64Int64x8:
-		v.Op = ssaop.OpAMD64VPSHLDQ512
 		return true
 	case ssaop.OpShiftAllLeftConcatMod64Uint64x2:
 		v.Op = ssaop.OpAMD64VPSHLDQ128
@@ -6655,15 +6560,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftAllLeftUint64x8:
 		v.Op = ssaop.OpAMD64VPSLLQ512
 		return true
-	case ssaop.OpShiftAllRightConcatMod16Int16x16:
-		v.Op = ssaop.OpAMD64VPSHRDW256
-		return true
-	case ssaop.OpShiftAllRightConcatMod16Int16x32:
-		v.Op = ssaop.OpAMD64VPSHRDW512
-		return true
-	case ssaop.OpShiftAllRightConcatMod16Int16x8:
-		v.Op = ssaop.OpAMD64VPSHRDW128
-		return true
 	case ssaop.OpShiftAllRightConcatMod16Uint16x16:
 		v.Op = ssaop.OpAMD64VPSHRDW256
 		return true
@@ -6673,15 +6569,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftAllRightConcatMod16Uint16x8:
 		v.Op = ssaop.OpAMD64VPSHRDW128
 		return true
-	case ssaop.OpShiftAllRightConcatMod32Int32x16:
-		v.Op = ssaop.OpAMD64VPSHRDD512
-		return true
-	case ssaop.OpShiftAllRightConcatMod32Int32x4:
-		v.Op = ssaop.OpAMD64VPSHRDD128
-		return true
-	case ssaop.OpShiftAllRightConcatMod32Int32x8:
-		v.Op = ssaop.OpAMD64VPSHRDD256
-		return true
 	case ssaop.OpShiftAllRightConcatMod32Uint32x16:
 		v.Op = ssaop.OpAMD64VPSHRDD512
 		return true
@@ -6690,15 +6577,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpShiftAllRightConcatMod32Uint32x8:
 		v.Op = ssaop.OpAMD64VPSHRDD256
-		return true
-	case ssaop.OpShiftAllRightConcatMod64Int64x2:
-		v.Op = ssaop.OpAMD64VPSHRDQ128
-		return true
-	case ssaop.OpShiftAllRightConcatMod64Int64x4:
-		v.Op = ssaop.OpAMD64VPSHRDQ256
-		return true
-	case ssaop.OpShiftAllRightConcatMod64Int64x8:
-		v.Op = ssaop.OpAMD64VPSHRDQ512
 		return true
 	case ssaop.OpShiftAllRightConcatMod64Uint64x2:
 		v.Op = ssaop.OpAMD64VPSHRDQ128
@@ -6757,15 +6635,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftAllRightUint64x8:
 		v.Op = ssaop.OpAMD64VPSRLQ512
 		return true
-	case ssaop.OpShiftLeftConcatMod16Int16x16:
-		v.Op = ssaop.OpAMD64VPSHLDVW256
-		return true
-	case ssaop.OpShiftLeftConcatMod16Int16x32:
-		v.Op = ssaop.OpAMD64VPSHLDVW512
-		return true
-	case ssaop.OpShiftLeftConcatMod16Int16x8:
-		v.Op = ssaop.OpAMD64VPSHLDVW128
-		return true
 	case ssaop.OpShiftLeftConcatMod16Uint16x16:
 		v.Op = ssaop.OpAMD64VPSHLDVW256
 		return true
@@ -6775,15 +6644,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftLeftConcatMod16Uint16x8:
 		v.Op = ssaop.OpAMD64VPSHLDVW128
 		return true
-	case ssaop.OpShiftLeftConcatMod32Int32x16:
-		v.Op = ssaop.OpAMD64VPSHLDVD512
-		return true
-	case ssaop.OpShiftLeftConcatMod32Int32x4:
-		v.Op = ssaop.OpAMD64VPSHLDVD128
-		return true
-	case ssaop.OpShiftLeftConcatMod32Int32x8:
-		v.Op = ssaop.OpAMD64VPSHLDVD256
-		return true
 	case ssaop.OpShiftLeftConcatMod32Uint32x16:
 		v.Op = ssaop.OpAMD64VPSHLDVD512
 		return true
@@ -6792,15 +6652,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpShiftLeftConcatMod32Uint32x8:
 		v.Op = ssaop.OpAMD64VPSHLDVD256
-		return true
-	case ssaop.OpShiftLeftConcatMod64Int64x2:
-		v.Op = ssaop.OpAMD64VPSHLDVQ128
-		return true
-	case ssaop.OpShiftLeftConcatMod64Int64x4:
-		v.Op = ssaop.OpAMD64VPSHLDVQ256
-		return true
-	case ssaop.OpShiftLeftConcatMod64Int64x8:
-		v.Op = ssaop.OpAMD64VPSHLDVQ512
 		return true
 	case ssaop.OpShiftLeftConcatMod64Uint64x2:
 		v.Op = ssaop.OpAMD64VPSHLDVQ128
@@ -6865,15 +6716,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftLeftUint64x8:
 		v.Op = ssaop.OpAMD64VPSLLVQ512
 		return true
-	case ssaop.OpShiftRightConcatMod16Int16x16:
-		v.Op = ssaop.OpAMD64VPSHRDVW256
-		return true
-	case ssaop.OpShiftRightConcatMod16Int16x32:
-		v.Op = ssaop.OpAMD64VPSHRDVW512
-		return true
-	case ssaop.OpShiftRightConcatMod16Int16x8:
-		v.Op = ssaop.OpAMD64VPSHRDVW128
-		return true
 	case ssaop.OpShiftRightConcatMod16Uint16x16:
 		v.Op = ssaop.OpAMD64VPSHRDVW256
 		return true
@@ -6883,15 +6725,6 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpShiftRightConcatMod16Uint16x8:
 		v.Op = ssaop.OpAMD64VPSHRDVW128
 		return true
-	case ssaop.OpShiftRightConcatMod32Int32x16:
-		v.Op = ssaop.OpAMD64VPSHRDVD512
-		return true
-	case ssaop.OpShiftRightConcatMod32Int32x4:
-		v.Op = ssaop.OpAMD64VPSHRDVD128
-		return true
-	case ssaop.OpShiftRightConcatMod32Int32x8:
-		v.Op = ssaop.OpAMD64VPSHRDVD256
-		return true
 	case ssaop.OpShiftRightConcatMod32Uint32x16:
 		v.Op = ssaop.OpAMD64VPSHRDVD512
 		return true
@@ -6900,15 +6733,6 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpShiftRightConcatMod32Uint32x8:
 		v.Op = ssaop.OpAMD64VPSHRDVD256
-		return true
-	case ssaop.OpShiftRightConcatMod64Int64x2:
-		v.Op = ssaop.OpAMD64VPSHRDVQ128
-		return true
-	case ssaop.OpShiftRightConcatMod64Int64x4:
-		v.Op = ssaop.OpAMD64VPSHRDVQ256
-		return true
-	case ssaop.OpShiftRightConcatMod64Int64x8:
-		v.Op = ssaop.OpAMD64VPSHRDVQ512
 		return true
 	case ssaop.OpShiftRightConcatMod64Uint64x2:
 		v.Op = ssaop.OpAMD64VPSHRDVQ128
@@ -7375,6 +7199,11 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpXorInt8x64:
 		v.Op = ssaop.OpAMD64VPXORD512
 		return true
+	case ssaop.OpXorMask256:
+		return rewriteValue_OpXorMask256(v)
+	case ssaop.OpXorMask512:
+		v.Op = ssaop.OpAMD64VPXORD512
+		return true
 	case ssaop.OpXorUint16x16:
 		v.Op = ssaop.OpAMD64VPXOR256
 		return true
@@ -7592,6 +7421,36 @@ func RewriteValue(v *ssa.Value) bool {
 	case ssaop.OpcarrylessMultiplyUint64x8:
 		v.Op = ssaop.OpAMD64VPCLMULQDQ512
 		return true
+	case ssaop.OpconcatPermute128ScalarsFloat32x8:
+		v.Op = ssaop.OpAMD64VPERM2F128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsFloat64x4:
+		v.Op = ssaop.OpAMD64VPERM2F128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsInt16x16:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsInt32x8:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsInt64x4:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsInt8x32:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsUint16x16:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsUint32x8:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsUint64x4:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
+	case ssaop.OpconcatPermute128ScalarsUint8x32:
+		v.Op = ssaop.OpAMD64VPERM2I128256
+		return true
 	case ssaop.OpconcatSaturateToInt8GroupedInt16x16:
 		v.Op = ssaop.OpAMD64VPACKSSWB256
 		return true
@@ -7657,6 +7516,105 @@ func RewriteValue(v *ssa.Value) bool {
 		return true
 	case ssaop.OpconcatSelectedConstantUint64x2:
 		v.Op = ssaop.OpAMD64VSHUFPD128
+		return true
+	case ssaop.OpinterleaveHiGroupedInt16x16:
+		v.Op = ssaop.OpAMD64VPUNPCKHWD256
+		return true
+	case ssaop.OpinterleaveHiGroupedInt16x32:
+		v.Op = ssaop.OpAMD64VPUNPCKHWD512
+		return true
+	case ssaop.OpinterleaveHiGroupedInt32x16:
+		v.Op = ssaop.OpAMD64VPUNPCKHDQ512
+		return true
+	case ssaop.OpinterleaveHiGroupedInt32x8:
+		v.Op = ssaop.OpAMD64VPUNPCKHDQ256
+		return true
+	case ssaop.OpinterleaveHiGroupedInt64x4:
+		v.Op = ssaop.OpAMD64VPUNPCKHQDQ256
+		return true
+	case ssaop.OpinterleaveHiGroupedInt64x8:
+		v.Op = ssaop.OpAMD64VPUNPCKHQDQ512
+		return true
+	case ssaop.OpinterleaveHiGroupedInt8x32:
+		v.Op = ssaop.OpAMD64VPUNPCKHBW256
+		return true
+	case ssaop.OpinterleaveHiGroupedInt8x64:
+		v.Op = ssaop.OpAMD64VPUNPCKHBW512
+		return true
+	case ssaop.OpinterleaveHiGroupedUint16x16:
+		v.Op = ssaop.OpAMD64VPUNPCKHWD256
+		return true
+	case ssaop.OpinterleaveHiGroupedUint16x32:
+		v.Op = ssaop.OpAMD64VPUNPCKHWD512
+		return true
+	case ssaop.OpinterleaveHiGroupedUint32x16:
+		v.Op = ssaop.OpAMD64VPUNPCKHDQ512
+		return true
+	case ssaop.OpinterleaveHiGroupedUint32x8:
+		v.Op = ssaop.OpAMD64VPUNPCKHDQ256
+		return true
+	case ssaop.OpinterleaveHiGroupedUint64x4:
+		v.Op = ssaop.OpAMD64VPUNPCKHQDQ256
+		return true
+	case ssaop.OpinterleaveHiGroupedUint64x8:
+		v.Op = ssaop.OpAMD64VPUNPCKHQDQ512
+		return true
+	case ssaop.OpinterleaveHiGroupedUint8x32:
+		v.Op = ssaop.OpAMD64VPUNPCKHBW256
+		return true
+	case ssaop.OpinterleaveHiGroupedUint8x64:
+		v.Op = ssaop.OpAMD64VPUNPCKHBW512
+		return true
+	case ssaop.OpinterleaveLoGroupedInt16x16:
+		v.Op = ssaop.OpAMD64VPUNPCKLWD256
+		return true
+	case ssaop.OpinterleaveLoGroupedInt16x32:
+		v.Op = ssaop.OpAMD64VPUNPCKLWD512
+		return true
+	case ssaop.OpinterleaveLoGroupedInt32x16:
+		v.Op = ssaop.OpAMD64VPUNPCKLDQ512
+		return true
+	case ssaop.OpinterleaveLoGroupedInt32x8:
+		v.Op = ssaop.OpAMD64VPUNPCKLDQ256
+		return true
+	case ssaop.OpinterleaveLoGroupedInt64x4:
+		v.Op = ssaop.OpAMD64VPUNPCKLQDQ256
+		return true
+	case ssaop.OpinterleaveLoGroupedInt64x8:
+		v.Op = ssaop.OpAMD64VPUNPCKLQDQ512
+		return true
+	case ssaop.OpinterleaveLoGroupedInt8x32:
+		v.Op = ssaop.OpAMD64VPUNPCKLBW256
+		return true
+	case ssaop.OpinterleaveLoGroupedInt8x64:
+		v.Op = ssaop.OpAMD64VPUNPCKLBW512
+		return true
+	case ssaop.OpinterleaveLoGroupedUint16x16:
+		v.Op = ssaop.OpAMD64VPUNPCKLWD256
+		return true
+	case ssaop.OpinterleaveLoGroupedUint16x32:
+		v.Op = ssaop.OpAMD64VPUNPCKLWD512
+		return true
+	case ssaop.OpinterleaveLoGroupedUint32x16:
+		v.Op = ssaop.OpAMD64VPUNPCKLDQ512
+		return true
+	case ssaop.OpinterleaveLoGroupedUint32x8:
+		v.Op = ssaop.OpAMD64VPUNPCKLDQ256
+		return true
+	case ssaop.OpinterleaveLoGroupedUint64x4:
+		v.Op = ssaop.OpAMD64VPUNPCKLQDQ256
+		return true
+	case ssaop.OpinterleaveLoGroupedUint64x8:
+		v.Op = ssaop.OpAMD64VPUNPCKLQDQ512
+		return true
+	case ssaop.OpinterleaveLoGroupedUint8x32:
+		v.Op = ssaop.OpAMD64VPUNPCKLBW256
+		return true
+	case ssaop.OpinterleaveLoGroupedUint8x64:
+		v.Op = ssaop.OpAMD64VPUNPCKLBW512
+		return true
+	case ssaop.OpminPosUnsignedUint16x8:
+		v.Op = ssaop.OpAMD64VPHMINPOSUW128
 		return true
 	case ssaop.OponesCountInt8x16:
 		v.Op = ssaop.OpAMD64VPOPCNTB128
@@ -7898,6 +7856,66 @@ func rewriteValue_OpAMD64ADCQ(v *ssa.Value) bool {
 		v.AddArg2(x, y)
 		return true
 	}
+	// match: (ADCQ x y (FlagLT_UGT))
+	// result: (ADDQcarry x y)
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADDQcarry)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (ADCQ x y (FlagGT_UGT))
+	// result: (ADDQcarry x y)
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADDQcarry)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (ADCQ x y (FlagLT_ULT))
+	// result: (ADCQ x y (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADCQ)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg3(x, y, v0)
+		return true
+	}
+	// match: (ADCQ x y (FlagGT_ULT))
+	// result: (ADCQ x y (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADCQ)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg3(x, y, v0)
+		return true
+	}
 	// match: (ADCQ x y (InvertFlags f))
 	// result: (ADCQ x y (Select1 <types.TypeFlags> (NEGLflags (MOVBQZX <types.Types[types.TUINT32]> (SETA <types.Types[types.TUINT8]> f)))))
 	for {
@@ -7937,6 +7955,70 @@ func rewriteValue_OpAMD64ADCQconst(v *ssa.Value) bool {
 		v.Reset(ssaop.OpAMD64ADDQconstcarry)
 		v.AuxInt = ssa.Int32ToAuxInt(c)
 		v.AddArg(x)
+		return true
+	}
+	// match: (ADCQconst x [c] (FlagLT_UGT))
+	// result: (ADDQconstcarry x [c])
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagLT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADDQconstcarry)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v.AddArg(x)
+		return true
+	}
+	// match: (ADCQconst x [c] (FlagGT_UGT))
+	// result: (ADDQconstcarry x [c])
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagGT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADDQconstcarry)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v.AddArg(x)
+		return true
+	}
+	// match: (ADCQconst x [c] (FlagLT_ULT))
+	// result: (ADCQconst x [c] (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagLT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADCQconst)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg2(x, v0)
+		return true
+	}
+	// match: (ADCQconst x [c] (FlagGT_ULT))
+	// result: (ADCQconst x [c] (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagGT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64ADCQconst)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg2(x, v0)
 		return true
 	}
 	// match: (ADCQconst x [c] (InvertFlags f))
@@ -8335,13 +8417,36 @@ func rewriteValue_OpAMD64ADDLconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (ADDLconst [0] x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (ADDLconst [0] x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (ADDLconst [c] (MOVLconst [d]))
@@ -8681,6 +8786,7 @@ func rewriteValue_OpAMD64ADDQ(v *ssa.Value) bool {
 		break
 	}
 	// match: (ADDQ x (MOVLconst [c]))
+	// cond: (c >= 0 || v.Type.Size() <= 4)
 	// result: (ADDQconst [c] x)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -8689,6 +8795,9 @@ func rewriteValue_OpAMD64ADDQ(v *ssa.Value) bool {
 				continue
 			}
 			c := ssa.AuxIntToInt32(v_1.AuxInt)
+			if !(c >= 0 || v.Type.Size() <= 4) {
+				continue
+			}
 			v.Reset(ssaop.OpAMD64ADDQconst)
 			v.AuxInt = ssa.Int32ToAuxInt(c)
 			v.AddArg(x)
@@ -9017,7 +9126,11 @@ func rewriteValue_OpAMD64ADDQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (ADDQconst [c] (MOVQconst [d]))
@@ -9684,13 +9797,30 @@ func rewriteValue_OpAMD64ANDL(v *ssa.Value) bool {
 		break
 	}
 	// match: (ANDL x x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_0
-		if x != v_1 {
+		if x != v_1 || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (ANDL x x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_0
+		if x != v_1 || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (ANDL x l:(MOVLload [off] {sym} ptr mem))
@@ -9822,13 +9952,36 @@ func rewriteValue_OpAMD64ANDLconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (ANDLconst [-1] x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt32(v.AuxInt) != -1 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (ANDLconst [-1] x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt32(v.AuxInt) != -1 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (ANDLconst [c] (MOVLconst [d]))
@@ -10134,7 +10287,11 @@ func rewriteValue_OpAMD64ANDQ(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (ANDQ x l:(MOVQload [off] {sym} ptr mem))
@@ -10272,7 +10429,11 @@ func rewriteValue_OpAMD64ANDQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (ANDQconst [c] (MOVQconst [d]))
@@ -10649,20 +10810,42 @@ func rewriteValue_OpAMD64BSRQinit(v *ssa.Value) bool {
 func rewriteValue_OpAMD64BSWAPL(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	b := v.Block
-	typ := &b.Func.Config.Types
 	// match: (BSWAPL (BSWAPL p))
+	// cond: v.Type.Size() <= 4
 	// result: p
 	for {
 		if v_0.Op != ssaop.OpAMD64BSWAPL {
 			break
 		}
 		p := v_0.Args[0]
-		v.CopyOf(p)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := p
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (BSWAPL (BSWAPL p))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX p)
+	for {
+		if v_0.Op != ssaop.OpAMD64BSWAPL {
+			break
+		}
+		p := v_0.Args[0]
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(p)
 		return true
 	}
 	// match: (BSWAPL x:(MOVLload [i] {s} p mem))
 	// cond: x.Uses == 1 && buildcfg.GOAMD64 >= 3
-	// result: @x.Block (MOVBELload [i] {s} p mem)
+	// result: @x.Block (MOVBELload <v.Type> [i] {s} p mem)
 	for {
 		x := v_0
 		if x.Op != ssaop.OpAMD64MOVLload {
@@ -10676,7 +10859,7 @@ func rewriteValue_OpAMD64BSWAPL(v *ssa.Value) bool {
 			break
 		}
 		b = x.Block
-		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVBELload, typ.UInt32)
+		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVBELload, v.Type)
 		v.CopyOf(v0)
 		v0.AuxInt = ssa.Int32ToAuxInt(i)
 		v0.Aux = ssa.SymToAux(s)
@@ -10685,7 +10868,7 @@ func rewriteValue_OpAMD64BSWAPL(v *ssa.Value) bool {
 	}
 	// match: (BSWAPL x:(MOVBELload [i] {s} p mem))
 	// cond: x.Uses == 1
-	// result: @x.Block (MOVLload [i] {s} p mem)
+	// result: @x.Block (MOVLload <v.Type> [i] {s} p mem)
 	for {
 		x := v_0
 		if x.Op != ssaop.OpAMD64MOVBELload {
@@ -10699,7 +10882,7 @@ func rewriteValue_OpAMD64BSWAPL(v *ssa.Value) bool {
 			break
 		}
 		b = x.Block
-		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVLload, typ.UInt32)
+		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVLload, v.Type)
 		v.CopyOf(v0)
 		v0.AuxInt = ssa.Int32ToAuxInt(i)
 		v0.Aux = ssa.SymToAux(s)
@@ -10711,7 +10894,6 @@ func rewriteValue_OpAMD64BSWAPL(v *ssa.Value) bool {
 func rewriteValue_OpAMD64BSWAPQ(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	b := v.Block
-	typ := &b.Func.Config.Types
 	// match: (BSWAPQ (BSWAPQ p))
 	// result: p
 	for {
@@ -10719,12 +10901,16 @@ func rewriteValue_OpAMD64BSWAPQ(v *ssa.Value) bool {
 			break
 		}
 		p := v_0.Args[0]
-		v.CopyOf(p)
+		r := p
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (BSWAPQ x:(MOVQload [i] {s} p mem))
 	// cond: x.Uses == 1 && buildcfg.GOAMD64 >= 3
-	// result: @x.Block (MOVBEQload [i] {s} p mem)
+	// result: @x.Block (MOVBEQload <v.Type> [i] {s} p mem)
 	for {
 		x := v_0
 		if x.Op != ssaop.OpAMD64MOVQload {
@@ -10738,7 +10924,7 @@ func rewriteValue_OpAMD64BSWAPQ(v *ssa.Value) bool {
 			break
 		}
 		b = x.Block
-		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVBEQload, typ.UInt64)
+		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVBEQload, v.Type)
 		v.CopyOf(v0)
 		v0.AuxInt = ssa.Int32ToAuxInt(i)
 		v0.Aux = ssa.SymToAux(s)
@@ -10747,7 +10933,7 @@ func rewriteValue_OpAMD64BSWAPQ(v *ssa.Value) bool {
 	}
 	// match: (BSWAPQ x:(MOVBEQload [i] {s} p mem))
 	// cond: x.Uses == 1
-	// result: @x.Block (MOVQload [i] {s} p mem)
+	// result: @x.Block (MOVQload <v.Type> [i] {s} p mem)
 	for {
 		x := v_0
 		if x.Op != ssaop.OpAMD64MOVBEQload {
@@ -10761,7 +10947,7 @@ func rewriteValue_OpAMD64BSWAPQ(v *ssa.Value) bool {
 			break
 		}
 		b = x.Block
-		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVQload, typ.UInt64)
+		v0 := b.NewValue0(x.Pos, ssaop.OpAMD64MOVQload, v.Type)
 		v.CopyOf(v0)
 		v0.AuxInt = ssa.Int32ToAuxInt(i)
 		v0.Aux = ssa.SymToAux(s)
@@ -11119,53 +11305,138 @@ func rewriteValue_OpAMD64CMOVLCC(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLCC _ x (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCC _ x (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLCC _ x (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCC _ x (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLCC y _ (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCC y _ (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLCC y _ (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCC y _ (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLCC _ x (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCC _ x (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	return false
@@ -11188,53 +11459,138 @@ func rewriteValue_OpAMD64CMOVLCS(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLCS y _ (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCS y _ (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLCS y _ (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCS y _ (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLCS _ x (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCS _ x (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLCS _ x (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCS _ x (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLCS y _ (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLCS y _ (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	return false
@@ -11258,53 +11614,138 @@ func rewriteValue_OpAMD64CMOVLEQ(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLEQ _ x (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLEQ _ x (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLEQ y _ (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLEQ y _ (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLEQ y _ (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLEQ y _ (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLEQ y _ (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLEQ y _ (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLEQ y _ (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLEQ y _ (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLEQ x y (TESTQ s:(Select0 blsr:(BLSRQ _)) s))
@@ -12624,53 +13065,138 @@ func rewriteValue_OpAMD64CMOVLGE(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLGE _ x (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGE _ x (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLGE _ x (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGE _ x (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLGE _ x (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGE _ x (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLGE y _ (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGE y _ (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLGE y _ (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGE y _ (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLGE x y c:(CMPQconst [128] z))
@@ -12735,53 +13261,138 @@ func rewriteValue_OpAMD64CMOVLGT(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLGT y _ (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGT y _ (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLGT _ x (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGT _ x (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLGT _ x (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGT _ x (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLGT y _ (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGT y _ (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLGT y _ (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLGT y _ (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	return false
@@ -12804,53 +13415,138 @@ func rewriteValue_OpAMD64CMOVLHI(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLHI y _ (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLHI y _ (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLHI _ x (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLHI _ x (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLHI y _ (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLHI y _ (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLHI y _ (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLHI y _ (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLHI _ x (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLHI _ x (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	return false
@@ -12873,53 +13569,138 @@ func rewriteValue_OpAMD64CMOVLLE(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLLE _ x (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLE _ x (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLE y _ (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLE y _ (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLLE y _ (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLE y _ (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLLE _ x (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLE _ x (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLE _ x (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLE _ x (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	return false
@@ -12942,53 +13723,138 @@ func rewriteValue_OpAMD64CMOVLLS(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLLS _ x (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLS _ x (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLS y _ (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLS y _ (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLLS _ x (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLS _ x (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLS _ x (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLS _ x (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLS y _ (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLS y _ (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	return false
@@ -13012,53 +13878,138 @@ func rewriteValue_OpAMD64CMOVLLT(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLLT y _ (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLT y _ (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLLT y _ (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLT y _ (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLLT y _ (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLT y _ (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLLT _ x (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLT _ x (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLT _ x (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLLT _ x (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLLT x y c:(CMPQconst [128] z))
@@ -13124,53 +14075,138 @@ func rewriteValue_OpAMD64CMOVLNE(v *ssa.Value) bool {
 		return true
 	}
 	// match: (CMOVLNE y _ (FlagEQ))
+	// cond: v.Type.Size() <= 4
 	// result: y
 	for {
 		y := v_0
-		if v_2.Op != ssaop.OpAMD64FlagEQ {
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLNE y _ (FlagEQ))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX y)
+	for {
+		y := v_0
+		if v_2.Op != ssaop.OpAMD64FlagEQ || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(y)
 		return true
 	}
 	// match: (CMOVLNE _ x (FlagGT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLNE _ x (FlagGT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLNE _ x (FlagGT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLNE _ x (FlagGT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLNE _ x (FlagLT_ULT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLNE _ x (FlagLT_ULT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLNE _ x (FlagLT_UGT))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_1
-		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (CMOVLNE _ x (FlagLT_UGT))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (CMOVLNE x y (TESTQ s:(Select0 blsr:(BLSRQ _)) s))
@@ -14991,7 +16027,11 @@ func rewriteValue_OpAMD64CMOVQCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCC _ x (FlagGT_UGT))
@@ -15001,7 +16041,11 @@ func rewriteValue_OpAMD64CMOVQCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCC y _ (FlagGT_ULT))
@@ -15011,7 +16055,11 @@ func rewriteValue_OpAMD64CMOVQCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCC y _ (FlagLT_ULT))
@@ -15021,7 +16069,11 @@ func rewriteValue_OpAMD64CMOVQCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCC _ x (FlagLT_UGT))
@@ -15031,7 +16083,11 @@ func rewriteValue_OpAMD64CMOVQCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -15060,7 +16116,11 @@ func rewriteValue_OpAMD64CMOVQCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCS y _ (FlagGT_UGT))
@@ -15070,7 +16130,11 @@ func rewriteValue_OpAMD64CMOVQCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCS _ x (FlagGT_ULT))
@@ -15080,7 +16144,11 @@ func rewriteValue_OpAMD64CMOVQCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCS _ x (FlagLT_ULT))
@@ -15090,7 +16158,11 @@ func rewriteValue_OpAMD64CMOVQCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQCS y _ (FlagLT_UGT))
@@ -15100,7 +16172,11 @@ func rewriteValue_OpAMD64CMOVQCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -15130,7 +16206,11 @@ func rewriteValue_OpAMD64CMOVQEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQEQ y _ (FlagGT_UGT))
@@ -15140,7 +16220,11 @@ func rewriteValue_OpAMD64CMOVQEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQEQ y _ (FlagGT_ULT))
@@ -15150,7 +16234,11 @@ func rewriteValue_OpAMD64CMOVQEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQEQ y _ (FlagLT_ULT))
@@ -15160,7 +16248,11 @@ func rewriteValue_OpAMD64CMOVQEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQEQ y _ (FlagLT_UGT))
@@ -15170,7 +16262,11 @@ func rewriteValue_OpAMD64CMOVQEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQEQ x y (TESTQ s:(Select0 blsr:(BLSRQ _)) s))
@@ -16496,7 +17592,11 @@ func rewriteValue_OpAMD64CMOVQGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGE _ x (FlagGT_UGT))
@@ -16506,7 +17606,11 @@ func rewriteValue_OpAMD64CMOVQGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGE _ x (FlagGT_ULT))
@@ -16516,7 +17620,11 @@ func rewriteValue_OpAMD64CMOVQGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGE y _ (FlagLT_ULT))
@@ -16526,7 +17634,11 @@ func rewriteValue_OpAMD64CMOVQGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGE y _ (FlagLT_UGT))
@@ -16536,7 +17648,11 @@ func rewriteValue_OpAMD64CMOVQGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGE x y c:(CMPQconst [128] z))
@@ -16607,7 +17723,11 @@ func rewriteValue_OpAMD64CMOVQGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGT _ x (FlagGT_UGT))
@@ -16617,7 +17737,11 @@ func rewriteValue_OpAMD64CMOVQGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGT _ x (FlagGT_ULT))
@@ -16627,7 +17751,11 @@ func rewriteValue_OpAMD64CMOVQGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGT y _ (FlagLT_ULT))
@@ -16637,7 +17765,11 @@ func rewriteValue_OpAMD64CMOVQGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQGT y _ (FlagLT_UGT))
@@ -16647,7 +17779,11 @@ func rewriteValue_OpAMD64CMOVQGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -16676,7 +17812,11 @@ func rewriteValue_OpAMD64CMOVQHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQHI _ x (FlagGT_UGT))
@@ -16686,7 +17826,11 @@ func rewriteValue_OpAMD64CMOVQHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQHI y _ (FlagGT_ULT))
@@ -16696,7 +17840,11 @@ func rewriteValue_OpAMD64CMOVQHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQHI y _ (FlagLT_ULT))
@@ -16706,7 +17854,11 @@ func rewriteValue_OpAMD64CMOVQHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQHI _ x (FlagLT_UGT))
@@ -16716,7 +17868,11 @@ func rewriteValue_OpAMD64CMOVQHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -16745,7 +17901,11 @@ func rewriteValue_OpAMD64CMOVQLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLE y _ (FlagGT_UGT))
@@ -16755,7 +17915,11 @@ func rewriteValue_OpAMD64CMOVQLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLE y _ (FlagGT_ULT))
@@ -16765,7 +17929,11 @@ func rewriteValue_OpAMD64CMOVQLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLE _ x (FlagLT_ULT))
@@ -16775,7 +17943,11 @@ func rewriteValue_OpAMD64CMOVQLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLE _ x (FlagLT_UGT))
@@ -16785,7 +17957,11 @@ func rewriteValue_OpAMD64CMOVQLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -16814,7 +17990,11 @@ func rewriteValue_OpAMD64CMOVQLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLS y _ (FlagGT_UGT))
@@ -16824,7 +18004,11 @@ func rewriteValue_OpAMD64CMOVQLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLS _ x (FlagGT_ULT))
@@ -16834,7 +18018,11 @@ func rewriteValue_OpAMD64CMOVQLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLS _ x (FlagLT_ULT))
@@ -16844,7 +18032,11 @@ func rewriteValue_OpAMD64CMOVQLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLS y _ (FlagLT_UGT))
@@ -16854,7 +18046,11 @@ func rewriteValue_OpAMD64CMOVQLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -16884,7 +18080,11 @@ func rewriteValue_OpAMD64CMOVQLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLT y _ (FlagGT_UGT))
@@ -16894,7 +18094,11 @@ func rewriteValue_OpAMD64CMOVQLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLT y _ (FlagGT_ULT))
@@ -16904,7 +18108,11 @@ func rewriteValue_OpAMD64CMOVQLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLT _ x (FlagLT_ULT))
@@ -16914,7 +18122,11 @@ func rewriteValue_OpAMD64CMOVQLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLT _ x (FlagLT_UGT))
@@ -16924,7 +18136,11 @@ func rewriteValue_OpAMD64CMOVQLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQLT x y c:(CMPQconst [128] z))
@@ -16996,7 +18212,11 @@ func rewriteValue_OpAMD64CMOVQNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQNE _ x (FlagGT_UGT))
@@ -17006,7 +18226,11 @@ func rewriteValue_OpAMD64CMOVQNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQNE _ x (FlagGT_ULT))
@@ -17016,7 +18240,11 @@ func rewriteValue_OpAMD64CMOVQNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQNE _ x (FlagLT_ULT))
@@ -17026,7 +18254,11 @@ func rewriteValue_OpAMD64CMOVQNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQNE _ x (FlagLT_UGT))
@@ -17036,7 +18268,11 @@ func rewriteValue_OpAMD64CMOVQNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVQNE x y (TESTQ s:(Select0 blsr:(BLSRQ _)) s))
@@ -18857,7 +20093,11 @@ func rewriteValue_OpAMD64CMOVWCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCC _ x (FlagGT_UGT))
@@ -18867,7 +20107,11 @@ func rewriteValue_OpAMD64CMOVWCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCC y _ (FlagGT_ULT))
@@ -18877,7 +20121,11 @@ func rewriteValue_OpAMD64CMOVWCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCC y _ (FlagLT_ULT))
@@ -18887,7 +20135,11 @@ func rewriteValue_OpAMD64CMOVWCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCC _ x (FlagLT_UGT))
@@ -18897,7 +20149,11 @@ func rewriteValue_OpAMD64CMOVWCC(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -18926,7 +20182,11 @@ func rewriteValue_OpAMD64CMOVWCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCS y _ (FlagGT_UGT))
@@ -18936,7 +20196,11 @@ func rewriteValue_OpAMD64CMOVWCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCS _ x (FlagGT_ULT))
@@ -18946,7 +20210,11 @@ func rewriteValue_OpAMD64CMOVWCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCS _ x (FlagLT_ULT))
@@ -18956,7 +20224,11 @@ func rewriteValue_OpAMD64CMOVWCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWCS y _ (FlagLT_UGT))
@@ -18966,7 +20238,11 @@ func rewriteValue_OpAMD64CMOVWCS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -18995,7 +20271,11 @@ func rewriteValue_OpAMD64CMOVWEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWEQ y _ (FlagGT_UGT))
@@ -19005,7 +20285,11 @@ func rewriteValue_OpAMD64CMOVWEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWEQ y _ (FlagGT_ULT))
@@ -19015,7 +20299,11 @@ func rewriteValue_OpAMD64CMOVWEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWEQ y _ (FlagLT_ULT))
@@ -19025,7 +20313,11 @@ func rewriteValue_OpAMD64CMOVWEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWEQ y _ (FlagLT_UGT))
@@ -19035,7 +20327,11 @@ func rewriteValue_OpAMD64CMOVWEQ(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWEQ yes no t:(TESTQ x:(MOVBQZX s:(SETEQ flags)) x))
@@ -20304,7 +21600,11 @@ func rewriteValue_OpAMD64CMOVWGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGE _ x (FlagGT_UGT))
@@ -20314,7 +21614,11 @@ func rewriteValue_OpAMD64CMOVWGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGE _ x (FlagGT_ULT))
@@ -20324,7 +21628,11 @@ func rewriteValue_OpAMD64CMOVWGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGE y _ (FlagLT_ULT))
@@ -20334,7 +21642,11 @@ func rewriteValue_OpAMD64CMOVWGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGE y _ (FlagLT_UGT))
@@ -20344,7 +21656,11 @@ func rewriteValue_OpAMD64CMOVWGE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -20373,7 +21689,11 @@ func rewriteValue_OpAMD64CMOVWGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGT _ x (FlagGT_UGT))
@@ -20383,7 +21703,11 @@ func rewriteValue_OpAMD64CMOVWGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGT _ x (FlagGT_ULT))
@@ -20393,7 +21717,11 @@ func rewriteValue_OpAMD64CMOVWGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGT y _ (FlagLT_ULT))
@@ -20403,7 +21731,11 @@ func rewriteValue_OpAMD64CMOVWGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWGT y _ (FlagLT_UGT))
@@ -20413,7 +21745,11 @@ func rewriteValue_OpAMD64CMOVWGT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -20442,7 +21778,11 @@ func rewriteValue_OpAMD64CMOVWHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWHI _ x (FlagGT_UGT))
@@ -20452,7 +21792,11 @@ func rewriteValue_OpAMD64CMOVWHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWHI y _ (FlagGT_ULT))
@@ -20462,7 +21806,11 @@ func rewriteValue_OpAMD64CMOVWHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWHI y _ (FlagLT_ULT))
@@ -20472,7 +21820,11 @@ func rewriteValue_OpAMD64CMOVWHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWHI _ x (FlagLT_UGT))
@@ -20482,7 +21834,11 @@ func rewriteValue_OpAMD64CMOVWHI(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -20511,7 +21867,11 @@ func rewriteValue_OpAMD64CMOVWLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLE y _ (FlagGT_UGT))
@@ -20521,7 +21881,11 @@ func rewriteValue_OpAMD64CMOVWLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLE y _ (FlagGT_ULT))
@@ -20531,7 +21895,11 @@ func rewriteValue_OpAMD64CMOVWLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLE _ x (FlagLT_ULT))
@@ -20541,7 +21909,11 @@ func rewriteValue_OpAMD64CMOVWLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLE _ x (FlagLT_UGT))
@@ -20551,7 +21923,11 @@ func rewriteValue_OpAMD64CMOVWLE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -20580,7 +21956,11 @@ func rewriteValue_OpAMD64CMOVWLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLS y _ (FlagGT_UGT))
@@ -20590,7 +21970,11 @@ func rewriteValue_OpAMD64CMOVWLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLS _ x (FlagGT_ULT))
@@ -20600,7 +21984,11 @@ func rewriteValue_OpAMD64CMOVWLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLS _ x (FlagLT_ULT))
@@ -20610,7 +21998,11 @@ func rewriteValue_OpAMD64CMOVWLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLS y _ (FlagLT_UGT))
@@ -20620,7 +22012,11 @@ func rewriteValue_OpAMD64CMOVWLS(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -20649,7 +22045,11 @@ func rewriteValue_OpAMD64CMOVWLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLT y _ (FlagGT_UGT))
@@ -20659,7 +22059,11 @@ func rewriteValue_OpAMD64CMOVWLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLT y _ (FlagGT_ULT))
@@ -20669,7 +22073,11 @@ func rewriteValue_OpAMD64CMOVWLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLT _ x (FlagLT_ULT))
@@ -20679,7 +22087,11 @@ func rewriteValue_OpAMD64CMOVWLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWLT _ x (FlagLT_UGT))
@@ -20689,7 +22101,11 @@ func rewriteValue_OpAMD64CMOVWLT(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -20718,7 +22134,11 @@ func rewriteValue_OpAMD64CMOVWNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagEQ {
 			break
 		}
-		v.CopyOf(y)
+		r := y
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWNE _ x (FlagGT_UGT))
@@ -20728,7 +22148,11 @@ func rewriteValue_OpAMD64CMOVWNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWNE _ x (FlagGT_ULT))
@@ -20738,7 +22162,11 @@ func rewriteValue_OpAMD64CMOVWNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWNE _ x (FlagLT_ULT))
@@ -20748,7 +22176,11 @@ func rewriteValue_OpAMD64CMOVWNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWNE _ x (FlagLT_UGT))
@@ -20758,7 +22190,11 @@ func rewriteValue_OpAMD64CMOVWNE(v *ssa.Value) bool {
 		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (CMOVWNE yes no t:(TESTQ x:(MOVBQZX s:(SETEQ flags)) x))
@@ -24505,54 +25941,6 @@ func rewriteValue_OpAMD64HMULQU(v *ssa.Value) bool {
 	}
 	return false
 }
-func rewriteValue_OpAMD64KANDB(v *ssa.Value) bool {
-	v_1 := v.Args[1]
-	v_0 := v.Args[0]
-	// match: (KANDB (VCMPPD512 [3] x x) (VCMPPD512 [3] y y))
-	// result: (VCMPPD512 [3] x x)
-	for {
-		if v_0.Op != ssaop.OpAMD64VCMPPD512 || ssa.AuxIntToUint8(v_0.AuxInt) != 3 {
-			break
-		}
-		x := v_0.Args[1]
-		if x != v_0.Args[0] || v_1.Op != ssaop.OpAMD64VCMPPD512 || ssa.AuxIntToUint8(v_1.AuxInt) != 3 {
-			break
-		}
-		y := v_1.Args[1]
-		if y != v_1.Args[0] {
-			break
-		}
-		v.Reset(ssaop.OpAMD64VCMPPD512)
-		v.AuxInt = ssa.Uint8ToAuxInt(3)
-		v.AddArg2(x, x)
-		return true
-	}
-	return false
-}
-func rewriteValue_OpAMD64KANDW(v *ssa.Value) bool {
-	v_1 := v.Args[1]
-	v_0 := v.Args[0]
-	// match: (KANDW (VCMPPS512 [3] x x) (VCMPPS512 [3] y y))
-	// result: (VCMPPS512 [3] x y)
-	for {
-		if v_0.Op != ssaop.OpAMD64VCMPPS512 || ssa.AuxIntToUint8(v_0.AuxInt) != 3 {
-			break
-		}
-		x := v_0.Args[1]
-		if x != v_0.Args[0] || v_1.Op != ssaop.OpAMD64VCMPPS512 || ssa.AuxIntToUint8(v_1.AuxInt) != 3 {
-			break
-		}
-		y := v_1.Args[1]
-		if y != v_1.Args[0] {
-			break
-		}
-		v.Reset(ssaop.OpAMD64VCMPPS512)
-		v.AuxInt = ssa.Uint8ToAuxInt(3)
-		v.AddArg2(x, y)
-		return true
-	}
-	return false
-}
 func rewriteValue_OpAMD64KMOVBk(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (KMOVBk l:(MOVBload [off] {sym} ptr mem))
@@ -24712,6 +26100,54 @@ func rewriteValue_OpAMD64KNOTW(v *ssa.Value) bool {
 		y := v_0.Args[1]
 		x := v_0.Args[0]
 		v.Reset(ssaop.OpAMD64KXNORW)
+		v.AddArg2(x, y)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64KORB(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (KORB (VCMPPD512 [3] x x) (VCMPPD512 [3] y y))
+	// result: (VCMPPD512 [3] x y)
+	for {
+		if v_0.Op != ssaop.OpAMD64VCMPPD512 || ssa.AuxIntToUint8(v_0.AuxInt) != 3 {
+			break
+		}
+		x := v_0.Args[1]
+		if x != v_0.Args[0] || v_1.Op != ssaop.OpAMD64VCMPPD512 || ssa.AuxIntToUint8(v_1.AuxInt) != 3 {
+			break
+		}
+		y := v_1.Args[1]
+		if y != v_1.Args[0] {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VCMPPD512)
+		v.AuxInt = ssa.Uint8ToAuxInt(3)
+		v.AddArg2(x, y)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64KORW(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (KORW (VCMPPS512 [3] x x) (VCMPPS512 [3] y y))
+	// result: (VCMPPS512 [3] x y)
+	for {
+		if v_0.Op != ssaop.OpAMD64VCMPPS512 || ssa.AuxIntToUint8(v_0.AuxInt) != 3 {
+			break
+		}
+		x := v_0.Args[1]
+		if x != v_0.Args[0] || v_1.Op != ssaop.OpAMD64VCMPPS512 || ssa.AuxIntToUint8(v_1.AuxInt) != 3 {
+			break
+		}
+		y := v_1.Args[1]
+		if y != v_1.Args[0] {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VCMPPS512)
+		v.AuxInt = ssa.Uint8ToAuxInt(3)
 		v.AddArg2(x, y)
 		return true
 	}
@@ -25733,7 +27169,7 @@ func rewriteValue_OpAMD64LEAQ2(v *ssa.Value) bool {
 		return true
 	}
 	// match: (LEAQ2 [off] {sym} x (MOVLconst [scale]))
-	// cond: ssa.Is32Bit(int64(off)+int64(scale)*2)
+	// cond: ssa.Is32Bit(int64(off)+int64(uint32(scale))*2)
 	// result: (LEAQ [off+int32(scale)*2] {sym} x)
 	for {
 		off := ssa.AuxIntToInt32(v.AuxInt)
@@ -25743,7 +27179,7 @@ func rewriteValue_OpAMD64LEAQ2(v *ssa.Value) bool {
 			break
 		}
 		scale := ssa.AuxIntToInt32(v_1.AuxInt)
-		if !(ssa.Is32Bit(int64(off) + int64(scale)*2)) {
+		if !(ssa.Is32Bit(int64(off) + int64(uint32(scale))*2)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64LEAQ)
@@ -25885,7 +27321,7 @@ func rewriteValue_OpAMD64LEAQ4(v *ssa.Value) bool {
 		return true
 	}
 	// match: (LEAQ4 [off] {sym} x (MOVLconst [scale]))
-	// cond: ssa.Is32Bit(int64(off)+int64(scale)*4)
+	// cond: ssa.Is32Bit(int64(off)+int64(uint32(scale))*4)
 	// result: (LEAQ [off+int32(scale)*4] {sym} x)
 	for {
 		off := ssa.AuxIntToInt32(v.AuxInt)
@@ -25895,7 +27331,7 @@ func rewriteValue_OpAMD64LEAQ4(v *ssa.Value) bool {
 			break
 		}
 		scale := ssa.AuxIntToInt32(v_1.AuxInt)
-		if !(ssa.Is32Bit(int64(off) + int64(scale)*4)) {
+		if !(ssa.Is32Bit(int64(off) + int64(uint32(scale))*4)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64LEAQ)
@@ -25994,7 +27430,7 @@ func rewriteValue_OpAMD64LEAQ8(v *ssa.Value) bool {
 		return true
 	}
 	// match: (LEAQ8 [off] {sym} x (MOVLconst [scale]))
-	// cond: ssa.Is32Bit(int64(off)+int64(scale)*8)
+	// cond: ssa.Is32Bit(int64(off)+int64(uint32(scale))*8)
 	// result: (LEAQ [off+int32(scale)*8] {sym} x)
 	for {
 		off := ssa.AuxIntToInt32(v.AuxInt)
@@ -26004,7 +27440,7 @@ func rewriteValue_OpAMD64LEAQ8(v *ssa.Value) bool {
 			break
 		}
 		scale := ssa.AuxIntToInt32(v_1.AuxInt)
-		if !(ssa.Is32Bit(int64(off) + int64(scale)*8)) {
+		if !(ssa.Is32Bit(int64(off) + int64(uint32(scale))*8)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64LEAQ)
@@ -26291,15 +27727,19 @@ func rewriteValue_OpAMD64MOVBQSX(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
-	// match: (MOVBQSX (MOVBQSX x))
-	// result: (MOVBQSX x)
+	// match: (MOVBQSX x:(MOVBQSX _))
+	// cond: ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVBQSX {
+		x := v_0
+		if x.Op != ssaop.OpAMD64MOVBQSX || !(ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVBQSX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -26473,15 +27913,19 @@ func rewriteValue_OpAMD64MOVBQZX(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
-	// match: (MOVBQZX (MOVBQZX x))
-	// result: (MOVBQZX x)
+	// match: (MOVBQZX x)
+	// cond: ssa.ZeroUpper56Bits(x) && ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVBQZX {
+		x := v_0
+		if !(ssa.ZeroUpper56Bits(x) && ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVBQZX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -27194,37 +28638,64 @@ func rewriteValue_OpAMD64MOVLQSX(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
-	// match: (MOVLQSX (MOVLQSX x))
-	// result: (MOVLQSX x)
+	// match: (MOVLQSX x)
+	// cond: ssa.ZeroUpper48Bits(x) && ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVLQSX {
+		x := v_0
+		if !(ssa.ZeroUpper48Bits(x) && ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVLQSX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
-	// match: (MOVLQSX (MOVWQSX x))
-	// result: (MOVWQSX x)
+	// match: (MOVLQSX x:(MOVLQSX _))
+	// cond: ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVWQSX {
+		x := v_0
+		if x.Op != ssaop.OpAMD64MOVLQSX || !(ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVWQSX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
-	// match: (MOVLQSX (MOVBQSX x))
-	// result: (MOVBQSX x)
+	// match: (MOVLQSX x:(MOVWQSX _))
+	// cond: ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVBQSX {
+		x := v_0
+		if x.Op != ssaop.OpAMD64MOVWQSX || !(ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVBQSX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (MOVLQSX x:(MOVBQSX _))
+	// cond: ssa.WidenType(x, v.Type)
+	// result: x
+	for {
+		x := v_0
+		if x.Op != ssaop.OpAMD64MOVBQSX || !(ssa.WidenType(x, v.Type)) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -27354,37 +28825,19 @@ func rewriteValue_OpAMD64MOVLQZX(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
-	// match: (MOVLQZX (MOVLQZX x))
-	// result: (MOVLQZX x)
+	// match: (MOVLQZX x)
+	// cond: ssa.ZeroUpper32Bits(x) && ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVLQZX {
+		x := v_0
+		if !(ssa.ZeroUpper32Bits(x) && ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVLQZX)
-		v.AddArg(x)
-		return true
-	}
-	// match: (MOVLQZX (MOVWQZX x))
-	// result: (MOVWQZX x)
-	for {
-		if v_0.Op != ssaop.OpAMD64MOVWQZX {
-			break
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVWQZX)
-		v.AddArg(x)
-		return true
-	}
-	// match: (MOVLQZX (MOVBQZX x))
-	// result: (MOVBQZX x)
-	for {
-		if v_0.Op != ssaop.OpAMD64MOVBQZX {
-			break
-		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVBQZX)
-		v.AddArg(x)
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -28480,7 +29933,7 @@ func rewriteValue_OpAMD64MOVQload(v *ssa.Value) bool {
 	b := v.Block
 	config := b.Func.Config
 	// match: (MOVQload [off] {sym} ptr (MOVQstore [off2] {sym2} ptr2 x _))
-	// cond: sym == sym2 && off == off2 && ssa.IsSamePtr(ptr, ptr2)
+	// cond: sym == sym2 && off == off2 && ssa.IsSamePtr(ptr, ptr2) && v.Type.HasPointers() == x.Type.HasPointers()
 	// result: x
 	for {
 		off := ssa.AuxIntToInt32(v.AuxInt)
@@ -28493,10 +29946,38 @@ func rewriteValue_OpAMD64MOVQload(v *ssa.Value) bool {
 		sym2 := ssa.AuxToSym(v_1.Aux)
 		x := v_1.Args[1]
 		ptr2 := v_1.Args[0]
-		if !(sym == sym2 && off == off2 && ssa.IsSamePtr(ptr, ptr2)) {
+		if !(sym == sym2 && off == off2 && ssa.IsSamePtr(ptr, ptr2) && v.Type.HasPointers() == x.Type.HasPointers()) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (MOVQload [off] {sym} ptr (MOVQstore [off2] {sym2} ptr2 x mem))
+	// cond: sym == sym2 && off == off2 && ssa.IsSamePtr(ptr, ptr2) && v.Type.HasPointers() != x.Type.HasPointers()
+	// result: @v.Args[1].Block (Convert <v.Type> x mem)
+	for {
+		off := ssa.AuxIntToInt32(v.AuxInt)
+		sym := ssa.AuxToSym(v.Aux)
+		ptr := v_0
+		if v_1.Op != ssaop.OpAMD64MOVQstore {
+			break
+		}
+		off2 := ssa.AuxIntToInt32(v_1.AuxInt)
+		sym2 := ssa.AuxToSym(v_1.Aux)
+		mem := v_1.Args[2]
+		ptr2 := v_1.Args[0]
+		x := v_1.Args[1]
+		if !(sym == sym2 && off == off2 && ssa.IsSamePtr(ptr, ptr2) && v.Type.HasPointers() != x.Type.HasPointers()) {
+			break
+		}
+		b = v.Args[1].Block
+		v0 := b.NewValue0(v_1.Pos, ssaop.OpConvert, v.Type)
+		v.CopyOf(v0)
+		v0.AddArg2(x, mem)
 		return true
 	}
 	// match: (MOVQload [off1] {sym} (ADDQconst [off2] ptr) mem)
@@ -29647,26 +31128,49 @@ func rewriteValue_OpAMD64MOVWQSX(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
-	// match: (MOVWQSX (MOVWQSX x))
-	// result: (MOVWQSX x)
+	// match: (MOVWQSX x)
+	// cond: ssa.ZeroUpper56Bits(x) && ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVWQSX {
+		x := v_0
+		if !(ssa.ZeroUpper56Bits(x) && ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVWQSX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
-	// match: (MOVWQSX (MOVBQSX x))
-	// result: (MOVBQSX x)
+	// match: (MOVWQSX x:(MOVWQSX _))
+	// cond: ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVBQSX {
+		x := v_0
+		if x.Op != ssaop.OpAMD64MOVWQSX || !(ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVBQSX)
-		v.AddArg(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (MOVWQSX x:(MOVBQSX _))
+	// cond: ssa.WidenType(x, v.Type)
+	// result: x
+	for {
+		x := v_0
+		if x.Op != ssaop.OpAMD64MOVBQSX || !(ssa.WidenType(x, v.Type)) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -29819,26 +31323,19 @@ func rewriteValue_OpAMD64MOVWQZX(v *ssa.Value) bool {
 		v.AddArg(x)
 		return true
 	}
-	// match: (MOVWQZX (MOVWQZX x))
-	// result: (MOVWQZX x)
+	// match: (MOVWQZX x)
+	// cond: ssa.ZeroUpper48Bits(x) && ssa.WidenType(x, v.Type)
+	// result: x
 	for {
-		if v_0.Op != ssaop.OpAMD64MOVWQZX {
+		x := v_0
+		if !(ssa.ZeroUpper48Bits(x) && ssa.WidenType(x, v.Type)) {
 			break
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVWQZX)
-		v.AddArg(x)
-		return true
-	}
-	// match: (MOVWQZX (MOVBQZX x))
-	// result: (MOVBQZX x)
-	for {
-		if v_0.Op != ssaop.OpAMD64MOVBQZX {
-			break
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
 		}
-		x := v_0.Args[0]
-		v.Reset(ssaop.OpAMD64MOVBQZX)
-		v.AddArg(x)
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -30291,13 +31788,36 @@ func rewriteValue_OpAMD64MULLconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (MULLconst [ 1] x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt32(v.AuxInt) != 1 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (MULLconst [ 1] x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt32(v.AuxInt) != 1 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (MULLconst [c] x)
@@ -30390,7 +31910,11 @@ func rewriteValue_OpAMD64MULQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (MULQconst [c] x)
@@ -30645,13 +32169,36 @@ func rewriteValue_OpAMD64MULSSload(v *ssa.Value) bool {
 func rewriteValue_OpAMD64NEGL(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (NEGL (NEGL x))
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if v_0.Op != ssaop.OpAMD64NEGL {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (NEGL (NEGL x))
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if v_0.Op != ssaop.OpAMD64NEGL {
+			break
+		}
+		x := v_0.Args[0]
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (NEGL s:(SUBL x y))
@@ -30693,7 +32240,11 @@ func rewriteValue_OpAMD64NEGQ(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (NEGQ s:(SUBQ x y))
@@ -30864,13 +32415,30 @@ func rewriteValue_OpAMD64ORL(v *ssa.Value) bool {
 		break
 	}
 	// match: (ORL x x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		x := v_0
-		if x != v_1 {
+		if x != v_1 || !(v.Type.Size() <= 4) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (ORL x x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		x := v_0
+		if x != v_1 || !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (ORL x l:(MOVLload [off] {sym} ptr mem))
@@ -30917,13 +32485,36 @@ func rewriteValue_OpAMD64ORLconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (ORLconst [0] x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (ORLconst [0] x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (ORLconst [-1] _)
@@ -31185,6 +32776,7 @@ func rewriteValue_OpAMD64ORQ(v *ssa.Value) bool {
 		break
 	}
 	// match: (ORQ x (MOVLconst [c]))
+	// cond: (c >= 0 || v.Type.Size() <= 4)
 	// result: (ORQconst [c] x)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -31193,6 +32785,9 @@ func rewriteValue_OpAMD64ORQ(v *ssa.Value) bool {
 				continue
 			}
 			c := ssa.AuxIntToInt32(v_1.AuxInt)
+			if !(c >= 0 || v.Type.Size() <= 4) {
+				continue
+			}
 			v.Reset(ssaop.OpAMD64ORQconst)
 			v.AuxInt = ssa.Int32ToAuxInt(c)
 			v.AddArg(x)
@@ -31225,7 +32820,11 @@ func rewriteValue_OpAMD64ORQ(v *ssa.Value) bool {
 		if x != v_1 {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (ORQ x l:(MOVQload [off] {sym} ptr mem))
@@ -31278,7 +32877,11 @@ func rewriteValue_OpAMD64ORQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (ORQconst [-1] _)
@@ -31589,7 +33192,11 @@ func rewriteValue_OpAMD64ROLBconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -31652,13 +33259,36 @@ func rewriteValue_OpAMD64ROLL(v *ssa.Value) bool {
 func rewriteValue_OpAMD64ROLLconst(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (ROLLconst x [0])
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (ROLLconst x [0])
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	return false
@@ -31727,7 +33357,11 @@ func rewriteValue_OpAMD64ROLQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -31796,7 +33430,11 @@ func rewriteValue_OpAMD64ROLWconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -32061,7 +33699,11 @@ func rewriteValue_OpAMD64SARBconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SARBconst [c] (MOVQconst [d]))
@@ -32127,13 +33769,12 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 	}
 	// match: (SARL x (NEGQ <t> (ADDQconst [c] y)))
 	// cond: c & 31 == 0
-	// result: (SARL x (NEGQ <t> y))
+	// result: (SARL x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDQconst {
 			break
@@ -32144,7 +33785,7 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32168,13 +33809,12 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 	}
 	// match: (SARL x (NEGQ <t> (ANDQconst [c] y)))
 	// cond: c & 31 == 31
-	// result: (SARL x (NEGQ <t> y))
+	// result: (SARL x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDQconst {
 			break
@@ -32185,7 +33825,7 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32209,13 +33849,12 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 	}
 	// match: (SARL x (NEGL <t> (ADDLconst [c] y)))
 	// cond: c & 31 == 0
-	// result: (SARL x (NEGL <t> y))
+	// result: (SARL x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDLconst {
 			break
@@ -32226,7 +33865,7 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32250,13 +33889,12 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 	}
 	// match: (SARL x (NEGL <t> (ANDLconst [c] y)))
 	// cond: c & 31 == 31
-	// result: (SARL x (NEGL <t> y))
+	// result: (SARL x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDLconst {
 			break
@@ -32267,7 +33905,7 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32299,17 +33937,40 @@ func rewriteValue_OpAMD64SARL(v *ssa.Value) bool {
 func rewriteValue_OpAMD64SARLconst(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (SARLconst x [0])
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (SARLconst x [0])
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (SARLconst [c] (MOVQconst [d]))
-	// result: (MOVQconst [int64(int32(d))>>uint64(c)])
+	// result: (MOVQconst [int64(uint32(int32(d)>>uint64(c)))])
 	for {
 		c := ssa.AuxIntToInt8(v.AuxInt)
 		if v_0.Op != ssaop.OpAMD64MOVQconst {
@@ -32317,7 +33978,7 @@ func rewriteValue_OpAMD64SARLconst(v *ssa.Value) bool {
 		}
 		d := ssa.AuxIntToInt64(v_0.AuxInt)
 		v.Reset(ssaop.OpAMD64MOVQconst)
-		v.AuxInt = ssa.Int64ToAuxInt(int64(int32(d)) >> uint64(c))
+		v.AuxInt = ssa.Int64ToAuxInt(int64(uint32(int32(d) >> uint64(c))))
 		return true
 	}
 	return false
@@ -32371,13 +34032,12 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 	}
 	// match: (SARQ x (NEGQ <t> (ADDQconst [c] y)))
 	// cond: c & 63 == 0
-	// result: (SARQ x (NEGQ <t> y))
+	// result: (SARQ x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDQconst {
 			break
@@ -32388,7 +34048,7 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32412,13 +34072,12 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 	}
 	// match: (SARQ x (NEGQ <t> (ANDQconst [c] y)))
 	// cond: c & 63 == 63
-	// result: (SARQ x (NEGQ <t> y))
+	// result: (SARQ x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDQconst {
 			break
@@ -32429,7 +34088,7 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32453,13 +34112,12 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 	}
 	// match: (SARQ x (NEGL <t> (ADDLconst [c] y)))
 	// cond: c & 63 == 0
-	// result: (SARQ x (NEGL <t> y))
+	// result: (SARQ x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDLconst {
 			break
@@ -32470,7 +34128,7 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32494,13 +34152,12 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 	}
 	// match: (SARQ x (NEGL <t> (ANDLconst [c] y)))
 	// cond: c & 63 == 63
-	// result: (SARQ x (NEGL <t> y))
+	// result: (SARQ x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDLconst {
 			break
@@ -32511,7 +34168,7 @@ func rewriteValue_OpAMD64SARQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SARQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -32549,7 +34206,11 @@ func rewriteValue_OpAMD64SARQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SARQconst [c] (MOVQconst [d]))
@@ -32606,7 +34267,11 @@ func rewriteValue_OpAMD64SARWconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SARWconst [c] (MOVQconst [d]))
@@ -32789,6 +34454,66 @@ func rewriteValue_OpAMD64SBBQ(v *ssa.Value) bool {
 		v.AddArg2(x, y)
 		return true
 	}
+	// match: (SBBQ x y (FlagLT_UGT))
+	// result: (SUBQborrow x y)
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SUBQborrow)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SBBQ x y (FlagGT_UGT))
+	// result: (SUBQborrow x y)
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SUBQborrow)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SBBQ x y (FlagLT_ULT))
+	// result: (SBBQ x y (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagLT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SBBQ)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg3(x, y, v0)
+		return true
+	}
+	// match: (SBBQ x y (FlagGT_ULT))
+	// result: (SBBQ x y (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		x := v_0
+		y := v_1
+		if v_2.Op != ssaop.OpAMD64FlagGT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SBBQ)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg3(x, y, v0)
+		return true
+	}
 	// match: (SBBQ x y (InvertFlags f))
 	// result: (SBBQ x y (Select1 <types.TypeFlags> (NEGLflags (MOVBQZX <types.Types[types.TUINT32]> (SETA <types.Types[types.TUINT8]> f)))))
 	for {
@@ -32882,6 +34607,70 @@ func rewriteValue_OpAMD64SBBQconst(v *ssa.Value) bool {
 		v.Reset(ssaop.OpAMD64SUBQconstborrow)
 		v.AuxInt = ssa.Int32ToAuxInt(c)
 		v.AddArg(x)
+		return true
+	}
+	// match: (SBBQconst x [c] (FlagLT_UGT))
+	// result: (SUBQconstborrow x [c])
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagLT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SUBQconstborrow)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v.AddArg(x)
+		return true
+	}
+	// match: (SBBQconst x [c] (FlagGT_UGT))
+	// result: (SUBQconstborrow x [c])
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagGT_UGT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SUBQconstborrow)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v.AddArg(x)
+		return true
+	}
+	// match: (SBBQconst x [c] (FlagLT_ULT))
+	// result: (SBBQconst x [c] (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagLT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SBBQconst)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg2(x, v0)
+		return true
+	}
+	// match: (SBBQconst x [c] (FlagGT_ULT))
+	// result: (SBBQconst x [c] (Select1 <types.TypeFlags> (NEGLflags (MOVLconst [1]))))
+	for {
+		c := ssa.AuxIntToInt32(v.AuxInt)
+		x := v_0
+		if v_1.Op != ssaop.OpAMD64FlagGT_ULT {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SBBQconst)
+		v.AuxInt = ssa.Int32ToAuxInt(c)
+		v0 := b.NewValue0(v.Pos, ssaop.OpSelect1, types.TypeFlags)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGLflags, types.NewTuple(typ.UInt32, types.TypeFlags))
+		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVLconst, typ.UInt32)
+		v2.AuxInt = ssa.Int32ToAuxInt(1)
+		v1.AddArg(v2)
+		v0.AddArg(v1)
+		v.AddArg2(x, v0)
 		return true
 	}
 	// match: (SBBQconst x [c] (InvertFlags f))
@@ -37926,7 +39715,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -37954,7 +39747,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -37982,7 +39779,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38010,7 +39811,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38038,7 +39843,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38066,7 +39875,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38094,7 +39907,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38122,7 +39939,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38150,7 +39971,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38178,7 +40003,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38206,7 +40035,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38234,7 +40067,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38262,7 +40099,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38290,7 +40131,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38318,7 +40163,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38346,7 +40195,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38374,7 +40227,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38402,7 +40259,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38430,7 +40291,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38458,7 +40323,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38486,7 +40355,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38514,7 +40387,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38542,7 +40419,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38570,7 +40451,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38598,7 +40483,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38626,7 +40515,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38654,7 +40547,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38682,7 +40579,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38710,7 +40611,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38738,7 +40643,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38766,7 +40675,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38794,7 +40707,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38822,7 +40739,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38850,7 +40771,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38878,7 +40803,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38906,7 +40835,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38934,7 +40867,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38962,7 +40899,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -38990,7 +40931,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39018,7 +40963,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39046,7 +40995,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39074,7 +41027,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if x != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39098,7 +41055,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39122,7 +41083,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39146,7 +41111,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39170,7 +41139,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39194,7 +41167,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39218,7 +41195,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39242,7 +41223,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39266,7 +41251,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39290,7 +41279,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39314,7 +41307,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39338,7 +41335,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39362,7 +41363,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39386,7 +41391,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -39410,7 +41419,11 @@ func rewriteValue_OpAMD64SETNE(v *ssa.Value) bool {
 			if s != t_1 || !(t.Block == s.Block) {
 				continue
 			}
-			v.CopyOf(s)
+			r := s
+			if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+				v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+			}
+			v.CopyOf(r)
 			return true
 		}
 		break
@@ -40048,13 +42061,12 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 	}
 	// match: (SHLL x (NEGQ <t> (ADDQconst [c] y)))
 	// cond: c & 31 == 0
-	// result: (SHLL x (NEGQ <t> y))
+	// result: (SHLL x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDQconst {
 			break
@@ -40065,7 +42077,7 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40089,13 +42101,12 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 	}
 	// match: (SHLL x (NEGQ <t> (ANDQconst [c] y)))
 	// cond: c & 31 == 31
-	// result: (SHLL x (NEGQ <t> y))
+	// result: (SHLL x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDQconst {
 			break
@@ -40106,7 +42117,7 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40130,13 +42141,12 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 	}
 	// match: (SHLL x (NEGL <t> (ADDLconst [c] y)))
 	// cond: c & 31 == 0
-	// result: (SHLL x (NEGL <t> y))
+	// result: (SHLL x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDLconst {
 			break
@@ -40147,7 +42157,7 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40171,13 +42181,12 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 	}
 	// match: (SHLL x (NEGL <t> (ANDLconst [c] y)))
 	// cond: c & 31 == 31
-	// result: (SHLL x (NEGL <t> y))
+	// result: (SHLL x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDLconst {
 			break
@@ -40188,7 +42197,7 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40220,13 +42229,36 @@ func rewriteValue_OpAMD64SHLL(v *ssa.Value) bool {
 func rewriteValue_OpAMD64SHLLconst(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (SHLLconst x [0])
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (SHLLconst x [0])
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (SHLLconst [1] x)
@@ -40320,13 +42352,12 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 	}
 	// match: (SHLQ x (NEGQ <t> (ADDQconst [c] y)))
 	// cond: c & 63 == 0
-	// result: (SHLQ x (NEGQ <t> y))
+	// result: (SHLQ x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDQconst {
 			break
@@ -40337,7 +42368,7 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40361,13 +42392,12 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 	}
 	// match: (SHLQ x (NEGQ <t> (ANDQconst [c] y)))
 	// cond: c & 63 == 63
-	// result: (SHLQ x (NEGQ <t> y))
+	// result: (SHLQ x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDQconst {
 			break
@@ -40378,7 +42408,7 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40402,13 +42432,12 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 	}
 	// match: (SHLQ x (NEGL <t> (ADDLconst [c] y)))
 	// cond: c & 63 == 0
-	// result: (SHLQ x (NEGL <t> y))
+	// result: (SHLQ x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDLconst {
 			break
@@ -40419,7 +42448,7 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40443,13 +42472,12 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 	}
 	// match: (SHLQ x (NEGL <t> (ANDLconst [c] y)))
 	// cond: c & 63 == 63
-	// result: (SHLQ x (NEGL <t> y))
+	// result: (SHLQ x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDLconst {
 			break
@@ -40460,7 +42488,7 @@ func rewriteValue_OpAMD64SHLQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHLQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40498,7 +42526,11 @@ func rewriteValue_OpAMD64SHLQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SHLQconst [1] x)
@@ -40542,7 +42574,7 @@ func rewriteValue_OpAMD64SHLQconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SHLQconst [d] (MOVLconst [c]))
-	// result: (MOVQconst [int64(c) << uint64(d)])
+	// result: (MOVQconst [int64(uint32(c)) << uint64(d)])
 	for {
 		d := ssa.AuxIntToInt8(v.AuxInt)
 		if v_0.Op != ssaop.OpAMD64MOVLconst {
@@ -40550,7 +42582,7 @@ func rewriteValue_OpAMD64SHLQconst(v *ssa.Value) bool {
 		}
 		c := ssa.AuxIntToInt32(v_0.AuxInt)
 		v.Reset(ssaop.OpAMD64MOVQconst)
-		v.AuxInt = ssa.Int64ToAuxInt(int64(c) << uint64(d))
+		v.AuxInt = ssa.Int64ToAuxInt(int64(uint32(c)) << uint64(d))
 		return true
 	}
 	return false
@@ -40709,7 +42741,11 @@ func rewriteValue_OpAMD64SHRBconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -40763,13 +42799,12 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 	}
 	// match: (SHRL x (NEGQ <t> (ADDQconst [c] y)))
 	// cond: c & 31 == 0
-	// result: (SHRL x (NEGQ <t> y))
+	// result: (SHRL x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDQconst {
 			break
@@ -40780,7 +42815,7 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40804,13 +42839,12 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 	}
 	// match: (SHRL x (NEGQ <t> (ANDQconst [c] y)))
 	// cond: c & 31 == 31
-	// result: (SHRL x (NEGQ <t> y))
+	// result: (SHRL x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDQconst {
 			break
@@ -40821,7 +42855,7 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40845,13 +42879,12 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 	}
 	// match: (SHRL x (NEGL <t> (ADDLconst [c] y)))
 	// cond: c & 31 == 0
-	// result: (SHRL x (NEGL <t> y))
+	// result: (SHRL x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDLconst {
 			break
@@ -40862,7 +42895,7 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40886,13 +42919,12 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 	}
 	// match: (SHRL x (NEGL <t> (ANDLconst [c] y)))
 	// cond: c & 31 == 31
-	// result: (SHRL x (NEGL <t> y))
+	// result: (SHRL x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDLconst {
 			break
@@ -40903,7 +42935,7 @@ func rewriteValue_OpAMD64SHRL(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRL)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -40950,13 +42982,36 @@ func rewriteValue_OpAMD64SHRLconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SHRLconst x [0])
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (SHRLconst x [0])
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt8(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	return false
@@ -41010,13 +43065,12 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 	}
 	// match: (SHRQ x (NEGQ <t> (ADDQconst [c] y)))
 	// cond: c & 63 == 0
-	// result: (SHRQ x (NEGQ <t> y))
+	// result: (SHRQ x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDQconst {
 			break
@@ -41027,7 +43081,7 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -41051,13 +43105,12 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 	}
 	// match: (SHRQ x (NEGQ <t> (ANDQconst [c] y)))
 	// cond: c & 63 == 63
-	// result: (SHRQ x (NEGQ <t> y))
+	// result: (SHRQ x (NEGQ <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGQ {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDQconst {
 			break
@@ -41068,7 +43121,7 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGQ, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -41092,13 +43145,12 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 	}
 	// match: (SHRQ x (NEGL <t> (ADDLconst [c] y)))
 	// cond: c & 63 == 0
-	// result: (SHRQ x (NEGL <t> y))
+	// result: (SHRQ x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ADDLconst {
 			break
@@ -41109,7 +43161,7 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -41133,13 +43185,12 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 	}
 	// match: (SHRQ x (NEGL <t> (ANDLconst [c] y)))
 	// cond: c & 63 == 63
-	// result: (SHRQ x (NEGL <t> y))
+	// result: (SHRQ x (NEGL <y.Type> y))
 	for {
 		x := v_0
 		if v_1.Op != ssaop.OpAMD64NEGL {
 			break
 		}
-		t := v_1.Type
 		v_1_0 := v_1.Args[0]
 		if v_1_0.Op != ssaop.OpAMD64ANDLconst {
 			break
@@ -41150,7 +43201,7 @@ func rewriteValue_OpAMD64SHRQ(v *ssa.Value) bool {
 			break
 		}
 		v.Reset(ssaop.OpAMD64SHRQ)
-		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, t)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64NEGL, y.Type)
 		v0.AddArg(y)
 		v.AddArg2(x, v0)
 		return true
@@ -41203,7 +43254,11 @@ func rewriteValue_OpAMD64SHRQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41286,7 +43341,11 @@ func rewriteValue_OpAMD64SHRWconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -41437,13 +43496,36 @@ func rewriteValue_OpAMD64SUBL(v *ssa.Value) bool {
 func rewriteValue_OpAMD64SUBLconst(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (SUBLconst [0] x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (SUBLconst [0] x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (SUBLconst [c] x)
@@ -41707,7 +43789,11 @@ func rewriteValue_OpAMD64SUBQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (SUBQconst [c] x)
@@ -41737,7 +43823,7 @@ func rewriteValue_OpAMD64SUBQconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SUBQconst (SUBQconst x [d]) [c])
-	// cond: ssa.Is32Bit(int64(-c)-int64(d))
+	// cond: ssa.Is32Bit(-int64(c)-int64(d))
 	// result: (ADDQconst [-c-d] x)
 	for {
 		c := ssa.AuxIntToInt32(v.AuxInt)
@@ -41746,7 +43832,7 @@ func rewriteValue_OpAMD64SUBQconst(v *ssa.Value) bool {
 		}
 		d := ssa.AuxIntToInt32(v_0.AuxInt)
 		x := v_0.Args[0]
-		if !(ssa.Is32Bit(int64(-c) - int64(d))) {
+		if !(ssa.Is32Bit(-int64(c) - int64(d))) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64ADDQconst)
@@ -43315,13 +45401,121 @@ func rewriteValue_OpAMD64VAESKEYGENASSIST128(v *ssa.Value) bool {
 	}
 	return false
 }
+func rewriteValue_OpAMD64VANDNPD128(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VANDNPD128 x l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VANDNPD128load {sym} [off] x ptr mem)
+	for {
+		x := v_0
+		l := v_1
+		if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+			break
+		}
+		off := ssa.AuxIntToInt32(l.AuxInt)
+		sym := ssa.AuxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VANDNPD128load)
+		v.AuxInt = ssa.Int32ToAuxInt(off)
+		v.Aux = ssa.SymToAux(sym)
+		v.AddArg3(x, ptr, mem)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VANDNPD256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VANDNPD256 x l:(VMOVDQUload256 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VANDNPD256load {sym} [off] x ptr mem)
+	for {
+		x := v_0
+		l := v_1
+		if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+			break
+		}
+		off := ssa.AuxIntToInt32(l.AuxInt)
+		sym := ssa.AuxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VANDNPD256load)
+		v.AuxInt = ssa.Int32ToAuxInt(off)
+		v.Aux = ssa.SymToAux(sym)
+		v.AddArg3(x, ptr, mem)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VANDNPS128(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VANDNPS128 x l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VANDNPS128load {sym} [off] x ptr mem)
+	for {
+		x := v_0
+		l := v_1
+		if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+			break
+		}
+		off := ssa.AuxIntToInt32(l.AuxInt)
+		sym := ssa.AuxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VANDNPS128load)
+		v.AuxInt = ssa.Int32ToAuxInt(off)
+		v.Aux = ssa.SymToAux(sym)
+		v.AddArg3(x, ptr, mem)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VANDNPS256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VANDNPS256 x l:(VMOVDQUload256 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VANDNPS256load {sym} [off] x ptr mem)
+	for {
+		x := v_0
+		l := v_1
+		if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+			break
+		}
+		off := ssa.AuxIntToInt32(l.AuxInt)
+		sym := ssa.AuxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VANDNPS256load)
+		v.AuxInt = ssa.Int32ToAuxInt(off)
+		v.Aux = ssa.SymToAux(sym)
+		v.AddArg3(x, ptr, mem)
+		return true
+	}
+	return false
+}
 func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VANDPD128 x c:(VPCMPEQQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU64Masked128 x (VPCMPQ128 [0] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43332,7 +45526,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked128)
@@ -43345,7 +45539,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPD128 x c:(VPCMPGTQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU64Masked128 x (VPCMPQ128 [6] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43356,7 +45550,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked128)
@@ -43369,7 +45563,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPD128 x c:(VCMPPD128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU64Masked128 x (VCMPPD128k [pred] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43381,7 +45575,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked128)
@@ -43394,7 +45588,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPD128 x (VPMOVMToVec64x2 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU64Masked128 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43403,7 +45597,7 @@ func rewriteValue_OpAMD64VANDPD128(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked128)
@@ -43445,7 +45639,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VANDPD256 x c:(VPCMPEQQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU64Masked256 x (VPCMPQ256 [0] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43456,7 +45650,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked256)
@@ -43469,7 +45663,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPD256 x c:(VPCMPGTQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU64Masked256 x (VPCMPQ256 [6] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43480,7 +45674,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked256)
@@ -43493,7 +45687,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPD256 x c:(VCMPPD256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU64Masked256 x (VCMPPD256k [pred] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43505,7 +45699,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked256)
@@ -43518,7 +45712,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPD256 x (VPMOVMToVec64x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU64Masked256 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43527,7 +45721,7 @@ func rewriteValue_OpAMD64VANDPD256(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked256)
@@ -43569,7 +45763,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VANDPS128 x c:(VPCMPEQD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU32Masked128 x (VPCMPD128 [0] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43580,7 +45774,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked128)
@@ -43593,7 +45787,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPS128 x c:(VPCMPGTD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU32Masked128 x (VPCMPD128 [6] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43604,7 +45798,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked128)
@@ -43617,7 +45811,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPS128 x c:(VCMPPS128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU32Masked128 x (VCMPPS128k [pred] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43629,7 +45823,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked128)
@@ -43642,7 +45836,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPS128 x (VPMOVMToVec32x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU32Masked128 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43651,7 +45845,7 @@ func rewriteValue_OpAMD64VANDPS128(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked128)
@@ -43693,7 +45887,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VANDPS256 x c:(VPCMPEQD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU32Masked256 x (VPCMPD256 [0] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43704,7 +45898,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked256)
@@ -43717,7 +45911,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPS256 x c:(VPCMPGTD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU32Masked256 x (VPCMPD256 [6] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43728,7 +45922,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked256)
@@ -43741,7 +45935,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPS256 x c:(VCMPPS256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VMOVDQU32Masked256 x (VCMPPS256k [pred] p q))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43753,7 +45947,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked256)
@@ -43766,7 +45960,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VANDPS256 x (VPMOVMToVec32x8 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU32Masked256 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -43775,7 +45969,7 @@ func rewriteValue_OpAMD64VANDPS256(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked256)
@@ -43818,7 +46012,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VBLENDVPD128 x y c:(VPCMPEQQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y (VPCMPQ128 [0] p q))
 	for {
 		x := v_0
@@ -43829,7 +46023,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -43840,7 +46034,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPD128 x y c:(VPCMPGTQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y (VPCMPQ128 [6] p q))
 	for {
 		x := v_0
@@ -43851,7 +46045,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -43862,7 +46056,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPD128 x y c:(VCMPPD128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y (VCMPPD128k [pred] p q))
 	for {
 		x := v_0
@@ -43874,7 +46068,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -43885,7 +46079,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPD128 x y (VPMOVMToVec64x2 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y k)
 	for {
 		x := v_0
@@ -43894,7 +46088,7 @@ func rewriteValue_OpAMD64VBLENDVPD128(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -43910,7 +46104,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VBLENDVPD256 x y c:(VPCMPEQQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y (VPCMPQ256 [0] p q))
 	for {
 		x := v_0
@@ -43921,7 +46115,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -43932,7 +46126,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPD256 x y c:(VPCMPGTQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y (VPCMPQ256 [6] p q))
 	for {
 		x := v_0
@@ -43943,7 +46137,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -43954,7 +46148,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPD256 x y c:(VCMPPD256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y (VCMPPD256k [pred] p q))
 	for {
 		x := v_0
@@ -43966,7 +46160,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -43977,7 +46171,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPD256 x y (VPMOVMToVec64x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y k)
 	for {
 		x := v_0
@@ -43986,7 +46180,7 @@ func rewriteValue_OpAMD64VBLENDVPD256(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -44002,7 +46196,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VBLENDVPS128 x y c:(VPCMPEQD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y (VPCMPD128 [0] p q))
 	for {
 		x := v_0
@@ -44013,7 +46207,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -44024,7 +46218,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPS128 x y c:(VPCMPGTD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y (VPCMPD128 [6] p q))
 	for {
 		x := v_0
@@ -44035,7 +46229,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -44046,7 +46240,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPS128 x y c:(VCMPPS128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y (VCMPPS128k [pred] p q))
 	for {
 		x := v_0
@@ -44058,7 +46252,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -44069,7 +46263,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPS128 x y (VPMOVMToVec32x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y k)
 	for {
 		x := v_0
@@ -44078,7 +46272,7 @@ func rewriteValue_OpAMD64VBLENDVPS128(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -44094,7 +46288,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VBLENDVPS256 x y c:(VPCMPEQD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y (VPCMPD256 [0] p q))
 	for {
 		x := v_0
@@ -44105,7 +46299,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -44116,7 +46310,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPS256 x y c:(VPCMPGTD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y (VPCMPD256 [6] p q))
 	for {
 		x := v_0
@@ -44127,7 +46321,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -44138,7 +46332,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPS256 x y c:(VCMPPS256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y (VCMPPS256k [pred] p q))
 	for {
 		x := v_0
@@ -44150,7 +46344,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -44161,7 +46355,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VBLENDVPS256 x y (VPMOVMToVec32x8 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y k)
 	for {
 		x := v_0
@@ -44170,7 +46364,7 @@ func rewriteValue_OpAMD64VBLENDVPS256(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -51241,6 +53435,70 @@ func rewriteValue_OpAMD64VMINPSMasked512(v *ssa.Value) bool {
 	}
 	return false
 }
+func rewriteValue_OpAMD64VMOVAPD256(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VMOVAPD256 x)
+	// cond: ssa.ZeroUpperVec(x)
+	// result: (LoweredEnlarge256 x)
+	for {
+		x := v_0
+		if !(ssa.ZeroUpperVec(x)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64LoweredEnlarge256)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VMOVAPD512(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VMOVAPD512 x)
+	// cond: ssa.ZeroUpperVec(x)
+	// result: (LoweredEnlarge512 x)
+	for {
+		x := v_0
+		if !(ssa.ZeroUpperVec(x)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64LoweredEnlarge512)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VMOVAPS256(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VMOVAPS256 x)
+	// cond: ssa.ZeroUpperVec(x)
+	// result: (LoweredEnlarge256 x)
+	for {
+		x := v_0
+		if !(ssa.ZeroUpperVec(x)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64LoweredEnlarge256)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VMOVAPS512(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VMOVAPS512 x)
+	// cond: ssa.ZeroUpperVec(x)
+	// result: (LoweredEnlarge512 x)
+	for {
+		x := v_0
+		if !(ssa.ZeroUpperVec(x)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64LoweredEnlarge512)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
 func rewriteValue_OpAMD64VMOVD(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	b := v.Block
@@ -51265,6 +53523,38 @@ func rewriteValue_OpAMD64VMOVD(v *ssa.Value) bool {
 		v0.AuxInt = ssa.Int32ToAuxInt(off)
 		v0.Aux = ssa.SymToAux(sym)
 		v0.AddArg2(ptr, mem)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VMOVDQA256(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VMOVDQA256 x)
+	// cond: ssa.ZeroUpperVec(x)
+	// result: (LoweredEnlarge256 x)
+	for {
+		x := v_0
+		if !(ssa.ZeroUpperVec(x)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64LoweredEnlarge256)
+		v.AddArg(x)
+		return true
+	}
+	return false
+}
+func rewriteValue_OpAMD64VMOVDQA512(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VMOVDQA512 x)
+	// cond: ssa.ZeroUpperVec(x)
+	// result: (LoweredEnlarge512 x)
+	for {
+		x := v_0
+		if !(ssa.ZeroUpperVec(x)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64LoweredEnlarge512)
+		v.AddArg(x)
 		return true
 	}
 	return false
@@ -59386,6 +61676,170 @@ func rewriteValue_OpAMD64VMULPSMasked512(v *ssa.Value) bool {
 	}
 	return false
 }
+func rewriteValue_OpAMD64VORPD128(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VORPD128 x l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VORPD128load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VORPD128load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
+func rewriteValue_OpAMD64VORPD256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VORPD256 x l:(VMOVDQUload256 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VORPD256load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VORPD256load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
+func rewriteValue_OpAMD64VORPS128(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VORPS128 x l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VORPS128load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VORPS128load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
+func rewriteValue_OpAMD64VORPS256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VORPS256 (VCMPPS256 [3] x x) (VCMPPS256 [3] y y))
+	// result: (VCMPPS256 [3] x y)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			if v_0.Op != ssaop.OpAMD64VCMPPS256 || ssa.AuxIntToUint8(v_0.AuxInt) != 3 {
+				continue
+			}
+			x := v_0.Args[1]
+			if x != v_0.Args[0] || v_1.Op != ssaop.OpAMD64VCMPPS256 || ssa.AuxIntToUint8(v_1.AuxInt) != 3 {
+				continue
+			}
+			y := v_1.Args[1]
+			if y != v_1.Args[0] {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VCMPPS256)
+			v.AuxInt = ssa.Uint8ToAuxInt(3)
+			v.AddArg2(x, y)
+			return true
+		}
+		break
+	}
+	// match: (VORPS256 (VCMPPD256 [3] x x) (VCMPPD256 [3] y y))
+	// result: (VCMPPD256 [3] x y)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			if v_0.Op != ssaop.OpAMD64VCMPPD256 || ssa.AuxIntToUint8(v_0.AuxInt) != 3 {
+				continue
+			}
+			x := v_0.Args[1]
+			if x != v_0.Args[0] || v_1.Op != ssaop.OpAMD64VCMPPD256 || ssa.AuxIntToUint8(v_1.AuxInt) != 3 {
+				continue
+			}
+			y := v_1.Args[1]
+			if y != v_1.Args[0] {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VCMPPD256)
+			v.AuxInt = ssa.Uint8ToAuxInt(3)
+			v.AddArg2(x, y)
+			return true
+		}
+		break
+	}
+	// match: (VORPS256 x l:(VMOVDQUload256 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VORPS256load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VORPS256load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
 func rewriteValue_OpAMD64VPABSB128(v *ssa.Value) bool {
 	v_0 := v.Args[0]
 	// match: (VPABSB128 l:(VMOVDQUload128 {sym} [off] ptr mem))
@@ -61588,7 +64042,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPAND128 (VPMOVMToVec8x16 x) (VPMOVMToVec8x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x16 (KANDW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61600,7 +64054,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x16)
@@ -61612,7 +64066,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 (VPMOVMToVec16x8 x) (VPMOVMToVec16x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x8 (KANDB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61624,7 +64078,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x8)
@@ -61636,7 +64090,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 (VPMOVMToVec32x4 x) (VPMOVMToVec32x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x4 (KANDB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61648,7 +64102,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x4)
@@ -61660,7 +64114,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 (VPMOVMToVec64x2 x) (VPMOVMToVec64x2 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x2 (KANDB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61672,7 +64126,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x2)
@@ -61684,7 +64138,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPEQB128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec8x16 <types.TypeVec128> (VPCMPB128 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61695,7 +64149,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61710,7 +64164,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPEQW128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec16x8 <types.TypeVec128> (VPCMPW128 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61721,7 +64175,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61736,7 +64190,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPEQD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec32x4 <types.TypeVec128> (VPCMPD128 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61747,7 +64201,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61762,7 +64216,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPEQQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec64x2 <types.TypeVec128> (VPCMPQ128 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61773,7 +64227,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61788,7 +64242,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPGTB128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec8x16 <types.TypeVec128> (VPCMPB128 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61799,7 +64253,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61814,7 +64268,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPGTW128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec16x8 <types.TypeVec128> (VPCMPW128 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61825,7 +64279,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61840,7 +64294,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPGTD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec32x4 <types.TypeVec128> (VPCMPD128 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61851,7 +64305,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61866,7 +64320,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VPCMPGTQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec64x2 <types.TypeVec128> (VPCMPQ128 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61877,7 +64331,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61892,7 +64346,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VCMPPS128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec32x4 <types.TypeVec128> (VCMPPS128k [pred] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61904,7 +64358,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61919,7 +64373,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x c:(VCMPPD128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND128 x (VPMOVMToVec64x2 <types.TypeVec128> (VCMPPD128k [pred] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61931,7 +64385,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND128)
@@ -61946,7 +64400,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x (VPMOVMToVec8x16 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU8Masked128 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61955,7 +64409,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU8Masked128)
@@ -61965,7 +64419,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x (VPMOVMToVec16x8 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU16Masked128 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61974,7 +64428,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU16Masked128)
@@ -61984,7 +64438,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x (VPMOVMToVec32x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU32Masked128 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -61993,7 +64447,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked128)
@@ -62003,7 +64457,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND128 x (VPMOVMToVec64x2 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU64Masked128 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62012,7 +64466,7 @@ func rewriteValue_OpAMD64VPAND128(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked128)
@@ -62054,7 +64508,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPAND256 (VPMOVMToVec8x32 x) (VPMOVMToVec8x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x32 (KANDD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62066,7 +64520,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x32)
@@ -62078,7 +64532,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 (VPMOVMToVec16x16 x) (VPMOVMToVec16x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x16 (KANDW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62090,7 +64544,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x16)
@@ -62102,7 +64556,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 (VPMOVMToVec32x8 x) (VPMOVMToVec32x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x8 (KANDB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62114,7 +64568,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x8)
@@ -62126,7 +64580,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 (VPMOVMToVec64x4 x) (VPMOVMToVec64x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x4 (KANDB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62138,7 +64592,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x4)
@@ -62150,7 +64604,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPEQB256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec8x32 <types.TypeVec256> (VPCMPB256 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62161,7 +64615,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62176,7 +64630,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPEQW256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec16x16 <types.TypeVec256> (VPCMPW256 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62187,7 +64641,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62202,7 +64656,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPEQD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec32x8 <types.TypeVec256> (VPCMPD256 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62213,7 +64667,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62228,7 +64682,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPEQQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec64x4 <types.TypeVec256> (VPCMPQ256 [0] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62239,7 +64693,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62254,7 +64708,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPGTB256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec8x32 <types.TypeVec256> (VPCMPB256 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62265,7 +64719,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62280,7 +64734,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPGTW256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec16x16 <types.TypeVec256> (VPCMPW256 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62291,7 +64745,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62306,7 +64760,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPGTD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec32x8 <types.TypeVec256> (VPCMPD256 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62317,7 +64771,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62332,7 +64786,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VPCMPGTQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec64x4 <types.TypeVec256> (VPCMPQ256 [6] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62343,7 +64797,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			}
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62358,7 +64812,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VCMPPS256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec32x8 <types.TypeVec256> (VCMPPS256k [pred] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62370,7 +64824,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62385,7 +64839,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x c:(VCMPPD256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPAND256 x (VPMOVMToVec64x4 <types.TypeVec256> (VCMPPD256k [pred] p q)))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62397,7 +64851,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 			pred := ssa.AuxIntToUint8(c.AuxInt)
 			q := c.Args[1]
 			p := c.Args[0]
-			if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(c.Uses == 1 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPAND256)
@@ -62412,7 +64866,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x (VPMOVMToVec8x32 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU8Masked256 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62421,7 +64875,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU8Masked256)
@@ -62431,7 +64885,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x (VPMOVMToVec16x16 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU16Masked256 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62440,7 +64894,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU16Masked256)
@@ -62450,7 +64904,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x (VPMOVMToVec32x8 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU32Masked256 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62459,7 +64913,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU32Masked256)
@@ -62469,7 +64923,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPAND256 x (VPMOVMToVec64x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VMOVDQU64Masked256 x k)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62478,7 +64932,7 @@ func rewriteValue_OpAMD64VPAND256(v *ssa.Value) bool {
 				continue
 			}
 			k := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VMOVDQU64Masked256)
@@ -62520,7 +64974,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPANDD512 (VPMOVMToVec8x64 x) (VPMOVMToVec8x64 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x64 (KANDQ x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62532,7 +64986,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x64)
@@ -62544,7 +64998,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPANDD512 (VPMOVMToVec16x32 x) (VPMOVMToVec16x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x32 (KANDD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62556,7 +65010,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x32)
@@ -62568,7 +65022,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPANDD512 (VPMOVMToVec32x16 x) (VPMOVMToVec32x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x16 (KANDW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62580,7 +65034,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x16)
@@ -62592,7 +65046,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPANDD512 (VPMOVMToVec64x8 x) (VPMOVMToVec64x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x8 (KANDB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -62604,7 +65058,7 @@ func rewriteValue_OpAMD64VPANDD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x8)
@@ -62804,7 +65258,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPANDN128 (VPMOVMToVec8x16 x) (VPMOVMToVec8x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x16 (KANDNW y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec8x16 {
@@ -62815,7 +65269,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec8x16)
@@ -62825,7 +65279,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDN128 (VPMOVMToVec16x8 x) (VPMOVMToVec16x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x8 (KANDNB y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec16x8 {
@@ -62836,7 +65290,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec16x8)
@@ -62846,7 +65300,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDN128 (VPMOVMToVec32x4 x) (VPMOVMToVec32x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x4 (KANDNB y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec32x4 {
@@ -62857,7 +65311,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec32x4)
@@ -62867,7 +65321,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDN128 (VPMOVMToVec64x2 x) (VPMOVMToVec64x2 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x2 (KANDNB y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec64x2 {
@@ -62878,7 +65332,7 @@ func rewriteValue_OpAMD64VPANDN128(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec64x2)
@@ -62917,7 +65371,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPANDN256 (VPMOVMToVec8x32 x) (VPMOVMToVec8x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x32 (KANDND y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec8x32 {
@@ -62928,7 +65382,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec8x32)
@@ -62938,7 +65392,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDN256 (VPMOVMToVec16x16 x) (VPMOVMToVec16x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x16 (KANDNW y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec16x16 {
@@ -62949,7 +65403,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec16x16)
@@ -62959,7 +65413,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDN256 (VPMOVMToVec32x8 x) (VPMOVMToVec32x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x8 (KANDNB y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec32x8 {
@@ -62970,7 +65424,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec32x8)
@@ -62980,7 +65434,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDN256 (VPMOVMToVec64x4 x) (VPMOVMToVec64x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x4 (KANDNB y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec64x4 {
@@ -62991,7 +65445,7 @@ func rewriteValue_OpAMD64VPANDN256(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec64x4)
@@ -63030,7 +65484,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPANDND512 (VPMOVMToVec8x64 x) (VPMOVMToVec8x64 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x64 (KANDNQ y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec8x64 {
@@ -63041,7 +65495,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec8x64)
@@ -63051,7 +65505,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDND512 (VPMOVMToVec16x32 x) (VPMOVMToVec16x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x32 (KANDND y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec16x32 {
@@ -63062,7 +65516,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec16x32)
@@ -63072,7 +65526,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDND512 (VPMOVMToVec32x16 x) (VPMOVMToVec32x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x16 (KANDNW y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec32x16 {
@@ -63083,7 +65537,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec32x16)
@@ -63093,7 +65547,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPANDND512 (VPMOVMToVec64x8 x) (VPMOVMToVec64x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x8 (KANDNB y x))
 	for {
 		if v_0.Op != ssaop.OpAMD64VPMOVMToVec64x8 {
@@ -63104,7 +65558,7 @@ func rewriteValue_OpAMD64VPANDND512(v *ssa.Value) bool {
 			break
 		}
 		y := v_1.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPMOVMToVec64x8)
@@ -69651,7 +72105,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPBLENDVB128 x y c:(VPCMPEQB128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMBMasked128 x y (VPCMPB128 [0] p q))
 	for {
 		x := v_0
@@ -69662,7 +72116,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMBMasked128)
@@ -69673,7 +72127,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPEQW128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMWMasked128 x y (VPCMPW128 [0] p q))
 	for {
 		x := v_0
@@ -69684,7 +72138,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMWMasked128)
@@ -69695,7 +72149,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPEQD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y (VPCMPD128 [0] p q))
 	for {
 		x := v_0
@@ -69706,7 +72160,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -69717,7 +72171,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPEQQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y (VPCMPQ128 [0] p q))
 	for {
 		x := v_0
@@ -69728,7 +72182,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -69739,7 +72193,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPGTB128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMBMasked128 x y (VPCMPB128 [6] p q))
 	for {
 		x := v_0
@@ -69750,7 +72204,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMBMasked128)
@@ -69761,7 +72215,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPGTW128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMWMasked128 x y (VPCMPW128 [6] p q))
 	for {
 		x := v_0
@@ -69772,7 +72226,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMWMasked128)
@@ -69783,7 +72237,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPGTD128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y (VPCMPD128 [6] p q))
 	for {
 		x := v_0
@@ -69794,7 +72248,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -69805,7 +72259,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VPCMPGTQ128 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y (VPCMPQ128 [6] p q))
 	for {
 		x := v_0
@@ -69816,7 +72270,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -69827,7 +72281,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VCMPPS128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y (VCMPPS128k [pred] p q))
 	for {
 		x := v_0
@@ -69839,7 +72293,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -69850,7 +72304,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y c:(VCMPPD128 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y (VCMPPD128k [pred] p q))
 	for {
 		x := v_0
@@ -69862,7 +72316,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -69873,7 +72327,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y (VPMOVMToVec8x16 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMBMasked128 x y k)
 	for {
 		x := v_0
@@ -69882,7 +72336,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMBMasked128)
@@ -69890,7 +72344,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y (VPMOVMToVec16x8 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMWMasked128 x y k)
 	for {
 		x := v_0
@@ -69899,7 +72353,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMWMasked128)
@@ -69907,7 +72361,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y (VPMOVMToVec32x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMDMasked128 x y k)
 	for {
 		x := v_0
@@ -69916,7 +72370,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked128)
@@ -69924,7 +72378,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB128 x y (VPMOVMToVec64x2 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMQMasked128 x y k)
 	for {
 		x := v_0
@@ -69933,7 +72387,7 @@ func rewriteValue_OpAMD64VPBLENDVB128(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked128)
@@ -69949,7 +72403,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPBLENDVB256 x y c:(VPCMPEQB256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMBMasked256 x y (VPCMPB256 [0] p q))
 	for {
 		x := v_0
@@ -69960,7 +72414,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMBMasked256)
@@ -69971,7 +72425,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPEQW256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMWMasked256 x y (VPCMPW256 [0] p q))
 	for {
 		x := v_0
@@ -69982,7 +72436,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMWMasked256)
@@ -69993,7 +72447,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPEQD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y (VPCMPD256 [0] p q))
 	for {
 		x := v_0
@@ -70004,7 +72458,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -70015,7 +72469,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPEQQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y (VPCMPQ256 [0] p q))
 	for {
 		x := v_0
@@ -70026,7 +72480,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -70037,7 +72491,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPGTB256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMBMasked256 x y (VPCMPB256 [6] p q))
 	for {
 		x := v_0
@@ -70048,7 +72502,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMBMasked256)
@@ -70059,7 +72513,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPGTW256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMWMasked256 x y (VPCMPW256 [6] p q))
 	for {
 		x := v_0
@@ -70070,7 +72524,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMWMasked256)
@@ -70081,7 +72535,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPGTD256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y (VPCMPD256 [6] p q))
 	for {
 		x := v_0
@@ -70092,7 +72546,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -70103,7 +72557,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VPCMPGTQ256 p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y (VPCMPQ256 [6] p q))
 	for {
 		x := v_0
@@ -70114,7 +72568,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		}
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -70125,7 +72579,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VCMPPS256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y (VCMPPS256k [pred] p q))
 	for {
 		x := v_0
@@ -70137,7 +72591,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -70148,7 +72602,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y c:(VCMPPD256 [pred] p q))
-	// cond: c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: c.Uses == 1 && hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y (VCMPPD256k [pred] p q))
 	for {
 		x := v_0
@@ -70160,7 +72614,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		pred := ssa.AuxIntToUint8(c.AuxInt)
 		q := c.Args[1]
 		p := c.Args[0]
-		if !(c.Uses == 1 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(c.Uses == 1 && hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -70171,7 +72625,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y (VPMOVMToVec8x32 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMBMasked256 x y k)
 	for {
 		x := v_0
@@ -70180,7 +72634,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMBMasked256)
@@ -70188,7 +72642,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y (VPMOVMToVec16x16 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMWMasked256 x y k)
 	for {
 		x := v_0
@@ -70197,7 +72651,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMWMasked256)
@@ -70205,7 +72659,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y (VPMOVMToVec32x8 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMDMasked256 x y k)
 	for {
 		x := v_0
@@ -70214,7 +72668,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMDMasked256)
@@ -70222,7 +72676,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 		return true
 	}
 	// match: (VPBLENDVB256 x y (VPMOVMToVec64x4 k))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPBLENDMQMasked256 x y k)
 	for {
 		x := v_0
@@ -70231,7 +72685,7 @@ func rewriteValue_OpAMD64VPBLENDVB256(v *ssa.Value) bool {
 			break
 		}
 		k := v_2.Args[0]
-		if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+		if !(hasAVX512(v)) {
 			break
 		}
 		v.Reset(ssaop.OpAMD64VPBLENDMQMasked256)
@@ -71252,7 +73706,7 @@ func rewriteValue_OpAMD64VPCMPEQB128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQB128 (VPMOVMToVec8x16 x) (VPMOVMToVec8x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x16 (KXNORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71264,7 +73718,7 @@ func rewriteValue_OpAMD64VPCMPEQB128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x16)
@@ -71308,7 +73762,7 @@ func rewriteValue_OpAMD64VPCMPEQB256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQB256 (VPMOVMToVec8x32 x) (VPMOVMToVec8x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x32 (KXNORD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71320,7 +73774,7 @@ func rewriteValue_OpAMD64VPCMPEQB256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x32)
@@ -71362,7 +73816,7 @@ func rewriteValue_OpAMD64VPCMPEQB512(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (VPCMPEQB512 (VPMOVMToVec8x64 x) (VPMOVMToVec8x64 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (KXNORQ x y)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71374,7 +73828,7 @@ func rewriteValue_OpAMD64VPCMPEQB512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64KXNORQ)
@@ -71391,7 +73845,7 @@ func rewriteValue_OpAMD64VPCMPEQD128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQD128 (VPMOVMToVec32x4 x) (VPMOVMToVec32x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x4 (KXNORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71403,7 +73857,7 @@ func rewriteValue_OpAMD64VPCMPEQD128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x4)
@@ -71447,7 +73901,7 @@ func rewriteValue_OpAMD64VPCMPEQD256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQD256 (VPMOVMToVec32x8 x) (VPMOVMToVec32x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x8 (KXNORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71459,7 +73913,7 @@ func rewriteValue_OpAMD64VPCMPEQD256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x8)
@@ -71501,7 +73955,7 @@ func rewriteValue_OpAMD64VPCMPEQD512(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (VPCMPEQD512 (VPMOVMToVec32x16 x) (VPMOVMToVec32x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (KXNORW x y)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71513,7 +73967,7 @@ func rewriteValue_OpAMD64VPCMPEQD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64KXNORW)
@@ -71555,7 +74009,7 @@ func rewriteValue_OpAMD64VPCMPEQQ128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQQ128 (VPMOVMToVec64x2 x) (VPMOVMToVec64x2 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x2 (KXNORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71567,7 +74021,7 @@ func rewriteValue_OpAMD64VPCMPEQQ128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x2)
@@ -71611,7 +74065,7 @@ func rewriteValue_OpAMD64VPCMPEQQ256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQQ256 (VPMOVMToVec64x4 x) (VPMOVMToVec64x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x4 (KXNORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71623,7 +74077,7 @@ func rewriteValue_OpAMD64VPCMPEQQ256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x4)
@@ -71665,7 +74119,7 @@ func rewriteValue_OpAMD64VPCMPEQQ512(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (VPCMPEQQ512 (VPMOVMToVec64x8 x) (VPMOVMToVec64x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (KXNORB x y)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71677,7 +74131,7 @@ func rewriteValue_OpAMD64VPCMPEQQ512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64KXNORB)
@@ -71719,7 +74173,7 @@ func rewriteValue_OpAMD64VPCMPEQW128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQW128 (VPMOVMToVec16x8 x) (VPMOVMToVec16x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x8 (KXNORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71731,7 +74185,7 @@ func rewriteValue_OpAMD64VPCMPEQW128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x8)
@@ -71775,7 +74229,7 @@ func rewriteValue_OpAMD64VPCMPEQW256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPCMPEQW256 (VPMOVMToVec16x16 x) (VPMOVMToVec16x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x16 (KXNORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71787,7 +74241,7 @@ func rewriteValue_OpAMD64VPCMPEQW256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x16)
@@ -71829,7 +74283,7 @@ func rewriteValue_OpAMD64VPCMPEQW512(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (VPCMPEQW512 (VPMOVMToVec16x32 x) (VPMOVMToVec16x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (KXNORD x y)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -71841,7 +74295,7 @@ func rewriteValue_OpAMD64VPCMPEQW512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64KXNORD)
@@ -75014,6 +77468,31 @@ func rewriteValue_OpAMD64VPHADDW256(v *ssa.Value) bool {
 	}
 	return false
 }
+func rewriteValue_OpAMD64VPHMINPOSUW128(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (VPHMINPOSUW128 l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VPHMINPOSUW128load {sym} [off] ptr mem)
+	for {
+		l := v_0
+		if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+			break
+		}
+		off := ssa.AuxIntToInt32(l.AuxInt)
+		sym := ssa.AuxToSym(l.Aux)
+		mem := l.Args[1]
+		ptr := l.Args[0]
+		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VPHMINPOSUW128load)
+		v.AuxInt = ssa.Int32ToAuxInt(off)
+		v.Aux = ssa.SymToAux(sym)
+		v.AddArg2(ptr, mem)
+		return true
+	}
+	return false
+}
 func rewriteValue_OpAMD64VPHSUBD128(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
@@ -75681,23 +78160,26 @@ func rewriteValue_OpAMD64VPMADDWD128(v *ssa.Value) bool {
 	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
 	// result: (VPMADDWD128load {sym} [off] x ptr mem)
 	for {
-		x := v_0
-		l := v_1
-		if l.Op != ssaop.OpAMD64VMOVDQUload128 {
-			break
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VPMADDWD128load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
 		}
-		off := ssa.AuxIntToInt32(l.AuxInt)
-		sym := ssa.AuxToSym(l.Aux)
-		mem := l.Args[1]
-		ptr := l.Args[0]
-		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
-			break
-		}
-		v.Reset(ssaop.OpAMD64VPMADDWD128load)
-		v.AuxInt = ssa.Int32ToAuxInt(off)
-		v.Aux = ssa.SymToAux(sym)
-		v.AddArg3(x, ptr, mem)
-		return true
+		break
 	}
 	return false
 }
@@ -75708,23 +78190,26 @@ func rewriteValue_OpAMD64VPMADDWD256(v *ssa.Value) bool {
 	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
 	// result: (VPMADDWD256load {sym} [off] x ptr mem)
 	for {
-		x := v_0
-		l := v_1
-		if l.Op != ssaop.OpAMD64VMOVDQUload256 {
-			break
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VPMADDWD256load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
 		}
-		off := ssa.AuxIntToInt32(l.AuxInt)
-		sym := ssa.AuxToSym(l.Aux)
-		mem := l.Args[1]
-		ptr := l.Args[0]
-		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
-			break
-		}
-		v.Reset(ssaop.OpAMD64VPMADDWD256load)
-		v.AuxInt = ssa.Int32ToAuxInt(off)
-		v.Aux = ssa.SymToAux(sym)
-		v.AddArg3(x, ptr, mem)
-		return true
+		break
 	}
 	return false
 }
@@ -75736,24 +78221,27 @@ func rewriteValue_OpAMD64VPMADDWDMasked128(v *ssa.Value) bool {
 	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
 	// result: (VPMADDWDMasked128load {sym} [off] x ptr mask mem)
 	for {
-		x := v_0
-		l := v_1
-		if l.Op != ssaop.OpAMD64VMOVDQUload128 {
-			break
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			mask := v_2
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VPMADDWDMasked128load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg4(x, ptr, mask, mem)
+			return true
 		}
-		off := ssa.AuxIntToInt32(l.AuxInt)
-		sym := ssa.AuxToSym(l.Aux)
-		mem := l.Args[1]
-		ptr := l.Args[0]
-		mask := v_2
-		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
-			break
-		}
-		v.Reset(ssaop.OpAMD64VPMADDWDMasked128load)
-		v.AuxInt = ssa.Int32ToAuxInt(off)
-		v.Aux = ssa.SymToAux(sym)
-		v.AddArg4(x, ptr, mask, mem)
-		return true
+		break
 	}
 	return false
 }
@@ -75765,24 +78253,27 @@ func rewriteValue_OpAMD64VPMADDWDMasked256(v *ssa.Value) bool {
 	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
 	// result: (VPMADDWDMasked256load {sym} [off] x ptr mask mem)
 	for {
-		x := v_0
-		l := v_1
-		if l.Op != ssaop.OpAMD64VMOVDQUload256 {
-			break
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			mask := v_2
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VPMADDWDMasked256load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg4(x, ptr, mask, mem)
+			return true
 		}
-		off := ssa.AuxIntToInt32(l.AuxInt)
-		sym := ssa.AuxToSym(l.Aux)
-		mem := l.Args[1]
-		ptr := l.Args[0]
-		mask := v_2
-		if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
-			break
-		}
-		v.Reset(ssaop.OpAMD64VPMADDWDMasked256load)
-		v.AuxInt = ssa.Int32ToAuxInt(off)
-		v.Aux = ssa.SymToAux(sym)
-		v.AddArg4(x, ptr, mask, mem)
-		return true
+		break
 	}
 	return false
 }
@@ -79829,7 +82320,11 @@ func rewriteValue_OpAMD64VPMOVVec16x16ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79843,7 +82338,11 @@ func rewriteValue_OpAMD64VPMOVVec16x32ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79857,7 +82356,11 @@ func rewriteValue_OpAMD64VPMOVVec16x8ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79871,7 +82374,11 @@ func rewriteValue_OpAMD64VPMOVVec32x16ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79885,7 +82392,11 @@ func rewriteValue_OpAMD64VPMOVVec32x4ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79899,7 +82410,11 @@ func rewriteValue_OpAMD64VPMOVVec32x8ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79913,7 +82428,11 @@ func rewriteValue_OpAMD64VPMOVVec64x2ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79927,7 +82446,11 @@ func rewriteValue_OpAMD64VPMOVVec64x4ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79941,7 +82464,11 @@ func rewriteValue_OpAMD64VPMOVVec64x8ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79955,7 +82482,11 @@ func rewriteValue_OpAMD64VPMOVVec8x16ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79969,7 +82500,11 @@ func rewriteValue_OpAMD64VPMOVVec8x32ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -79983,7 +82518,11 @@ func rewriteValue_OpAMD64VPMOVVec8x64ToM(v *ssa.Value) bool {
 			break
 		}
 		x := v_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -83233,7 +85772,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR128 (VPMOVMToVec8x16 x) (VPMOVMToVec8x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x16 (KORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83245,7 +85784,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x16)
@@ -83257,7 +85796,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR128 (VPMOVMToVec16x8 x) (VPMOVMToVec16x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x8 (KORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83269,7 +85808,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x8)
@@ -83281,7 +85820,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR128 (VPMOVMToVec32x4 x) (VPMOVMToVec32x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x4 (KORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83293,7 +85832,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x4)
@@ -83305,7 +85844,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR128 (VPMOVMToVec64x2 x) (VPMOVMToVec64x2 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x2 (KORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83317,7 +85856,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x2)
@@ -83329,7 +85868,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR128 (VPSRLQ128 x s) (VPSLLQ128 (VPCMPGTQ128 (Zero128) x) (NEGQ (ADDQconst [-64] s))))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPSRAQ128 x s)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83356,7 +85895,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 				continue
 			}
 			v_1_1_0 := v_1_1.Args[0]
-			if v_1_1_0.Op != ssaop.OpAMD64ADDQconst || ssa.AuxIntToInt32(v_1_1_0.AuxInt) != -64 || s != v_1_1_0.Args[0] || !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if v_1_1_0.Op != ssaop.OpAMD64ADDQconst || ssa.AuxIntToInt32(v_1_1_0.AuxInt) != -64 || s != v_1_1_0.Args[0] || !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPSRAQ128)
@@ -83366,7 +85905,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR128 (VPSRLQ128const [c] x) (VPSLLQ128const [d] (VPCMPGTQ128 (Zero128) x)))
-	// cond: int(c)+int(d) == 64 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: int(c)+int(d) == 64 && hasAVX512(v)
 	// result: (VPSRAQ128const [c] x)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83385,7 +85924,7 @@ func rewriteValue_OpAMD64VPOR128(v *ssa.Value) bool {
 			}
 			_ = v_1_0.Args[1]
 			v_1_0_0 := v_1_0.Args[0]
-			if v_1_0_0.Op != ssaop.OpAMD64Zero128 || x != v_1_0.Args[1] || !(int(c)+int(d) == 64 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if v_1_0_0.Op != ssaop.OpAMD64Zero128 || x != v_1_0.Args[1] || !(int(c)+int(d) == 64 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPSRAQ128const)
@@ -83472,7 +86011,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR256 (VPMOVMToVec8x32 x) (VPMOVMToVec8x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x32 (KORD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83484,7 +86023,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x32)
@@ -83496,7 +86035,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR256 (VPMOVMToVec16x16 x) (VPMOVMToVec16x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x16 (KORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83508,7 +86047,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x16)
@@ -83520,7 +86059,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR256 (VPMOVMToVec32x8 x) (VPMOVMToVec32x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x8 (KORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83532,7 +86071,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x8)
@@ -83544,7 +86083,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR256 (VPMOVMToVec64x4 x) (VPMOVMToVec64x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x4 (KORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83556,7 +86095,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x4)
@@ -83568,7 +86107,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR256 (VPSRLQ256 x s) (VPSLLQ256 (VPCMPGTQ256 (Zero256) x) (NEGQ (ADDQconst [-64] s))))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPSRAQ256 x s)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83595,7 +86134,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 				continue
 			}
 			v_1_1_0 := v_1_1.Args[0]
-			if v_1_1_0.Op != ssaop.OpAMD64ADDQconst || ssa.AuxIntToInt32(v_1_1_0.AuxInt) != -64 || s != v_1_1_0.Args[0] || !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if v_1_1_0.Op != ssaop.OpAMD64ADDQconst || ssa.AuxIntToInt32(v_1_1_0.AuxInt) != -64 || s != v_1_1_0.Args[0] || !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPSRAQ256)
@@ -83605,7 +86144,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPOR256 (VPSRLQ256const [c] x) (VPSLLQ256const [d] (VPCMPGTQ256 (Zero256) x)))
-	// cond: int(c)+int(d) == 64 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: int(c)+int(d) == 64 && hasAVX512(v)
 	// result: (VPSRAQ256const [c] x)
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83624,7 +86163,7 @@ func rewriteValue_OpAMD64VPOR256(v *ssa.Value) bool {
 			}
 			_ = v_1_0.Args[1]
 			v_1_0_0 := v_1_0.Args[0]
-			if v_1_0_0.Op != ssaop.OpAMD64Zero256 || x != v_1_0.Args[1] || !(int(c)+int(d) == 64 && v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if v_1_0_0.Op != ssaop.OpAMD64Zero256 || x != v_1_0.Args[1] || !(int(c)+int(d) == 64 && hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPSRAQ256const)
@@ -83731,7 +86270,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPORD512 (VPMOVMToVec8x64 x) (VPMOVMToVec8x64 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x64 (KORQ x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83743,7 +86282,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x64)
@@ -83755,7 +86294,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPORD512 (VPMOVMToVec16x32 x) (VPMOVMToVec16x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x32 (KORD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83767,7 +86306,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x32)
@@ -83779,7 +86318,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPORD512 (VPMOVMToVec32x16 x) (VPMOVMToVec32x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x16 (KORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83791,7 +86330,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x16)
@@ -83803,7 +86342,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPORD512 (VPMOVMToVec64x8 x) (VPMOVMToVec64x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x8 (KORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -83815,7 +86354,7 @@ func rewriteValue_OpAMD64VPORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x8)
@@ -88018,7 +90557,11 @@ func rewriteValue_OpAMD64VPSLLD128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -88052,7 +90595,11 @@ func rewriteValue_OpAMD64VPSLLD256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -88086,7 +90633,11 @@ func rewriteValue_OpAMD64VPSLLD512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSLLD512const [c] l:(VMOVDQUload512 {sym} [off] ptr mem))
@@ -88391,7 +90942,11 @@ func rewriteValue_OpAMD64VPSLLQ128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -88425,7 +90980,11 @@ func rewriteValue_OpAMD64VPSLLQ256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -88459,7 +91018,11 @@ func rewriteValue_OpAMD64VPSLLQ512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSLLQ512const [c] l:(VMOVDQUload512 {sym} [off] ptr mem))
@@ -89212,7 +91775,11 @@ func rewriteValue_OpAMD64VPSLLW128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -89246,7 +91813,11 @@ func rewriteValue_OpAMD64VPSLLW256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -89280,7 +91851,11 @@ func rewriteValue_OpAMD64VPSLLW512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -89540,7 +92115,11 @@ func rewriteValue_OpAMD64VPSRAD128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -89574,7 +92153,11 @@ func rewriteValue_OpAMD64VPSRAD256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -89608,7 +92191,11 @@ func rewriteValue_OpAMD64VPSRAD512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSRAD512const [c] l:(VMOVDQUload512 {sym} [off] ptr mem))
@@ -89934,7 +92521,11 @@ func rewriteValue_OpAMD64VPSRAQ128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSRAQ128const [c] l:(VMOVDQUload128 {sym} [off] ptr mem))
@@ -90011,7 +92602,11 @@ func rewriteValue_OpAMD64VPSRAQ256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSRAQ256const [c] l:(VMOVDQUload256 {sym} [off] ptr mem))
@@ -90067,7 +92662,11 @@ func rewriteValue_OpAMD64VPSRAQ512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSRAQ512const [c] l:(VMOVDQUload512 {sym} [off] ptr mem))
@@ -90820,7 +93419,11 @@ func rewriteValue_OpAMD64VPSRAW128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -90854,7 +93457,11 @@ func rewriteValue_OpAMD64VPSRAW256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -90888,7 +93495,11 @@ func rewriteValue_OpAMD64VPSRAW512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -91148,7 +93759,11 @@ func rewriteValue_OpAMD64VPSRLD128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -91182,7 +93797,11 @@ func rewriteValue_OpAMD64VPSRLD256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -91216,7 +93835,11 @@ func rewriteValue_OpAMD64VPSRLD512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSRLD512const [c] l:(VMOVDQUload512 {sym} [off] ptr mem))
@@ -91521,7 +94144,11 @@ func rewriteValue_OpAMD64VPSRLQ128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -91555,7 +94182,11 @@ func rewriteValue_OpAMD64VPSRLQ256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -91589,7 +94220,11 @@ func rewriteValue_OpAMD64VPSRLQ512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (VPSRLQ512const [c] l:(VMOVDQUload512 {sym} [off] ptr mem))
@@ -92342,7 +94977,11 @@ func rewriteValue_OpAMD64VPSRLW128const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -92376,7 +95015,11 @@ func rewriteValue_OpAMD64VPSRLW256const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -92410,7 +95053,11 @@ func rewriteValue_OpAMD64VPSRLW512const(v *ssa.Value) bool {
 		if !(a == 0) {
 			break
 		}
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	return false
@@ -92925,7 +95572,7 @@ func rewriteValue_OpAMD64VPSUBQ128(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (VPSUBQ128 (VPXOR128 x m:(VPCMPGTQ128 (Zero128) x)) m)
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPABSQ128 x)
 	for {
 		if v_0.Op != ssaop.OpAMD64VPXOR128 {
@@ -92942,7 +95589,7 @@ func rewriteValue_OpAMD64VPSUBQ128(v *ssa.Value) bool {
 			}
 			_ = m.Args[1]
 			m_0 := m.Args[0]
-			if m_0.Op != ssaop.OpAMD64Zero128 || x != m.Args[1] || m != v_1 || !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if m_0.Op != ssaop.OpAMD64Zero128 || x != m.Args[1] || m != v_1 || !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPABSQ128)
@@ -92979,7 +95626,7 @@ func rewriteValue_OpAMD64VPSUBQ256(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (VPSUBQ256 (VPXOR256 x m:(VPCMPGTQ256 (Zero256) x)) m)
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPABSQ256 x)
 	for {
 		if v_0.Op != ssaop.OpAMD64VPXOR256 {
@@ -92996,7 +95643,7 @@ func rewriteValue_OpAMD64VPSUBQ256(v *ssa.Value) bool {
 			}
 			_ = m.Args[1]
 			m_0 := m.Args[0]
-			if m_0.Op != ssaop.OpAMD64Zero256 || x != m.Args[1] || m != v_1 || !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if m_0.Op != ssaop.OpAMD64Zero256 || x != m.Args[1] || m != v_1 || !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPABSQ256)
@@ -94429,7 +97076,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPXOR128 (VPMOVMToVec8x16 x) (VPMOVMToVec8x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x16 (KXORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94441,7 +97088,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x16)
@@ -94453,7 +97100,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXOR128 (VPMOVMToVec16x8 x) (VPMOVMToVec16x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x8 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94465,7 +97112,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x8)
@@ -94477,7 +97124,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXOR128 (VPMOVMToVec32x4 x) (VPMOVMToVec32x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x4 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94489,7 +97136,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x4)
@@ -94501,7 +97148,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXOR128 (VPMOVMToVec64x2 x) (VPMOVMToVec64x2 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x2 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94513,7 +97160,7 @@ func rewriteValue_OpAMD64VPXOR128(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x2)
@@ -94557,7 +97204,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPXOR256 (VPMOVMToVec8x32 x) (VPMOVMToVec8x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x32 (KXORD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94569,7 +97216,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x32)
@@ -94581,7 +97228,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXOR256 (VPMOVMToVec16x16 x) (VPMOVMToVec16x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x16 (KXORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94593,7 +97240,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x16)
@@ -94605,7 +97252,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXOR256 (VPMOVMToVec32x8 x) (VPMOVMToVec32x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x8 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94617,7 +97264,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x8)
@@ -94629,7 +97276,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXOR256 (VPMOVMToVec64x4 x) (VPMOVMToVec64x4 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x4 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94641,7 +97288,7 @@ func rewriteValue_OpAMD64VPXOR256(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x4)
@@ -94685,7 +97332,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPXORD512 (VPMOVMToVec8x64 x) (VPMOVMToVec8x64 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec8x64 (KXORQ x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94697,7 +97344,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec8x64)
@@ -94709,7 +97356,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXORD512 (VPMOVMToVec16x32 x) (VPMOVMToVec16x32 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec16x32 (KXORD x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94721,7 +97368,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec16x32)
@@ -94733,7 +97380,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXORD512 (VPMOVMToVec32x16 x) (VPMOVMToVec32x16 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec32x16 (KXORW x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94745,7 +97392,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec32x16)
@@ -94757,7 +97404,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 		break
 	}
 	// match: (VPXORD512 (VPMOVMToVec64x8 x) (VPMOVMToVec64x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x8 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94769,7 +97416,7 @@ func rewriteValue_OpAMD64VPXORD512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x8)
@@ -94909,7 +97556,7 @@ func rewriteValue_OpAMD64VPXORQ512(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (VPXORQ512 (VPMOVMToVec64x8 x) (VPMOVMToVec64x8 y))
-	// cond: v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)
+	// cond: hasAVX512(v)
 	// result: (VPMOVMToVec64x8 (KXORB x y))
 	for {
 		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
@@ -94921,7 +97568,7 @@ func rewriteValue_OpAMD64VPXORQ512(v *ssa.Value) bool {
 				continue
 			}
 			y := v_1.Args[0]
-			if !(v.Block.CPUfeatures.HasFeature(ssa.CPUavx512)) {
+			if !(hasAVX512(v)) {
 				continue
 			}
 			v.Reset(ssaop.OpAMD64VPMOVMToVec64x8)
@@ -97583,6 +100230,126 @@ func rewriteValue_OpAMD64VSUBPSMasked512(v *ssa.Value) bool {
 	}
 	return false
 }
+func rewriteValue_OpAMD64VXORPD128(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VXORPD128 x l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VXORPD128load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VXORPD128load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
+func rewriteValue_OpAMD64VXORPD256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VXORPD256 x l:(VMOVDQUload256 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VXORPD256load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VXORPD256load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
+func rewriteValue_OpAMD64VXORPS128(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VXORPS128 x l:(VMOVDQUload128 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VXORPS128load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload128 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VXORPS128load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
+func rewriteValue_OpAMD64VXORPS256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (VXORPS256 x l:(VMOVDQUload256 {sym} [off] ptr mem))
+	// cond: ssa.CanMergeLoad(v, l) && ssa.Clobber(l)
+	// result: (VXORPS256load {sym} [off] x ptr mem)
+	for {
+		for _i0 := 0; _i0 <= 1; _i0, v_0, v_1 = _i0+1, v_1, v_0 {
+			x := v_0
+			l := v_1
+			if l.Op != ssaop.OpAMD64VMOVDQUload256 {
+				continue
+			}
+			off := ssa.AuxIntToInt32(l.AuxInt)
+			sym := ssa.AuxToSym(l.Aux)
+			mem := l.Args[1]
+			ptr := l.Args[0]
+			if !(ssa.CanMergeLoad(v, l) && ssa.Clobber(l)) {
+				continue
+			}
+			v.Reset(ssaop.OpAMD64VXORPS256load)
+			v.AuxInt = ssa.Int32ToAuxInt(off)
+			v.Aux = ssa.SymToAux(sym)
+			v.AddArg3(x, ptr, mem)
+			return true
+		}
+		break
+	}
+	return false
+}
 func rewriteValue_OpAMD64XADDLlock(v *ssa.Value) bool {
 	v_2 := v.Args[2]
 	v_1 := v.Args[1]
@@ -98007,13 +100774,36 @@ func rewriteValue_OpAMD64XORLconst(v *ssa.Value) bool {
 		return true
 	}
 	// match: (XORLconst [0] x)
+	// cond: v.Type.Size() <= 4
 	// result: x
 	for {
 		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		if !(v.Type.Size() <= 4) {
+			break
+		}
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
+		return true
+	}
+	// match: (XORLconst [0] x)
+	// cond: v.Type.Size() > 4
+	// result: (MOVLQZX x)
+	for {
+		if ssa.AuxIntToInt32(v.AuxInt) != 0 {
+			break
+		}
+		x := v_0
+		if !(v.Type.Size() > 4) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64MOVLQZX)
+		v.AddArg(x)
 		return true
 	}
 	// match: (XORLconst [c] (MOVLconst [d]))
@@ -98340,7 +101130,11 @@ func rewriteValue_OpAMD64XORQconst(v *ssa.Value) bool {
 			break
 		}
 		x := v_0
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (XORQconst [c] (MOVQconst [d]))
@@ -98587,6 +101381,383 @@ func rewriteValue_OpAddr(v *ssa.Value) bool {
 		v.Reset(ssaop.OpAMD64LEAQ)
 		v.Aux = ssa.SymToAux(sym)
 		v.AddArg(base)
+		return true
+	}
+}
+func rewriteValue_OpAndMask256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndMask256 x y)
+	// cond: hasAVX2(v)
+	// result: (VPAND256 x y)
+	for {
+		x := v_0
+		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VPAND256)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (AndMask256 x y)
+	// result: (VANDPS256 x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VANDPS256)
+		v.AddArg2(x, y)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt16x16(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt16x16 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt16x32(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt16x32 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt16x8(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt16x8 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt32x16(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt32x16 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt32x4(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt32x4 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt32x8(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt32x8 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt64x2(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt64x2 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt64x4(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt64x4 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt64x8(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt64x8 x y)
+	// result: (VPANDNQ512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDNQ512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt8x16(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt8x16 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt8x32(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt8x32 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotInt8x64(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotInt8x64 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotMask256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotMask256 x y)
+	// cond: hasAVX2(v)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+	// match: (AndNotMask256 x y)
+	// result: (VANDNPS256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VANDNPS256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotMask512(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotMask512 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint16x16(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint16x16 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint16x32(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint16x32 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint16x8(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint16x8 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint32x16(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint32x16 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint32x4(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint32x4 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint32x8(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint32x8 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint64x2(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint64x2 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint64x4(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint64x4 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint64x8(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint64x8 x y)
+	// result: (VPANDNQ512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDNQ512)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint8x16(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint8x16 x y)
+	// result: (VPANDN128 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN128)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint8x32(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint8x32 x y)
+	// result: (VPANDN256 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDN256)
+		v.AddArg2(y, x)
+		return true
+	}
+}
+func rewriteValue_OpAndNotUint8x64(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (AndNotUint8x64 x y)
+	// result: (VPANDND512 y x)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VPANDND512)
+		v.AddArg2(y, x)
 		return true
 	}
 }
@@ -98978,7 +102149,7 @@ func rewriteValue_OpBitLen16(v *ssa.Value) bool {
 	}
 	// match: (BitLen16 <t> x)
 	// cond: buildcfg.GOAMD64 >= 3
-	// result: (NEGQ (ADDQconst <t> [-32] (LZCNTL (MOVWQZX <x.Type> x))))
+	// result: (NEGQ (ADDQconst <t> [-32] (LZCNTL <t> (MOVWQZX <x.Type> x))))
 	for {
 		t := v.Type
 		x := v_0
@@ -98988,7 +102159,7 @@ func rewriteValue_OpBitLen16(v *ssa.Value) bool {
 		v.Reset(ssaop.OpAMD64NEGQ)
 		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64ADDQconst, t)
 		v0.AuxInt = ssa.Int32ToAuxInt(-32)
-		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64LZCNTL, typ.UInt32)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64LZCNTL, t)
 		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVWQZX, x.Type)
 		v2.AddArg(x)
 		v1.AddArg(v2)
@@ -99021,7 +102192,7 @@ func rewriteValue_OpBitLen32(v *ssa.Value) bool {
 	}
 	// match: (BitLen32 <t> x)
 	// cond: buildcfg.GOAMD64 >= 3
-	// result: (NEGQ (ADDQconst <t> [-32] (LZCNTL x)))
+	// result: (NEGQ (ADDQconst <t> [-32] (LZCNTL <t> x)))
 	for {
 		t := v.Type
 		x := v_0
@@ -99031,7 +102202,7 @@ func rewriteValue_OpBitLen32(v *ssa.Value) bool {
 		v.Reset(ssaop.OpAMD64NEGQ)
 		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64ADDQconst, t)
 		v0.AuxInt = ssa.Int32ToAuxInt(-32)
-		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64LZCNTL, typ.UInt32)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64LZCNTL, t)
 		v1.AddArg(x)
 		v0.AddArg(v1)
 		v.AddArg(v0)
@@ -99103,7 +102274,7 @@ func rewriteValue_OpBitLen8(v *ssa.Value) bool {
 	}
 	// match: (BitLen8 <t> x)
 	// cond: buildcfg.GOAMD64 >= 3
-	// result: (NEGQ (ADDQconst <t> [-32] (LZCNTL (MOVBQZX <x.Type> x))))
+	// result: (NEGQ (ADDQconst <t> [-32] (LZCNTL <t> (MOVBQZX <x.Type> x))))
 	for {
 		t := v.Type
 		x := v_0
@@ -99113,7 +102284,7 @@ func rewriteValue_OpBitLen8(v *ssa.Value) bool {
 		v.Reset(ssaop.OpAMD64NEGQ)
 		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64ADDQconst, t)
 		v0.AuxInt = ssa.Int32ToAuxInt(-32)
-		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64LZCNTL, typ.UInt32)
+		v1 := b.NewValue0(v.Pos, ssaop.OpAMD64LZCNTL, t)
 		v2 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVBQZX, x.Type)
 		v2.AddArg(x)
 		v1.AddArg(v2)
@@ -102073,13 +105244,30 @@ func rewriteValue_OpEqualVec256(v *ssa.Value) bool {
 	b := v.Block
 	typ := &b.Func.Config.Types
 	// match: (EqualVec256 x y)
+	// cond: hasAVX2(v)
 	// result: (SETEQ (VPTEST t:(VPXOR256 x y) t))
+	for {
+		x := v_0
+		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64SETEQ)
+		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64VPTEST, types.TypeFlags)
+		t := b.NewValue0(v.Pos, ssaop.OpAMD64VPXOR256, typ.Vec256)
+		t.AddArg2(x, y)
+		v0.AddArg2(t, t)
+		v.AddArg(v0)
+		return true
+	}
+	// match: (EqualVec256 x y)
+	// result: (SETEQ (VPTEST t:(VXORPS256 x y) t))
 	for {
 		x := v_0
 		y := v_1
 		v.Reset(ssaop.OpAMD64SETEQ)
 		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64VPTEST, types.TypeFlags)
-		t := b.NewValue0(v.Pos, ssaop.OpAMD64VPXOR256, typ.Vec256)
+		t := b.NewValue0(v.Pos, ssaop.OpAMD64VXORPS256, typ.Vec256)
 		t.AddArg2(x, y)
 		v0.AddArg2(t, t)
 		v.AddArg(v0)
@@ -102998,486 +106186,6 @@ func rewriteValue_OpGetG(v *ssa.Value) bool {
 	}
 	return false
 }
-func rewriteValue_OpGetHiFloat32x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiFloat32x16 x)
-	// result: (VEXTRACTF64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiFloat32x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiFloat32x8 x)
-	// result: (VEXTRACTF128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiFloat64x4(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiFloat64x4 x)
-	// result: (VEXTRACTF128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiFloat64x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiFloat64x8 x)
-	// result: (VEXTRACTF64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt16x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt16x16 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt16x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt16x32 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt32x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt32x16 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt32x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt32x8 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt64x4(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt64x4 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt64x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt64x8 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt8x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt8x32 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiInt8x64(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiInt8x64 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint16x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint16x16 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint16x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint16x32 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint32x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint32x16 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint32x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint32x8 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint64x4(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint64x4 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint64x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint64x8 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint8x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint8x32 x)
-	// result: (VEXTRACTI128128 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetHiUint8x64(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetHiUint8x64 x)
-	// result: (VEXTRACTI64X4256 [1] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(1)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoFloat32x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoFloat32x16 x)
-	// result: (VEXTRACTF64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoFloat32x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoFloat32x8 x)
-	// result: (VEXTRACTF128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoFloat64x4(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoFloat64x4 x)
-	// result: (VEXTRACTF128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoFloat64x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoFloat64x8 x)
-	// result: (VEXTRACTF64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt16x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt16x16 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt16x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt16x32 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt32x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt32x16 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt32x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt32x8 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt64x4(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt64x4 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt64x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt64x8 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt8x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt8x32 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoInt8x64(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoInt8x64 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint16x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint16x16 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint16x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint16x32 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint32x16(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint32x16 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint32x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint32x8 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint64x4(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint64x4 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint64x8(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint64x8 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint8x32(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint8x32 x)
-	// result: (VEXTRACTI128128 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
-func rewriteValue_OpGetLoUint8x64(v *ssa.Value) bool {
-	v_0 := v.Args[0]
-	// match: (GetLoUint8x64 x)
-	// result: (VEXTRACTI64X4256 [0] x)
-	for {
-		x := v_0
-		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
-		v.AuxInt = ssa.Uint8ToAuxInt(0)
-		v.AddArg(x)
-		return true
-	}
-}
 func rewriteValue_OpGreaterEqualFloat32x16(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
@@ -103960,6 +106668,350 @@ func rewriteValue_OpHasCPUFeature(v *ssa.Value) bool {
 		v1.Aux = ssa.SymToAux(s)
 		v0.AddArg(v1)
 		v.AddArg(v0)
+		return true
+	}
+}
+func rewriteValue_OpHiFloat32x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiFloat32x16 x)
+	// result: (VEXTRACTF64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiFloat32x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiFloat32x8 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiFloat64x4(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiFloat64x4 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiFloat64x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiFloat64x8 x)
+	// result: (VEXTRACTF64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt16x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt16x16 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiInt16x16 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt16x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt16x32 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt32x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt32x16 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt32x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt32x8 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiInt32x8 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt64x4(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt64x4 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiInt64x4 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt64x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt64x8 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt8x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt8x32 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiInt8x32 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiInt8x64(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiInt8x64 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint16x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint16x16 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiUint16x16 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint16x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint16x32 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint32x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint32x16 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint32x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint32x8 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiUint32x8 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint64x4(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint64x4 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiUint64x4 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint64x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint64x8 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint8x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint8x32 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [1] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+	// match: (HiUint8x32 x)
+	// result: (VEXTRACTF128128 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpHiUint8x64(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (HiUint8x64 x)
+	// result: (VEXTRACTI64X4256 [1] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg(x)
 		return true
 	}
 }
@@ -105216,6 +108268,350 @@ func rewriteValue_OpLessUint8x64(v *ssa.Value) bool {
 		v0.AuxInt = ssa.Uint8ToAuxInt(1)
 		v0.AddArg2(x, y)
 		v.AddArg(v0)
+		return true
+	}
+}
+func rewriteValue_OpLoFloat32x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoFloat32x16 x)
+	// result: (VEXTRACTF64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoFloat32x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoFloat32x8 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoFloat64x4(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoFloat64x4 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoFloat64x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoFloat64x8 x)
+	// result: (VEXTRACTF64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt16x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt16x16 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoInt16x16 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt16x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt16x32 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt32x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt32x16 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt32x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt32x8 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoInt32x8 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt64x4(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt64x4 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoInt64x4 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt64x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt64x8 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt8x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt8x32 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoInt8x32 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoInt8x64(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoInt8x64 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint16x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint16x16 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoUint16x16 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint16x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint16x32 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint32x16(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint32x16 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint32x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint32x8 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoUint32x8 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint64x4(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint64x4 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoUint64x4 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint64x8(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint64x8 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint8x32(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint8x32 x)
+	// cond: hasAVX2(v)
+	// result: (VEXTRACTI128128 [0] x)
+	for {
+		x := v_0
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VEXTRACTI128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+	// match: (LoUint8x32 x)
+	// result: (VEXTRACTF128128 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTF128128)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
+		return true
+	}
+}
+func rewriteValue_OpLoUint8x64(v *ssa.Value) bool {
+	v_0 := v.Args[0]
+	// match: (LoUint8x64 x)
+	// result: (VEXTRACTI64X4256 [0] x)
+	for {
+		x := v_0
+		v.Reset(ssaop.OpAMD64VEXTRACTI64X4256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg(x)
 		return true
 	}
 }
@@ -106713,7 +110109,11 @@ func rewriteValue_OpMove(v *ssa.Value) bool {
 			break
 		}
 		mem := v_2
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Move [1] dst src mem)
@@ -107523,6 +110923,32 @@ func rewriteValue_OpOffPtr(v *ssa.Value) bool {
 		v0 := b.NewValue0(v.Pos, ssaop.OpAMD64MOVQconst, typ.UInt64)
 		v0.AuxInt = ssa.Int64ToAuxInt(off)
 		v.AddArg2(v0, ptr)
+		return true
+	}
+}
+func rewriteValue_OpOrMask256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (OrMask256 x y)
+	// cond: hasAVX2(v)
+	// result: (VPOR256 x y)
+	for {
+		x := v_0
+		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VPOR256)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (OrMask256 x y)
+	// result: (VORPS256 x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VORPS256)
+		v.AddArg2(x, y)
 		return true
 	}
 }
@@ -109374,7 +112800,11 @@ func rewriteValue_OpSelect1(v *ssa.Value) bool {
 			break
 		}
 		x := v_0_0_0.Args[0]
-		v.CopyOf(x)
+		r := x
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Select1 (AddTupleFirst32 _ tuple))
@@ -109649,11 +113079,25 @@ func rewriteValue_OpSetHiInt16x16(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiInt16x16 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiInt16x16 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109691,11 +113135,25 @@ func rewriteValue_OpSetHiInt32x8(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiInt32x8 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiInt32x8 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109705,11 +113163,25 @@ func rewriteValue_OpSetHiInt64x4(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiInt64x4 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiInt64x4 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109733,11 +113205,25 @@ func rewriteValue_OpSetHiInt8x32(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiInt8x32 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiInt8x32 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109761,11 +113247,25 @@ func rewriteValue_OpSetHiUint16x16(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiUint16x16 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiUint16x16 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109803,11 +113303,25 @@ func rewriteValue_OpSetHiUint32x8(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiUint32x8 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiUint32x8 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109817,11 +113331,25 @@ func rewriteValue_OpSetHiUint64x4(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiUint64x4 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiUint64x4 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109845,11 +113373,25 @@ func rewriteValue_OpSetHiUint8x32(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetHiUint8x32 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [1] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(1)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetHiUint8x32 x y)
+	// result: (VINSERTF128256 [1] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(1)
 		v.AddArg2(x, y)
 		return true
@@ -109929,11 +113471,25 @@ func rewriteValue_OpSetLoInt16x16(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoInt16x16 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoInt16x16 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -109971,11 +113527,25 @@ func rewriteValue_OpSetLoInt32x8(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoInt32x8 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoInt32x8 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -109985,11 +113555,25 @@ func rewriteValue_OpSetLoInt64x4(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoInt64x4 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoInt64x4 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -110013,11 +113597,25 @@ func rewriteValue_OpSetLoInt8x32(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoInt8x32 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoInt8x32 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -110041,11 +113639,25 @@ func rewriteValue_OpSetLoUint16x16(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoUint16x16 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoUint16x16 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -110083,11 +113695,25 @@ func rewriteValue_OpSetLoUint32x8(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoUint32x8 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoUint32x8 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -110097,11 +113723,25 @@ func rewriteValue_OpSetLoUint64x4(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoUint64x4 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoUint64x4 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -110125,11 +113765,25 @@ func rewriteValue_OpSetLoUint8x32(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
 	// match: (SetLoUint8x32 x y)
+	// cond: hasAVX2(v)
 	// result: (VINSERTI128256 [0] x y)
 	for {
 		x := v_0
 		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
 		v.Reset(ssaop.OpAMD64VINSERTI128256)
+		v.AuxInt = ssa.Uint8ToAuxInt(0)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (SetLoUint8x32 x y)
+	// result: (VINSERTF128256 [0] x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VINSERTF128256)
 		v.AuxInt = ssa.Uint8ToAuxInt(0)
 		v.AddArg2(x, y)
 		return true
@@ -110752,6 +114406,32 @@ func rewriteValue_OpTruncScaledResidueFloat64x8(v *ssa.Value) bool {
 		return true
 	}
 }
+func rewriteValue_OpXorMask256(v *ssa.Value) bool {
+	v_1 := v.Args[1]
+	v_0 := v.Args[0]
+	// match: (XorMask256 x y)
+	// cond: hasAVX2(v)
+	// result: (VPXOR256 x y)
+	for {
+		x := v_0
+		y := v_1
+		if !(hasAVX2(v)) {
+			break
+		}
+		v.Reset(ssaop.OpAMD64VPXOR256)
+		v.AddArg2(x, y)
+		return true
+	}
+	// match: (XorMask256 x y)
+	// result: (VXORPS256 x y)
+	for {
+		x := v_0
+		y := v_1
+		v.Reset(ssaop.OpAMD64VXORPS256)
+		v.AddArg2(x, y)
+		return true
+	}
+}
 func rewriteValue_OpZero(v *ssa.Value) bool {
 	v_1 := v.Args[1]
 	v_0 := v.Args[0]
@@ -110764,7 +114444,11 @@ func rewriteValue_OpZero(v *ssa.Value) bool {
 			break
 		}
 		mem := v_1
-		v.CopyOf(mem)
+		r := mem
+		if v.Type.IsInteger() && v.Type.Size() > r.Type.Size() {
+			v.Fatalf("rewrite result not wide enough. Need %d bytes but result is only %d bytes. Rewrite result: %v", v.Type.Size(), r.Type.Size(), r.LongString())
+		}
+		v.CopyOf(r)
 		return true
 	}
 	// match: (Zero [1] destptr mem)

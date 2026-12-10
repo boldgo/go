@@ -15,7 +15,7 @@ import (
 // Builder's buffer, which must then be left to the garbage collector.
 // The race detector would report concurrent calls to String, which
 // write the flag, so it is not tracked in race builds.
-type sharedFlag = bool
+type sharedFlag bool
 
 const freesBuffers = true
 
@@ -66,7 +66,7 @@ func (b *Builder) appendByte(c byte) {
 // bytes, as append would grow it, and frees the old buffer unless a
 // string from String uses it.
 func (b *Builder) growFree(n int) []byte {
-	buf := bytealg.Grow(&b.buf, n, !b.shared)
+	buf := bytealg.Grow(&b.buf, n, !bool(b.shared))
 	b.shared = false
 	return buf
 }

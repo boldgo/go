@@ -275,14 +275,8 @@ func (check *Checker) cycleError(cycle []Object, firstInSrc bool) {
 		}
 	}
 
-	// If obj is a type alias, mark it as valid (not broken) in order to avoid follow-on errors.
 	obj := cycle[start]
 	tname, _ := obj.(*TypeName)
-	if tname != nil {
-		if a, ok := tname.Type().(*Alias); ok {
-			a.fromRHS = Typ[Invalid]
-		}
-	}
 
 	// report a more concise error for self references
 	if len(cycle) == 1 {
@@ -427,11 +421,11 @@ func (check *Checker) typeDecl(obj *TypeName, tdecl *syntax.TypeDecl) {
 	var rhs Type
 	check.later(func() {
 		if t := asNamed(obj.typ); t != nil { // type may be invalid
-			check.validType(t)
+			check.isBoundedType(t)
 		}
 		// If typ is local, an error was already reported where typ is specified/defined.
 		_ = !versionErr && check.isImportedConstraint(rhs) && check.verifyVersionf(tdecl.Type, go1_18, "using type constraint %s", rhs)
-	}).describef(obj, "validType(%s)", obj.Name())
+	}).describef(obj, "isBoundedType(%s)", obj.Name())
 
 	// First type parameter, or nil.
 	var tparam0 *syntax.Field
@@ -563,7 +557,9 @@ func (check *Checker) bound(x syntax.Expr) Type {
 	// embed it in an implicit interface so that only interface type-checking
 	// needs to take care of such type expressions.
 	if op, _ := x.(*syntax.Operation); op != nil && (op.Op == syntax.Tilde || op.Op == syntax.Or) {
-		t := check.typ(&syntax.InterfaceType{MethodList: []*syntax.Field{{Type: x}}})
+		x = &syntax.InterfaceType{MethodList: []*syntax.Field{{Type: x}}}
+		x.SetPos(x.Pos()) // for correct trace output
+		t := check.typ(x)
 		// mark t as implicit interface if all went well
 		if t, _ := t.(*Interface); t != nil {
 			t.implicit = true
@@ -758,6 +754,12 @@ func (check *Checker) declStmt(list []syntax.Decl) {
 
 			// Constants must always have init values.
 			check.arity(s.Pos(), s.NameList, values, true, inherited)
+			if !inherited && len(values) > len(s.NameList) {
+				prev := check.iota
+				check.iota = iota
+				check.use(values[len(s.NameList):]...)
+				check.iota = prev
+			}
 
 			// process function literals in init expressions before scope changes
 			check.processDelayed(top)
@@ -816,6 +818,9 @@ func (check *Checker) declStmt(list []syntax.Decl) {
 			// If we have no type, we must have values.
 			if s.Type == nil || values != nil {
 				check.arity(s.Pos(), s.NameList, values, false, false)
+			}
+			if len(values) > len(s.NameList) {
+				check.use(values[len(s.NameList):]...)
 			}
 
 			// process function literals in init expressions before scope changes

@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"internal/abi"
+	"internal/cpu"
 	"internal/goarch"
 	"internal/runtime/atomic"
 	"internal/runtime/sys"
@@ -54,7 +55,7 @@ const (
 // pc should be the program counter of the compiler-generated code that
 // triggered this panic.
 func panicCheck1(pc uintptr, msg string) {
-	if goarch.IsWasm == 0 && stringslite.HasPrefix(funcname(findfunc(pc)), "runtime.") {
+	if (goarch.IsWasm|goarch.IsWasm32) == 0 && stringslite.HasPrefix(funcname(findfunc(pc)), "runtime.") {
 		// Note: wasm can't tail call, so we can't get the original caller's pc.
 		throw(msg)
 	}
@@ -103,8 +104,9 @@ func panicCheck2(err string) {
 // these (they always look like they're called from the runtime).
 // Hence, for these, we just check for clearly bad runtime conditions.
 //
-// The goPanic{Index,Slice} functions are only used by wasm, called from
-// panic{Index,Slice} in assembly. All the other architectures use
+// The goPanic{Index,Slice} functions are only used by wasm, where
+// panic{Index,Slice} in assembly call them on GOARCH=wasm without
+// GOWASM=stackswitch. All the other architectures use
 // panic{Bounds,Extend} in assembly, which then call to panicBounds{64,32,32X}.
 
 // failures in the comparisons for s[x], 0 <= x < y (y == len(s))
@@ -808,6 +810,15 @@ var panicnil = &godebugInc{name: "panicnil"}
 //
 //go:linkname gopanic
 func gopanic(e any) {
+	// The panicking code may have exited a function that uses wide vector
+	// registers without clearing their upper bits (for example via a fault,
+	// a bounds check, or a panic call where the compiler omitted
+	// VZEROUPPER). Clear them here so deferred functions and post-recover
+	// execution don't pay the AVX-SSE transition penalty.
+	if goarch.IsAmd64 != 0 && cpu.X86.HasAVX {
+		vzeroupper()
+	}
+
 	if e == nil {
 		if debug.panicnil.Load() != 1 {
 			e = new(PanicNilError)
@@ -1504,8 +1515,7 @@ func recovery(gp *g) {
 
 	// branch directly to the deferreturn
 	gp.sched.sp = sp
-	gp.sched.pc = gotoPc
-	gp.sched.lr = 0
+	gobufSetPC(&gp.sched, gotoPc)
 	// Restore the bp on platforms that support frame pointers.
 	// N.B. It's fine to not set anything for platforms that don't
 	// support frame pointers, since nothing consumes them.
@@ -1640,7 +1650,7 @@ func startpanic_m() bool {
 
 	switch gp.m.dying {
 	case 0:
-		// Setting dying >0 has the side-effect of disabling this G's writebuf.
+		// Setting dying >0 has the side-effect of disabling this M's writebuf.
 		gp.m.dying = 1
 		panicking.Add(1)
 		lock(&paniclk)
@@ -1883,5 +1893,5 @@ func pcOff(pc uintptr) hex {
 	return hex(pc - fn.entry())
 }
 func fnName(fn func()) string {
-	return pcName(**(**uintptr)(unsafe.Pointer(&fn)))
+	return pcName(abi.FuncPCABIInternal(fn))
 }

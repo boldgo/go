@@ -4,36 +4,6 @@
 
 #include "textflag.h"
 
-TEXT runtime·wasmDiv(SB), NOSPLIT, $0-0
-	Get R0
-	I64Const $-0x8000000000000000
-	I64Eq
-	If
-		Get R1
-		I64Const $-1
-		I64Eq
-		If
-			I64Const $-0x8000000000000000
-			Return
-		End
-	End
-	Get R0
-	Get R1
-	I64DivS
-	Return
-
-TEXT runtime·exitThread(SB), NOSPLIT, $0-0
-	UNDEF
-
-TEXT runtime·osyield(SB), NOSPLIT, $0-0
-	UNDEF
-
-TEXT runtime·currentMemory(SB), NOSPLIT, $0
-	Get SP
-	CurrentMemory
-	I32Store ret+0(FP)
-	RET
-
 TEXT runtime·growMemory(SB), NOSPLIT, $0
 	Get SP
 	I32Load pages+0(FP)
@@ -41,6 +11,7 @@ TEXT runtime·growMemory(SB), NOSPLIT, $0
 	I32Store ret+8(FP)
 	RET
 
+#ifndef GOWASM_stackswitch
 // The panic{Index,Slice} functions take x and y as Wasm parameters, then
 // the return address of the call to them. Each stores x and y as the
 // arguments of its goPanic function and calls it with the return address,
@@ -74,3 +45,4 @@ PANIC_BOUNDS(·panicSlice3BU, ·goPanicSlice3BU)
 PANIC_BOUNDS(·panicSlice3C, ·goPanicSlice3C)
 PANIC_BOUNDS(·panicSlice3CU, ·goPanicSlice3CU)
 PANIC_BOUNDS(·panicSliceConvert, ·goPanicSliceConvert)
+#endif
