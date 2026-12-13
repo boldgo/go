@@ -1303,9 +1303,13 @@ var gStatusStrings = [...]string{
 }
 
 func goroutineheader(gp *g) {
-	level, _, _ := gotraceback()
+	goroutineheaderAs(gp, readgstatus(gp), gp.waitreason)
+}
 
-	gpstatus := readgstatus(gp)
+// goroutineheaderAs is goroutineheader for gp in status gpstatus, waiting
+// for waitreason if gpstatus is a waiting one.
+func goroutineheaderAs(gp *g, gpstatus uint32, waitreason waitReason) {
+	level, _, _ := gotraceback()
 
 	isScan := gpstatus&_Gscan != 0
 	gpstatus &^= _Gscan // drop the scan bit
@@ -1319,8 +1323,8 @@ func goroutineheader(gp *g) {
 	}
 
 	// Override.
-	if (gpstatus == _Gwaiting || gpstatus == _Gleaked) && gp.waitreason != waitReasonZero {
-		status = gp.waitreason.String()
+	if (gpstatus == _Gwaiting || gpstatus == _Gleaked) && waitreason != waitReasonZero {
+		status = waitreason.String()
 	}
 
 	// approx time the G is blocked, in minutes
@@ -1346,7 +1350,7 @@ func goroutineheader(gp *g) {
 	}
 	if bubble := gp.bubble; bubble != nil &&
 		gpstatus == _Gwaiting &&
-		gp.waitreason.isIdleInSynctest() &&
+		waitreason.isIdleInSynctest() &&
 		!stringslite.HasSuffix(status, "(durable)") {
 		// If this isn't a status where the name includes a (durable)
 		// suffix to distinguish it from the non-durable form, add it here.

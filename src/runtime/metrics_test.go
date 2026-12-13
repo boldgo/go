@@ -913,10 +913,11 @@ func TestSchedPauseMetrics(t *testing.T) {
 			},
 		},
 		{
+			// Stack stops the world to note the other goroutines, if
+			// the caller's own stack leaves room for them.
 			name: "runtime.Stack",
 			fn: func(t *testing.T) {
-				var b [64]byte
-				runtime.Stack(b[:], true)
+				runtime.Stack(make([]byte, 1<<20), true)
 			},
 		},
 		{
