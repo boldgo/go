@@ -66,7 +66,9 @@ func dumpClosureInfo() {
 	var b strings.Builder
 	var rels []obj.Reloc
 	for _, l := range funcLits {
-		if s := l.fn.Linksym(); s.Type.IsText() {
+		// A literal that was only inlined has a text symbol without
+		// code, which a shared library would otherwise keep.
+		if s := l.fn.Linksym(); s.Type.IsText() && s.Size > 0 {
 			rels = append(rels, obj.Reloc{Type: objabi.R_KEEP, Off: int32(b.Len()), Sym: s})
 			b.WriteString(l.desc)
 			b.WriteByte('\n')
