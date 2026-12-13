@@ -1996,8 +1996,9 @@ func TestFuncdataPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The test reads the standard function tables.
 	exe := filepath.Join(tmpdir, "x.exe")
-	cmd := goCmd(t, "build", "-o", exe, src)
+	cmd := goCmd(t, "build", "-ldflags=-compactpclntab=false", "-o", exe, src)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build failed; %v, output:\n%s", err, out)
 	}
@@ -2746,8 +2747,8 @@ func main() {
 func TestCompressPclntab(t *testing.T) {
 	// Test that a binary linked with -compresspclntab reports the same
 	// functions, files and lines, to itself and to debug/gosym, as one
-	// linked without it, is smaller, and inflates its tables only when
-	// asked for a name, a file or a line.
+	// linked with the standard tables, is smaller, and inflates its
+	// tables only when asked for a name, a file or a line.
 	testenv.MustHaveGoBuild(t)
 
 	t.Parallel()
@@ -2760,7 +2761,7 @@ func TestCompressPclntab(t *testing.T) {
 	hex := regexp.MustCompile(`0x[0-9a-f]+`)
 	var exes, outs, lines [2]string
 	var sizes [2]int64
-	for i, flag := range []string{"", "-compresspclntab"} {
+	for i, flag := range []string{"-compactpclntab=false", "-compresspclntab"} {
 		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
 		exes[i] = exe
 		out, err := goCmd(t, "build", "-ldflags="+flag, "-o", exe, src).CombinedOutput()
@@ -2921,9 +2922,10 @@ func g() {
 `
 
 func TestCompactPclntab(t *testing.T) {
-	// Test that a binary linked with -compactpclntab reports the same
-	// functions and lines, to itself, in a traceback and to debug/gosym,
-	// as one linked without it, inlined functions' too, and is smaller.
+	// Test that a binary linked with compact tables, the default, reports
+	// the same functions and lines, to itself, in a traceback and to
+	// debug/gosym, as one linked with -compactpclntab=false, inlined
+	// functions' too, and is smaller.
 	testenv.MustHaveGoBuild(t)
 
 	t.Parallel()
@@ -2934,11 +2936,11 @@ func TestCompactPclntab(t *testing.T) {
 		t.Fatal(err)
 	}
 	hex := regexp.MustCompile(`0x[0-9a-f]+`)
-	flags := []string{"", "-compactpclntab"}
+	flags := []string{"-compactpclntab=false", ""}
 	if testenv.HasCGO() {
 		// The runtime finds its decoded records from moduledata, which
 		// an external linker relocates.
-		flags = append(flags, "-compactpclntab -linkmode=external")
+		flags = append(flags, "-linkmode=external")
 	}
 	outs := make([]string, len(flags))
 	names := make([]string, len(flags))
@@ -3011,16 +3013,16 @@ func TestCompactPclntab(t *testing.T) {
 	}
 	for _, want := range []string{"main.inlined 9 ", "main.f 15 ", "main.f.func1 25 ", "main.main 29 ", "main.f(", "x.go:25 "} {
 		if !strings.Contains(outs[1], want) {
-			t.Errorf("with -compactpclntab, output lacks %q", want)
+			t.Errorf("with compact tables, output lacks %q", want)
 		}
 	}
 	for i := 1; i < len(flags); i++ {
 		if outs[i] != outs[0] {
-			t.Errorf("output differs with %s:\n%s\n=== without:\n%s", flags[i], outs[i], outs[0])
+			t.Errorf("output differs with %q:\n%s\n=== with -compactpclntab=false:\n%s", flags[i], outs[i], outs[0])
 		}
 		for k, want := range lines[0] {
 			if got, ok := lines[i][k]; ok && got != want && got != "ambiguous" && want != "ambiguous" || !ok && strings.HasPrefix(k, "x.go:") {
-				t.Errorf("with %s, debug/gosym reports for %s %q, without %q", flags[i], k, got, want)
+				t.Errorf("with %q, debug/gosym reports for %s %q, with -compactpclntab=false %q", flags[i], k, got, want)
 			}
 		}
 	}
@@ -3028,9 +3030,9 @@ func TestCompactPclntab(t *testing.T) {
 		t.Errorf("debug/gosym reports for main.g: %s", g)
 	}
 	if !strings.Contains(names[1], "\nmain.main ") || !strings.Contains(names[1], "\nruntime.main ") {
-		t.Errorf("with -compactpclntab, debug/gosym reports:\n%.2000s", names[1])
+		t.Errorf("with compact tables, debug/gosym reports:\n%.2000s", names[1])
 	}
-	// The program linked with -compactpclntab also has the runtime's
+	// The program linked with compact tables also has the runtime's
 	// functions that decode its tables.
 	compact := map[string]bool{}
 	for _, l := range strings.Split(names[1], "\n") {
@@ -3038,20 +3040,20 @@ func TestCompactPclntab(t *testing.T) {
 	}
 	for _, l := range strings.Split(names[0], "\n") {
 		if !compact[l] {
-			t.Errorf("with -compactpclntab, debug/gosym lacks %q", l)
+			t.Errorf("with compact tables, debug/gosym lacks %q", l)
 		}
 		delete(compact, l)
 	}
 	for l := range compact {
 		if !strings.HasPrefix(l, "runtime.") {
-			t.Errorf("with -compactpclntab, debug/gosym reports %q, which the program without it lacks", l)
+			t.Errorf("with compact tables, debug/gosym reports %q, which the program without them lacks", l)
 		}
 	}
 	if len(flags) > 2 && !strings.Contains(names[2], "/x.go:28\n") {
-		t.Errorf("with %s, debug/gosym reports:\n%.2000s", flags[2], names[2])
+		t.Errorf("with %q, debug/gosym reports:\n%.2000s", flags[2], names[2])
 	}
 	if sizes[1] >= sizes[0] {
-		t.Errorf("-compactpclntab binary is %d bytes, not smaller than %d", sizes[1], sizes[0])
+		t.Errorf("compact-table binary is %d bytes, not smaller than %d", sizes[1], sizes[0])
 	}
 }
 
@@ -3147,8 +3149,8 @@ func main() { fmt.Println(m["a"]) }
 		flag string
 		keep string
 	}{
-		{"", ""},
-		{"-compactpclntab", "runtime.(*moduledata).decodeFunc"},
+		{"-compactpclntab=false", ""},
+		{"", "runtime.(*moduledata).decodeFunc"},
 		{"-compresspclntab", "runtime.(*moduledata).inflatedBase"},
 	} {
 		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
