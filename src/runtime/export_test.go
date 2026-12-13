@@ -315,11 +315,12 @@ func ReadCPUStats() CPUStats {
 }
 
 func ReadMetricsSlow(memStats *MemStats, samplesp unsafe.Pointer, len, cap int) {
+	// metricsSema comes before worldsema, as in ReadMemStats.
+	metricsLock()
 	stw := stopTheWorld(stwForTestReadMetricsSlow)
 
 	// Initialize the metrics beforehand because this could
 	// allocate and skew the stats.
-	metricsLock()
 	initMetrics()
 
 	systemstack(func() {

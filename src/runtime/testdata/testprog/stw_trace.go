@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"runtime/metrics"
 	"runtime/trace"
+	"sync"
 	"sync/atomic"
 )
 
@@ -40,6 +41,20 @@ func traceSTWTarget(i int) {
 
 		pong[i].Store(ping.Load())
 	}
+}
+
+var devNull = sync.OnceValue(func() *os.File {
+	f, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		log.Fatal(err)
+	}
+	return f
+})
+
+// stopTheWorld stops the world once, to write a heap dump nobody reads.
+// (ReadMemStats does not stop the world.)
+func stopTheWorld() {
+	debug.WriteHeapDump(devNull().Fd())
 }
 
 func TraceSTW() {
@@ -74,9 +89,7 @@ func TraceSTW() {
 
 	trace.Log(ctx, "TraceSTW", "start")
 
-	// STW
-	var ms runtime.MemStats
-	runtime.ReadMemStats(&ms)
+	stopTheWorld()
 
 	// Make sure to run long enough for the children to schedule again
 	// after STW.

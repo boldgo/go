@@ -355,13 +355,42 @@ func init() {
 // collection cycle.
 func ReadMemStats(m *MemStats) {
 	_ = m.Alloc // nil check test before we switch stacks, see issue 61158
-	stw := stopTheWorld(stwReadMemStats)
 
-	systemstack(func() {
-		readmemstats_m(m)
+	// Instead of stopping the world, each P flushes its own mcache at
+	// its next safe point, so the counts include every allocation made
+	// before the call. Holding worldsema keeps the set of Ps fixed
+	// meanwhile.
+	semacquire(&worldsema)
+	forEachP(waitReasonFlushProcCaches, func(pp *p) {
+		c := pp.mcache
+		c.releaseAll()
+		stackcache_clear(c)
 	})
+	handOffWorldsema()
 
-	startTheWorld(stw)
+	// The statistics come from one consistent snapshot, as
+	// runtime/metrics reads them, under metricsSema, and worldsema keeps
+	// the GC's cycle statistics fixed while they are read. metricsSema
+	// comes first: runtime/metrics allocates while holding it, and an
+	// allocation can start a collection, which takes worldsema.
+	metricsLock()
+	semacquire(&worldsema)
+	systemstack(func() {
+		var consStats heapStatsDelta
+		memstats.heapStats.read(&consStats)
+		memStatsFrom(m, &consStats, false)
+	})
+	handOffWorldsema()
+	metricsUnlock()
+}
+
+// handOffWorldsema releases worldsema to the next waiter, as
+// startTheWorld does, so that ReadMemStats in a loop cannot keep
+// collections from starting and finishing.
+func handOffWorldsema() {
+	mp := acquirem()
+	semrelease1(&worldsema, true, 0)
+	releasem(mp)
 }
 
 // doubleCheckReadMemStats controls a double-check mode for ReadMemStats that
@@ -381,6 +410,20 @@ func readmemstats_m(stats *MemStats) {
 	// change as mcentral data structures are manipulated.
 	systemstack(flushallmcaches)
 
+	// Collect consistent stats, which are the source-of-truth in some cases.
+	var consStats heapStatsDelta
+	memstats.heapStats.unsafeRead(&consStats)
+	memStatsFrom(stats, &consStats, true)
+}
+
+// memStatsFrom populates stats from consStats, a consistent snapshot of
+// the heap statistics taken after the mcaches were flushed. The heap's
+// sizes come from the snapshot too, so the statistics agree with each
+// other even while the world runs. stopped reports whether the world is
+// stopped, which the double-check mode needs.
+//
+//go:systemstack
+func memStatsFrom(stats *MemStats, consStats *heapStatsDelta, stopped bool) {
 	// Calculate memory allocator stats.
 	// During program execution we only count number of frees and amount of freed memory.
 	// Current number of alive objects in the heap and amount of alive heap memory
@@ -388,10 +431,6 @@ func readmemstats_m(stats *MemStats) {
 	// Total number of mallocs is calculated as number of frees plus number of alive objects.
 	// Similarly, total amount of allocated memory is calculated as amount of freed memory
 	// plus amount of alive heap memory.
-
-	// Collect consistent stats, which are the source-of-truth in some cases.
-	var consStats heapStatsDelta
-	memstats.heapStats.unsafeRead(&consStats)
 
 	// Collect large allocation stats.
 	totalAlloc := consStats.largeAlloc
@@ -434,15 +473,28 @@ func readmemstats_m(stats *MemStats) {
 
 	stackInUse := uint64(consStats.inStacks)
 	gcWorkBufInUse := uint64(consStats.inWorkBufs)
+	heapInUse := uint64(consStats.inHeap)
+	heapReleased := uint64(consStats.released)
+	heapFree := uint64(consStats.committed-consStats.inStacks-consStats.inWorkBufs) - heapInUse
 
-	totalMapped := gcController.heapInUse.load() + gcController.heapFree.load() + gcController.heapReleased.load() +
-		memstats.stacks_sys.load() + memstats.mspan_sys.load() + memstats.mcache_sys.load() +
-		memstats.buckhash_sys.load() + memstats.gcMiscSys.load() + memstats.other_sys.load() +
+	stacksSys := memstats.stacks_sys.load()
+	buckHashSys := memstats.buckhash_sys.load()
+	gcMiscSys := memstats.gcMiscSys.load()
+	otherSys := memstats.other_sys.load()
+	lock(&mheap_.lock)
+	mSpanSys := memstats.mspan_sys.load()
+	mSpanInUse := uint64(mheap_.spanalloc.inuse)
+	mCacheSys := memstats.mcache_sys.load()
+	mCacheInUse := uint64(mheap_.cachealloc.inuse)
+	unlock(&mheap_.lock)
+
+	totalMapped := heapInUse + heapFree + heapReleased +
+		stacksSys + mSpanSys + mCacheSys + buckHashSys + gcMiscSys + otherSys +
 		stackInUse + gcWorkBufInUse
 
 	heapGoal := gcController.heapGoal()
 
-	if doubleCheckReadMemStats {
+	if doubleCheckReadMemStats && stopped {
 		// Only check this if we're debugging. It would be bad to crash an application
 		// just because the debugging stats are wrong. We mostly rely on tests to catch
 		// these issues, and we enable the double check mode for tests.
@@ -511,7 +563,7 @@ func readmemstats_m(stats *MemStats) {
 	stats.Mallocs = nMalloc
 	stats.Frees = nFree
 	stats.HeapAlloc = totalAlloc - totalFree
-	stats.HeapSys = gcController.heapInUse.load() + gcController.heapFree.load() + gcController.heapReleased.load()
+	stats.HeapSys = heapInUse + heapFree + heapReleased
 	// By definition, HeapIdle is memory that was mapped
 	// for the heap but is not currently used to hold heap
 	// objects. It also specifically is memory that can be
@@ -528,24 +580,24 @@ func readmemstats_m(stats *MemStats) {
 	// HeapIdle = sys - stacks_inuse - gcWorkBufInUse - heapInUse
 	//
 	// => HeapIdle = HeapSys - heapInUse = heapFree + heapReleased
-	stats.HeapIdle = gcController.heapFree.load() + gcController.heapReleased.load()
-	stats.HeapInuse = gcController.heapInUse.load()
-	stats.HeapReleased = gcController.heapReleased.load()
+	stats.HeapIdle = heapFree + heapReleased
+	stats.HeapInuse = heapInUse
+	stats.HeapReleased = heapReleased
 	stats.HeapObjects = nMalloc - nFree
 	stats.StackInuse = stackInUse
 	// memstats.stacks_sys is only memory mapped directly for OS stacks.
 	// Add in heap-allocated stack memory for user consumption.
-	stats.StackSys = stackInUse + memstats.stacks_sys.load()
-	stats.MSpanInuse = uint64(mheap_.spanalloc.inuse)
-	stats.MSpanSys = memstats.mspan_sys.load()
-	stats.MCacheInuse = uint64(mheap_.cachealloc.inuse)
-	stats.MCacheSys = memstats.mcache_sys.load()
-	stats.BuckHashSys = memstats.buckhash_sys.load()
+	stats.StackSys = stackInUse + stacksSys
+	stats.MSpanInuse = mSpanInUse
+	stats.MSpanSys = mSpanSys
+	stats.MCacheInuse = mCacheInUse
+	stats.MCacheSys = mCacheSys
+	stats.BuckHashSys = buckHashSys
 	// MemStats defines GCSys as an aggregate of all memory related
 	// to the memory management system, but we track this memory
 	// at a more granular level in the runtime.
-	stats.GCSys = memstats.gcMiscSys.load() + gcWorkBufInUse
-	stats.OtherSys = memstats.other_sys.load()
+	stats.GCSys = gcMiscSys + gcWorkBufInUse
+	stats.OtherSys = otherSys
 	stats.NextGC = heapGoal
 	stats.LastGC = memstats.last_gc_unix
 	stats.PauseTotalNs = memstats.pause_total_ns

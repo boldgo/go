@@ -906,7 +906,8 @@ func TestSchedPauseMetrics(t *testing.T) {
 			},
 		},
 		{
-			name: "runtime.ReadMemStats",
+			name:   "runtime.ReadMemStats",
+			isNone: true,
 			fn: func(t *testing.T) {
 				var mstats runtime.MemStats
 				runtime.ReadMemStats(&mstats)
