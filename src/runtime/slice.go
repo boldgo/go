@@ -56,13 +56,15 @@ func makeslicecopy(et *_type, tolen int, fromlen int, from unsafe.Pointer) unsaf
 	var to unsafe.Pointer
 	if !et.Pointers() {
 		to = mallocgc(tomem, nil, false)
-		if copymem < tomem {
-			memclrNoHeapPointers(add(to, copymem), tomem-copymem)
+		if n := tomem - copymem; n > noscanChunk {
+			memclrNoHeapPointersChunked(n, add(to, copymem))
+		} else if n > 0 {
+			memclrNoHeapPointers(add(to, copymem), n)
 		}
 	} else {
 		// Note: can't use rawmem (which avoids zeroing of memory), because then GC can scan uninitialized memory.
 		to = mallocgc(tomem, et, true)
-		if copymem > 0 && writeBarrier.enabled {
+		if copymem > 0 && copymem <= ptrChunk && writeBarrier.enabled {
 			// Only shade the pointers in old.array since we know the destination slice to
 			// only contains nil pointers because it has been cleared during alloc.
 			//
@@ -85,7 +87,15 @@ func makeslicecopy(et *_type, tolen int, fromlen int, from unsafe.Pointer) unsaf
 		asanread(from, copymem)
 	}
 
-	memmove(to, from, copymem)
+	switch {
+	case copymem > ptrChunk && et.Pointers():
+		// See ptrChunk.
+		typedmemmoveChunked(et, to, from, copymem, true)
+	case copymem > noscanChunk:
+		memmoveChunked(to, from, copymem)
+	default:
+		memmove(to, from, copymem)
+	}
 
 	return to
 }
@@ -267,10 +277,23 @@ func growslice(oldPtr unsafe.Pointer, newLen, oldCap, num int, et *_type) slice 
 		// Only clear the part that will not be overwritten.
 		// The reflect_growslice() that calls growslice will manually clear
 		// the region not cleared here.
-		memclrNoHeapPointers(add(p, newlenmem), capmem-newlenmem)
+		if n := capmem - newlenmem; n > noscanChunk {
+			memclrNoHeapPointersChunked(n, add(p, newlenmem))
+		} else {
+			memclrNoHeapPointers(add(p, newlenmem), n)
+		}
+		if lenmem > noscanChunk {
+			memmoveChunked(p, oldPtr, lenmem)
+			return slice{p, newLen, newcap}
+		}
 	} else {
 		// Note: can't use rawmem (which avoids zeroing of memory), because then GC can scan uninitialized memory.
 		p = mallocgc(capmem, et, true)
+		if lenmem > ptrChunk {
+			// See ptrChunk.
+			typedmemmoveChunked(et, p, oldPtr, lenmem, true)
+			return slice{p, newLen, newcap}
+		}
 		if lenmem > 0 && writeBarrier.enabled {
 			// Only shade the pointers in oldPtr since we know the destination slice p
 			// only contains nil pointers because it has been cleared during alloc.
@@ -422,6 +445,8 @@ func slicecopy(toPtr unsafe.Pointer, toLen int, fromPtr unsafe.Pointer, fromLen 
 	if size == 1 { // common case worth about 2x to do here
 		// TODO: is this still worth it with new memmove impl?
 		*(*byte)(toPtr) = *(*byte)(fromPtr) // known to be a byte pointer
+	} else if size > noscanChunk {
+		memmoveChunked(toPtr, fromPtr, size)
 	} else {
 		memmove(toPtr, fromPtr, size)
 	}

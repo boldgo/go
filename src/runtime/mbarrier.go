@@ -314,6 +314,10 @@ func typedslicecopy(typ *_type, dstPtr unsafe.Pointer, dstLen int, srcPtr unsafe
 	// and growslice and reflect_typedslicecopy check for pointers
 	// before calling typedslicecopy.
 	size := uintptr(n) * typ.Size_
+	if size > ptrChunk {
+		typedmemmoveChunked(typ, dstPtr, srcPtr, size, false)
+		return n
+	}
 	if writeBarrier.enabled {
 		// This always copies one or more full values of type typ so
 		// it's safe to pass typ along as an optimization. See the comment on
@@ -325,6 +329,68 @@ func typedslicecopy(typ *_type, dstPtr unsafe.Pointer, dstLen int, srcPtr unsafe
 	// barrier and memmove.
 	memmove(dstPtr, srcPtr, size)
 	return n
+}
+
+// Large copies and clears run a chunk at a time, with a preemption check
+// between chunks, so that a goroutine copying or clearing a large slice
+// does not hold off a stop of the world or a stack scan until it is
+// done: memmove cannot be preempted, and while the write barrier is on,
+// moving memory with pointers costs a barrier per pointer (a second for
+// 32M pointers). Each chunk's barriers and memmove still run with no
+// safe point between them.
+const (
+	ptrChunk    = 32 << 10
+	noscanChunk = 256 << 10 // as in memclrNoHeapPointersChunked
+)
+
+// typedmemmoveChunked copies size bytes, whole values of type typ, which
+// has pointers, from src to dst, a chunk at a time. If fresh, dst is a
+// new allocation that holds only nil pointers, so the barriers shade only
+// src's pointers.
+func typedmemmoveChunked(typ *_type, dst, src unsafe.Pointer, size uintptr, fresh bool) {
+	per := max(1, ptrChunk/typ.Size_) * typ.Size_
+	back := uintptr(dst) > uintptr(src)
+	for done := uintptr(0); done < size; done += per {
+		m := min(per, size-done)
+		off := done
+		if back {
+			off = size - done - m
+		}
+		typedmemmoveChunk(typ, add(dst, off), add(src, off), m, fresh)
+		if getg().preempt {
+			goschedguarded()
+		}
+	}
+}
+
+//go:nosplit
+func typedmemmoveChunk(typ *_type, dst, src unsafe.Pointer, size uintptr, fresh bool) {
+	if writeBarrier.enabled {
+		// The chunk is whole values of type typ. See the comment on
+		// bulkBarrierPreWrite.
+		if fresh {
+			bulkBarrierPreWriteSrcOnly(uintptr(dst), uintptr(src), size-typ.Size_+typ.PtrBytes, typ)
+		} else {
+			bulkBarrierPreWrite(uintptr(dst), uintptr(src), size-typ.Size_+typ.PtrBytes, typ)
+		}
+	}
+	memmove(dst, src, size)
+}
+
+// memmoveChunked is memmove of memory without pointers, a chunk at a time.
+func memmoveChunked(dst, src unsafe.Pointer, size uintptr) {
+	back := uintptr(dst) > uintptr(src)
+	for done := uintptr(0); done < size; done += noscanChunk {
+		m := min(noscanChunk, size-done)
+		off := done
+		if back {
+			off = size - done - m
+		}
+		memmove(add(dst, off), add(src, off), m)
+		if getg().preempt {
+			goschedguarded()
+		}
+	}
 }
 
 // reflect_typedslicecopy is meant for package reflect,
@@ -425,7 +491,22 @@ func reflect_typedarrayclear(typ *_type, ptr unsafe.Pointer, len int) {
 //go:linkname memclrHasPointers
 //go:nosplit
 func memclrHasPointers(ptr unsafe.Pointer, n uintptr) {
+	if n > ptrChunk {
+		memclrHasPointersChunked(ptr, n)
+		return
+	}
 	// Pass nil for the type since we don't have one here anyway.
 	bulkBarrierPreWrite(uintptr(ptr), 0, n, nil)
 	memclrNoHeapPointers(ptr, n)
+}
+
+// memclrHasPointersChunked is memclrHasPointers a chunk at a time. See
+// ptrChunk.
+func memclrHasPointersChunked(ptr unsafe.Pointer, n uintptr) {
+	for off := uintptr(0); off < n; off += ptrChunk {
+		memclrHasPointers(add(ptr, off), min(ptrChunk, n-off))
+		if getg().preempt {
+			goschedguarded()
+		}
+	}
 }
