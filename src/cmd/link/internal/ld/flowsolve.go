@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"maps"
+	"math"
 	"math/bits"
 	"os"
 	"runtime"
@@ -4835,10 +4836,15 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 	}
 	add := func(t loader.Sym, n int32) { put(t, n, false) }
-	// path names v and the values it was reached through.
+	// path names v and the values it was reached through: all of them
+	// with -flowwhy.
+	maxPath := 6
+	if *flagFlowWhy {
+		maxPath = math.MaxInt
+	}
 	path := func(v tloc) string {
 		var ns []string
-		for ; v.t != 0 && len(ns) < 6; v = via[v] {
+		for ; v.t != 0 && len(ns) < maxPath; v = via[v] {
 			ns = append(ns, strings.TrimPrefix(ldr.SymName(v.t), "type:"))
 			if via[v].t == 0 {
 				ns = append(ns, root[v])
