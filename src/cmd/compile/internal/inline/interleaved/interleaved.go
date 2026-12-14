@@ -52,6 +52,7 @@ func DevirtualizeAndInlinePackage(pkg *ir.Package, profile *pgoir.Profile) {
 	calleeUseCounts := make(map[*ir.Func]int)
 
 	var state devirtualize.State
+	sp := newSpecializer(inlProfile)
 
 	// Pre-process all the functions, adding parentheses around call sites and starting their "inl state".
 	for _, fn := range typecheck.Target.Funcs {
@@ -130,6 +131,14 @@ func DevirtualizeAndInlinePackage(pkg *ir.Package, profile *pgoir.Profile) {
 
 				}) // WithFunc
 
+			}
+		}
+
+		if sp != nil {
+			for _, fn := range list {
+				if s := inlState[fn]; s != nil {
+					ir.WithPos(fn, func() { sp.specializeCalls(s) })
+				}
 			}
 		}
 	})
