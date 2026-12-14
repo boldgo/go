@@ -206,7 +206,10 @@ func maybeDevirtualizeInterfaceCall(p *pgoir.Profile, fn *ir.Func, call *ir.Call
 		return nil, nil, 0
 	}
 
-	return rewriteInterfaceCall(call, fn, callee, ctyp), callee, weight
+	if base.Flag.LowerM != 0 {
+		fmt.Printf("%v: PGO devirtualizing interface call %v to %v\n", ir.Line(call), call.Fun, callee)
+	}
+	return rewriteInterfaceCall(call, fn, ctyp), callee, weight
 }
 
 // Devirtualize an indirect function call if possible and eligible. Returns the new
@@ -488,11 +491,7 @@ func condCall(curfn *ir.Func, pos src.XPos, cond ir.Node, thenCall, elseCall *ir
 
 // rewriteInterfaceCall devirtualizes the given interface call using a direct
 // method call to concretetyp.
-func rewriteInterfaceCall(call *ir.CallExpr, curfn, callee *ir.Func, concretetyp *types.Type) ir.Node {
-	if base.Flag.LowerM != 0 {
-		fmt.Printf("%v: PGO devirtualizing interface call %v to %v\n", ir.Line(call), call.Fun, callee)
-	}
-
+func rewriteInterfaceCall(call *ir.CallExpr, curfn *ir.Func, concretetyp *types.Type) ir.Node {
 	// We generate an OINCALL of:
 	//
 	// var recv Iface
@@ -527,6 +526,7 @@ func rewriteInterfaceCall(call *ir.CallExpr, curfn, callee *ir.Func, concretetyp
 	init := ir.TakeInit(call)
 
 	recv, args := copyInputs(curfn, pos, sel.X, call.Args.Take(), &init)
+	sel.X = recv
 
 	// Copy slice so edits in one location don't affect another.
 	argvars := append([]ir.Node(nil), args...)
