@@ -11890,7 +11890,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 	b := v.Block
 	config := b.Func.Config
 	// match: (SelectN [0] call:(CALLstatic {sym} dst src (MOVVconst [sz]) mem))
-	// cond: sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)
+	// cond: sz >= 0 && ssa.IsMemmoveCall(sym, sz) && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)
 	// result: (Move [sz] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -11909,7 +11909,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		sz := ssa.AuxIntToInt64(call_2.AuxInt)
-		if !(sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)) {
+		if !(sz >= 0 && ssa.IsMemmoveCall(sym, sz) && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)

@@ -1190,6 +1190,25 @@ func IsSameCall(aux Aux, name string) bool {
 	return fn != nil && fn.String() == name
 }
 
+// preemptibleMoveMax is the largest move or clear that the runtime's
+// memmovePreemptible and memclrNoHeapPointersPreemptible do in one piece,
+// the runtime's noscanChunk. Larger ones check for preemption.
+const preemptibleMoveMax = 256 << 10
+
+// IsMemmoveCall reports whether aux calls runtime.memmove, or calls
+// runtime.memmovePreemptible to move sz bytes, which it does as memmove.
+func IsMemmoveCall(aux Aux, sz int64) bool {
+	return IsSameCall(aux, "runtime.memmove") ||
+		sz <= preemptibleMoveMax && IsSameCall(aux, "runtime.memmovePreemptible")
+}
+
+// IsMemclrNoHeapPointersCall is IsMemmoveCall for
+// runtime.memclrNoHeapPointers.
+func IsMemclrNoHeapPointersCall(aux Aux, sz int64) bool {
+	return IsSameCall(aux, "runtime.memclrNoHeapPointers") ||
+		sz <= preemptibleMoveMax && IsSameCall(aux, "runtime.memclrNoHeapPointersPreemptible")
+}
+
 // IsU32Bit reports whether n can be represented as an unsigned 32 bit integer.
 func IsU32Bit(n int64) bool {
 	return n == int64(uint32(n))

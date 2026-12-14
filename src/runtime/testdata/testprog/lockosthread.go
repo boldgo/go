@@ -205,7 +205,7 @@ func LockOSThreadAvoidsStatePropagation() {
 func LockOSThreadTemplateThreadRace() {
 	// This test attempts to reproduce the race described in
 	// golang.org/issue/38931. To do so, we must have a stop-the-world
-	// (achieved via ReadMemStats) racing with two LockOSThread calls.
+	// (achieved via WriteHeapDump) racing with two LockOSThread calls.
 	//
 	// While this test attempts to line up the timing, it is only expected
 	// to fail (and thus hang) around 2% of the time if the race is
@@ -217,9 +217,8 @@ func LockOSThreadTemplateThreadRace() {
 
 	go func() {
 		// Stop the world; race with LockOSThread below.
-		var m runtime.MemStats
 		for {
-			runtime.ReadMemStats(&m)
+			stopTheWorld()
 		}
 	}()
 

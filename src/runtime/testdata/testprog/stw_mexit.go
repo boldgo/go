@@ -58,9 +58,7 @@ func mexitSTW() {
 			runtime.LockOSThread()
 		}()
 
-		// STW
-		var ms runtime.MemStats
-		runtime.ReadMemStats(&ms)
+		stopTheWorld()
 	}
 
 	stop.Store(true)

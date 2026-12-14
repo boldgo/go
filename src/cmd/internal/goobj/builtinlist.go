@@ -161,6 +161,8 @@ var builtins = [...]struct {
 	{"runtime.memmove", 1},
 	{"runtime.memclrNoHeapPointers", 1},
 	{"runtime.memclrHasPointers", 1},
+	{"runtime.memmovePreemptible", 1},
+	{"runtime.memclrNoHeapPointersPreemptible", 1},
 	{"runtime.memequal", 1},
 	{"runtime.memequal0", 1},
 	{"runtime.memequal8", 1},

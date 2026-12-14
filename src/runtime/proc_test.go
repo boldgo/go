@@ -1287,7 +1287,7 @@ func TestTraceSTW(t *testing.T) {
 
 	var errors int
 	for i := range runs {
-		err := runTestTracesSTW(t, i, "TraceSTW", "stop-the-world (read mem stats)")
+		err := runTestTracesSTW(t, i, "TraceSTW", "stop-the-world (write heap dump)")
 		if err != nil {
 			t.Logf("Run %d failed: %v", i, err)
 			errors++

@@ -34328,7 +34328,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} sptr (Const64 [c]) mem))
-	// cond: isInlinableMemclr(config, int64(c)) && ssa.IsSameCall(sym, "runtime.memclrNoHeapPointers") && call.Uses == 1 && ssa.Clobber(call)
+	// cond: isInlinableMemclr(config, int64(c)) && ssa.IsMemclrNoHeapPointersCall(sym, int64(c)) && call.Uses == 1 && ssa.Clobber(call)
 	// result: (Zero {types.Types[types.TUINT8]} [int64(c)] sptr mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34346,7 +34346,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		c := ssa.AuxIntToInt64(call_1.AuxInt)
-		if !(isInlinableMemclr(config, int64(c)) && ssa.IsSameCall(sym, "runtime.memclrNoHeapPointers") && call.Uses == 1 && ssa.Clobber(call)) {
+		if !(isInlinableMemclr(config, int64(c)) && ssa.IsMemclrNoHeapPointersCall(sym, int64(c)) && call.Uses == 1 && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpZero)
@@ -34356,7 +34356,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} sptr (Const32 [c]) mem))
-	// cond: isInlinableMemclr(config, int64(c)) && ssa.IsSameCall(sym, "runtime.memclrNoHeapPointers") && call.Uses == 1 && ssa.Clobber(call)
+	// cond: isInlinableMemclr(config, int64(c)) && ssa.IsMemclrNoHeapPointersCall(sym, int64(c)) && call.Uses == 1 && ssa.Clobber(call)
 	// result: (Zero {types.Types[types.TUINT8]} [int64(c)] sptr mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34374,7 +34374,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		c := ssa.AuxIntToInt32(call_1.AuxInt)
-		if !(isInlinableMemclr(config, int64(c)) && ssa.IsSameCall(sym, "runtime.memclrNoHeapPointers") && call.Uses == 1 && ssa.Clobber(call)) {
+		if !(isInlinableMemclr(config, int64(c)) && ssa.IsMemclrNoHeapPointersCall(sym, int64(c)) && call.Uses == 1 && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpZero)
@@ -34384,7 +34384,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} s1:(Store _ (Const64 [sz]) s2:(Store _ src s3:(Store {t} _ dst mem)))))
-	// cond: sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)
+	// cond: sz >= 0 && ssa.IsMemmoveCall(sym, int64(sz)) && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)
 	// result: (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34417,7 +34417,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		}
 		mem := s3.Args[2]
 		dst := s3.Args[1]
-		if !(sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)) {
+		if !(sz >= 0 && ssa.IsMemmoveCall(sym, int64(sz)) && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)
@@ -34427,7 +34427,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} s1:(Store _ (Const32 [sz]) s2:(Store _ src s3:(Store {t} _ dst mem)))))
-	// cond: sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)
+	// cond: sz >= 0 && ssa.IsMemmoveCall(sym, int64(sz)) && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)
 	// result: (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34460,7 +34460,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		}
 		mem := s3.Args[2]
 		dst := s3.Args[1]
-		if !(sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)) {
+		if !(sz >= 0 && ssa.IsMemmoveCall(sym, int64(sz)) && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(s1, s2, s3, call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)
@@ -34470,7 +34470,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} dst src (Const64 [sz]) mem))
-	// cond: sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
+	// cond: sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
 	// result: (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34489,7 +34489,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		sz := ssa.AuxIntToInt64(call_2.AuxInt)
-		if !(sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
+		if !(sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)
@@ -34499,7 +34499,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticCall {sym} dst src (Const32 [sz]) mem))
-	// cond: sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
+	// cond: sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
 	// result: (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34518,7 +34518,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		sz := ssa.AuxIntToInt32(call_2.AuxInt)
-		if !(sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
+		if !(sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)
@@ -34528,7 +34528,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticLECall {sym} dst src (Const64 [sz]) mem))
-	// cond: sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
+	// cond: sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
 	// result: (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34547,7 +34547,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		sz := ssa.AuxIntToInt64(call_2.AuxInt)
-		if !(sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
+		if !(sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)
@@ -34557,7 +34557,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(StaticLECall {sym} dst src (Const32 [sz]) mem))
-	// cond: sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
+	// cond: sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)
 	// result: (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -34576,7 +34576,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		sz := ssa.AuxIntToInt32(call_2.AuxInt)
-		if !(sz >= 0 && call.Uses == 1 && ssa.IsSameCall(sym, "runtime.memmove") && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
+		if !(sz >= 0 && call.Uses == 1 && ssa.IsMemmoveCall(sym, int64(sz)) && ssa.IsInlinableMemmove(dst, src, int64(sz), config) && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)

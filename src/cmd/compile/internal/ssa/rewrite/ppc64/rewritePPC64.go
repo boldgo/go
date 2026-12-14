@@ -15530,7 +15530,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 	b := v.Block
 	config := b.Func.Config
 	// match: (SelectN [0] call:(CALLstatic {sym} s1:(MOVDstore _ (MOVDconst [sz]) s2:(MOVDstore _ src s3:(MOVDstore {t} _ dst mem)))))
-	// cond: sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(s1, s2, s3, call)
+	// cond: sz >= 0 && ssa.IsMemmoveCall(sym, sz) && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(s1, s2, s3, call)
 	// result: (Move [sz] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -15563,7 +15563,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		}
 		mem := s3.Args[2]
 		dst := s3.Args[1]
-		if !(sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(s1, s2, s3, call)) {
+		if !(sz >= 0 && ssa.IsMemmoveCall(sym, sz) && s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(s1, s2, s3, call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)
@@ -15572,7 +15572,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 		return true
 	}
 	// match: (SelectN [0] call:(CALLstatic {sym} dst src (MOVDconst [sz]) mem))
-	// cond: sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)
+	// cond: sz >= 0 && ssa.IsMemmoveCall(sym, sz) && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)
 	// result: (Move [sz] dst src mem)
 	for {
 		if ssa.AuxIntToInt64(v.AuxInt) != 0 {
@@ -15591,7 +15591,7 @@ func rewriteValue_OpSelectN(v *ssa.Value) bool {
 			break
 		}
 		sz := ssa.AuxIntToInt64(call_2.AuxInt)
-		if !(sz >= 0 && ssa.IsSameCall(sym, "runtime.memmove") && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)) {
+		if !(sz >= 0 && ssa.IsMemmoveCall(sym, sz) && call.Uses == 1 && ssa.IsInlinableMemmove(dst, src, sz, config) && ssa.Clobber(call)) {
 			break
 		}
 		v.Reset(ssaop.OpMove)

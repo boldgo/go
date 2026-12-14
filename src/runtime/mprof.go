@@ -1409,8 +1409,22 @@ var goroutineProfile = struct {
 	offset  atomic.Int64
 	records []profilerecord.StackRecord
 	labels  []unsafe.Pointer
+
+	// stacks, when not nil, are the goroutines whose stacks Stack(buf,
+	// true) is formatting instead of a profile being collected.
+	stacks []goroutineStack
 }{
 	sema: 1,
+}
+
+// A goroutineStack is a goroutine that Stack(buf, true) formats, with the
+// status it had when the world was stopped, and its stack as formatted by
+// the scheduler if it was about to run before Stack got to it.
+type goroutineStack struct {
+	gp         *g
+	status     uint32
+	waitreason waitReason
+	text       []byte
 }
 
 // goroutineProfileState indicates the status of a goroutine's stack for the
@@ -1430,6 +1444,11 @@ const (
 	goroutineProfileAbsent goroutineProfileState = iota
 	goroutineProfileInProgress
 	goroutineProfileSatisfied
+
+	// While Stack(buf, true) formats stacks, a goroutine whose stack it
+	// has not formatted yet is in state goroutineProfileStack+i, where i
+	// is its index in goroutineProfile.stacks.
+	goroutineProfileStack
 )
 
 type goroutineProfileStateHolder atomic.Uint32
@@ -1633,8 +1652,15 @@ func tryRecordGoroutineProfile(gp1 *g, pcbuf []uintptr, yield func()) {
 		// sure we finish profiling gp1 right away instead of leaving it stuck
 		// in this limbo.
 		mp := acquirem()
-		if gp1.goroutineProfiled.CompareAndSwap(goroutineProfileAbsent, goroutineProfileInProgress) {
-			doRecordGoroutineProfile(gp1, pcbuf)
+		if gp1.goroutineProfiled.CompareAndSwap(prev, goroutineProfileInProgress) {
+			if stks := goroutineProfile.stacks; stks != nil {
+				if prev >= goroutineProfileStack {
+					r := &stks[prev-goroutineProfileStack]
+					r.text = formatStackAlloc(r)
+				}
+			} else {
+				doRecordGoroutineProfile(gp1, pcbuf)
+			}
 			gp1.goroutineProfiled.Store(goroutineProfileSatisfied)
 		}
 		releasem(mp)
@@ -1829,11 +1855,6 @@ func saveg(pc, sp uintptr, gp *g, r *profilerecord.StackRecord, pcbuf []uintptr)
 // If all is true, Stack formats stack traces of all other goroutines
 // into buf after the trace for the current goroutine.
 func Stack(buf []byte, all bool) int {
-	var stw worldStop
-	if all {
-		stw = stopTheWorld(stwAllGoroutinesStack)
-	}
-
 	n := 0
 	if len(buf) > 0 {
 		gp := getg()
@@ -1849,18 +1870,156 @@ func Stack(buf []byte, all bool) int {
 			g0.m.writebufg.set(g0)
 			goroutineheader(gp)
 			traceback(pc, sp, 0, gp)
-			if all {
-				tracebackothers(gp)
-			}
 			g0.m.traceback = 0
 			n = len(g0.m.writebuf)
 			g0.m.writebuf = nil
 			g0.m.writebufg = 0
 		})
 	}
-
-	if all {
-		startTheWorld(stw)
+	if all && n < len(buf) {
+		n += stackOthers(buf[n:])
 	}
 	return n
+}
+
+// stackOthers formats the stacks of the goroutines other than the caller
+// into buf, as tracebackothers would with the world stopped, and returns
+// the number of bytes written. It stops the world only to note which
+// goroutines there are and their status; each is then formatted either
+// here or by the scheduler before it next runs, whichever comes first,
+// with the stack it had when the world was stopped. Formatting thousands
+// of goroutines takes long enough that it should not keep the world
+// stopped.
+func stackOthers(buf []byte) int {
+	me := getg()
+	semacquire(&goroutineProfile.sema)
+
+	var stks []goroutineStack
+	var stw worldStop
+	for size := int(atomic.Loaduintptr(&allglen)) + 16; ; {
+		stks = make([]goroutineStack, size)
+		stw = stopTheWorld(stwAllGoroutinesStack)
+		k := 0
+		forEachGRace(func(gp1 *g) {
+			status := readgstatus(gp1)
+			if status == _Gdead || status == _Gdeadextra {
+				return
+			}
+			// Stack formats with traceback level 1, which leaves out
+			// system goroutines.
+			if gp1 == me || isSystemGoroutine(gp1, false) {
+				gp1.goroutineProfiled.Store(goroutineProfileSatisfied)
+				return
+			}
+			if k < len(stks) {
+				stks[k] = goroutineStack{gp: gp1, status: status, waitreason: gp1.waitreason}
+				gp1.goroutineProfiled.Store(goroutineProfileStack + goroutineProfileState(k))
+			}
+			k++
+		})
+		if k <= len(stks) {
+			stks = stks[:k]
+			break
+		}
+		forEachGRace(func(gp1 *g) {
+			gp1.goroutineProfiled.Store(goroutineProfileAbsent)
+		})
+		startTheWorld(stw)
+		size = k + k/8 + 16
+	}
+	goroutineProfile.active = true
+	goroutineProfile.stacks = stks
+	startTheWorld(stw)
+
+	n := 0
+	for i := 0; i < len(stks) && n < len(buf); {
+		if me.preempt {
+			// Nothing in this loop can be preempted (formatting runs
+			// with the M held), so let a stop of the world through
+			// between goroutines.
+			Gosched()
+		}
+		r := &stks[i]
+		prev := r.gp.goroutineProfiled.Load()
+		switch prev {
+		case goroutineProfileSatisfied:
+			n += copy(buf[n:], r.text)
+			r.text = nil
+			i++
+			continue
+		case goroutineProfileInProgress:
+			Gosched()
+			continue
+		}
+		mp := acquirem()
+		if r.gp.goroutineProfiled.CompareAndSwap(prev, goroutineProfileInProgress) {
+			n += len(formatStack(r, buf[n:n:len(buf)]))
+			r.gp.goroutineProfiled.Store(goroutineProfileSatisfied)
+			i++
+		}
+		releasem(mp)
+	}
+
+	stw = stopTheWorld(stwAllGoroutinesStack)
+	goroutineProfile.active = false
+	goroutineProfile.stacks = nil
+	startTheWorld(stw)
+	forEachGRace(func(gp1 *g) {
+		gp1.goroutineProfiled.Store(goroutineProfileAbsent)
+	})
+	semrelease(&goroutineProfile.sema)
+	return n
+}
+
+// formatStack formats r's goroutine as tracebackothers does into dst, up
+// to its capacity, and returns it. The goroutine is not running.
+func formatStack(r *goroutineStack, dst []byte) []byte {
+	gp := r.gp
+	systemstack(func() {
+		// Hold gp's scan bit, which keeps the collector from moving its
+		// stack while it is read. A goroutine in _Grunning is one exiting
+		// a system call, whose stack stays put until it is formatted.
+		var held uint32
+		for {
+			s := readgstatus(gp)
+			if s == _Grunning {
+				break
+			}
+			if (s == _Grunnable || s == _Gwaiting || s == _Gsyscall || s == _Gleaked) && castogscanstatus(gp, s, s|_Gscan) {
+				held = s
+				break
+			}
+			procyield(10)
+		}
+		mp := getg().m
+		level, writebuf, writebufg := mp.traceback, mp.writebuf, mp.writebufg
+		mp.traceback = 1
+		mp.writebuf = dst
+		mp.writebufg.set(getg())
+		print("\n")
+		goroutineheaderAs(gp, r.status, r.waitreason)
+		if gp.m != mp && readgstatus(gp)&^_Gscan == _Grunning && gp.syscallsp == 0 {
+			print("\tgoroutine running on other thread; stack unavailable\n")
+			printcreatedby(gp)
+		} else {
+			traceback(^uintptr(0), ^uintptr(0), 0, gp)
+		}
+		dst = mp.writebuf
+		mp.traceback, mp.writebuf, mp.writebufg = level, writebuf, writebufg
+		if held != 0 {
+			casfrom_Gscanstatus(gp, held|_Gscan, held)
+		}
+	})
+	return dst
+}
+
+// formatStackAlloc returns r's goroutine formatted by formatStack in a
+// new slice.
+func formatStackAlloc(r *goroutineStack) []byte {
+	for size := 4 << 10; ; size *= 4 {
+		b := formatStack(r, make([]byte, 0, size))
+		if len(b) < size {
+			return append([]byte(nil), b...)
+		}
+	}
 }
