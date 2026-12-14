@@ -47,6 +47,7 @@ func TestFlowTemplates(t *testing.T) {
 		{"funcskeyed", false, nil, []string{"main.U", "!main.W"}},
 		{"funcsdirty", false, nil, []string{"main.U", "main.W"}},
 		{"funcsnames", false, nil, []string{"main.U", "main.W"}},
+		{"closuremakefunc", false, nil, []string{"main.S", "main.P"}},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -228,6 +229,7 @@ func TestFlowReflectTypes(t *testing.T) {
 		{"closurenew", "{{.T.Hello}} {{.M.u.Other}} {{.F.Other}}", "hello other other", true},
 		{"closurecall", "{{.T.Hello}} {{.U.Other}}", "hello other", true},
 		{"closureownzero", "{{.P.Hello}} {{range .Q}}{{.Other}}{{end}}", "hello other", true},
+		{"closuremakefunc", "{{(value (index query 0)).Secret}}", "secret", true},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
