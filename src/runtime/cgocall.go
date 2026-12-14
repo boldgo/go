@@ -346,7 +346,9 @@ func cgocallbackg(fn, frame unsafe.Pointer, ctxt uintptr) {
 	}
 	if gp.m.incgoNonblock {
 		// The goroutine never entered a system call, so it cannot
-		// leave one to run the callback.
+		// leave one to run the callback. It must not be preempted
+		// while reporting that either: schedule throws with incgo set.
+		gp.m.locks++
 		fatal("function marked with #cgo nonblocking called back into Go")
 	}
 
