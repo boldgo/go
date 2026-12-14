@@ -1301,6 +1301,7 @@ func (sc *serverConn) writeDataFromHandler(stream *stream, data []byte, endStrea
 	}
 	putErrChan(ch)
 	if frameWriteDone {
+		writeArg.p = nil // do not keep the handler's buffer alive
 		writeDataPool.Put(writeArg)
 	}
 	return err
