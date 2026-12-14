@@ -16,7 +16,7 @@ static void call_go_callback_amd64() {
 	// Clobber X15.
 	uint64_t val = 42;
 	asm volatile(
-		"vmovdqu %0, %%xmm15;"
+		"movq %0, %%xmm15;"
 		:
 		: "m" (val)
 		: "xmm15");
