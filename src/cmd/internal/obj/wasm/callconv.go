@@ -1222,6 +1222,15 @@ func genWasmExportWrapperSP(s *obj.LSym, appendp func(p *obj.Prog, as obj.As, ar
 	// Load result
 	if len(we.Results) > 1 {
 		panic("invalid results type")
+	} else if f := we.Results; len(f) == 1 && f[0].Reg != 0 {
+		p = appendp(p, AGet, regAddr(f[0].Reg))
+		switch f[0].Type {
+		case obj.WasmI64:
+		case obj.WasmI32, obj.WasmPtr, obj.WasmBool:
+			p = appendp(p, AI32WrapI64)
+		default:
+			panic("bad result type")
+		}
 	} else if len(we.Results) == 1 {
 		p = appendp(p, AGet, regAddr(REG_SP))
 		f := we.Results[0]

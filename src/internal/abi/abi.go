@@ -9,6 +9,11 @@ import (
 	"unsafe"
 )
 
+// ResultRegsOnly reports whether the register ABI passes only results in
+// registers, and all arguments on the stack. On wasm, the registers are
+// Wasm globals.
+const ResultRegsOnly = goarch.IsWasm == 1
+
 // RegArgs is a struct that has space for each argument
 // and return value register on the current architecture.
 //

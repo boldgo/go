@@ -7319,8 +7319,14 @@ func genssa(htmlWriter ssa.HTMLWriter, f *ssa.Func, pp *objw.Progs) {
 				// input args need no code
 			case ssaop.OpSP, ssaop.OpSB:
 				// nothing to do
-			case ssaop.OpSelect0, ssaop.OpSelect1, ssaop.OpSelectN, ssaop.OpMakeResult:
+			case ssaop.OpSelect0, ssaop.OpSelect1, ssaop.OpSelectN:
 				// nothing to do
+			case ssaop.OpMakeResult:
+				if Arch.LinkArch.Family == sys.Wasm {
+					// Wasm sets the result registers that do not hold
+					// their values yet.
+					Arch.SSAGenValue(&s, v)
+				}
 			case ssaop.OpGetG:
 				// nothing to do when there's a g register,
 				// and checkLower complains if there's not

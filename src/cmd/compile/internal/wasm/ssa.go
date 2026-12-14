@@ -162,6 +162,15 @@ func Init(arch *ssagen.ArchInfo) {
 	arch.SSAGenBlockStart = ssaGenBlockStart
 	arch.SSAGenValue = ssaGenValue
 	arch.SSAGenBlock = ssaGenBlock
+	arch.LoadRegResult = loadRegResult
+}
+
+func loadRegResult(s *ssagen.State, f *ssa.Func, t *types.Type, reg int16, n *ir.Name, off int64) *obj.Prog {
+	p := s.Prog(loadOp(t))
+	p.From = obj.Addr{Type: obj.TYPE_MEM, Name: obj.NAME_AUTO, Reg: wasm.REG_SP, Sym: n.Linksym(), Offset: n.FrameOffset() + off}
+	p = s.Prog(wasm.ASet)
+	p.To = obj.Addr{Type: obj.TYPE_REG, Reg: reg}
+	return p
 }
 
 func zeroRange(pp *objw.Progs, p *obj.Prog, off, cnt int64, state *uint32) *obj.Prog {
@@ -424,6 +433,28 @@ func ssaGenValue(s *ssagen.State, v *ssa.Value) {
 
 	case ssaop.OpClobber, ssaop.OpClobberReg:
 		// TODO: implement for clobberdead experiment. Nop is ok for now.
+
+	case ssaop.OpMakeResult:
+		// Set the result registers that do not hold their values yet.
+		// Get all the values first, as one may be in another's register.
+		f := v.Block.Func
+		if f.OwnAux.RegCache == nil {
+			break
+		}
+		var regs []int16
+		for _, in := range f.OwnAux.ResultReg(f.Config).Inputs {
+			reg := f.Config.Registers[in.Regs.PickReg()].ObjNum
+			a := v.Args[in.Idx]
+			if !a.OnWasmStack && a.Reg() == reg {
+				continue
+			}
+			getValue64(s, a)
+			regs = append(regs, reg)
+		}
+		for i := len(regs) - 1; i >= 0; i-- {
+			p := s.Prog(wasm.ASet)
+			p.To = obj.Addr{Type: obj.TYPE_REG, Reg: regs[i]}
+		}
 
 	default:
 		if v.Type.IsMemory() {

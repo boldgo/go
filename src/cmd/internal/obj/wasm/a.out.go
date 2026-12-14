@@ -571,12 +571,18 @@ const (
 	REG_SP = obj.RBaseWasm + iota // SP is currently 32-bit, until 64-bit memory operations are available
 	REG_CTXT
 	REG_g
-	// RET* are used by runtime.return0 and runtime.reflectcall. These functions pass return values in registers.
+	// RET* hold the integer results of Go functions under the register ABI
+	// (GOEXPERIMENT=regabiargs). runtime.reflectcall also passes values to
+	// callRet in RET0 to RET4.
 	REG_RET0
 	REG_RET1
 	REG_RET2
 	REG_RET3
 	REG_PAUSE
+	REG_RET4
+	REG_RET5
+	REG_RET6
+	REG_RET7
 
 	// i32 locals
 	REG_R0

@@ -242,7 +242,7 @@ func runFinalizers() {
 					throw("missing type in finalizer")
 				}
 				r := frame
-				if argRegs > 0 {
+				if argRegs > 0 && !abi.ResultRegsOnly {
 					r = unsafe.Pointer(&regs.Ints)
 				} else {
 					// frame is effectively uninitialized

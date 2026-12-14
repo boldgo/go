@@ -270,12 +270,35 @@ type ABIConfig struct {
 	offsetForLocals int64 // e.g., obj.(*Link).Arch.FixedFrameSize -- extra linkage information on some architectures.
 	regAmounts      RegAmounts
 	which           obj.ABI
+
+	resultRegsOnly bool // the registers hold results only; arguments are on the stack
 }
 
 // NewABIConfig returns a new ABI configuration for an architecture with
 // iRegsCount integer/pointer registers and fRegsCount floating point registers.
 func NewABIConfig(iRegsCount, fRegsCount int, offsetForLocals int64, which uint8) *ABIConfig {
 	return &ABIConfig{offsetForLocals: offsetForLocals, regAmounts: RegAmounts{iRegsCount, fRegsCount}, which: obj.ABI(which)}
+}
+
+// NewResultRegsABIConfig is like NewABIConfig, except that the registers
+// hold results only: all arguments are on the stack.
+func NewResultRegsABIConfig(iRegsCount, fRegsCount int, offsetForLocals int64, which uint8) *ABIConfig {
+	c := NewABIConfig(iRegsCount, fRegsCount, offsetForLocals, which)
+	c.resultRegsOnly = true
+	return c
+}
+
+// ResultRegsOnly reports whether the registers hold results only.
+func (config *ABIConfig) ResultRegsOnly() bool {
+	return config.resultRegsOnly
+}
+
+// paramRegAmounts returns the registers available to arguments.
+func (config *ABIConfig) paramRegAmounts() RegAmounts {
+	if config.resultRegsOnly {
+		return RegAmounts{}
+	}
+	return config.regAmounts
 }
 
 // Which returns the ABI number
@@ -316,7 +339,7 @@ func (config *ABIConfig) ABIAnalyzeTypes(params, results []*types.Type) *ABIPara
 	setup()
 	s := assignState{
 		stackOffset: config.offsetForLocals,
-		rTotal:      config.regAmounts,
+		rTotal:      config.paramRegAmounts(),
 	}
 
 	assignParams := func(params []*types.Type, isResult bool) []ABIParamAssignment {
@@ -337,6 +360,7 @@ func (config *ABIConfig) ABIAnalyzeTypes(params, results []*types.Type) *ABIPara
 
 	// Outputs
 	s.rUsed = RegAmounts{}
+	s.rTotal = config.regAmounts
 	info.outparams = assignParams(results, true)
 	// The spill area is at a register-aligned offset and its size is rounded up to a register alignment.
 	// TODO in theory could align offset only to minimum required by spilled data types.
@@ -355,7 +379,7 @@ func (config *ABIConfig) ABIAnalyzeFuncType(ft *types.Type) *ABIParamResultInfo 
 	setup()
 	s := assignState{
 		stackOffset: config.offsetForLocals,
-		rTotal:      config.regAmounts,
+		rTotal:      config.paramRegAmounts(),
 	}
 
 	assignParams := func(params []*types.Field, isResult bool) []ABIParamAssignment {
@@ -380,6 +404,7 @@ func (config *ABIConfig) ABIAnalyzeFuncType(ft *types.Type) *ABIParamResultInfo 
 
 	// Outputs
 	s.rUsed = RegAmounts{}
+	s.rTotal = config.regAmounts
 	info.outparams = assignParams(ft.Results(), true)
 	// The spill area is at a register-aligned offset and its size is rounded up to a register alignment.
 	// TODO in theory could align offset only to minimum required by spilled data types.

@@ -790,6 +790,10 @@ type WasmField struct {
 	// ABI. This is used by the src/cmd/internal/wasm package to map WASM
 	// import parameters to the Go stack in a wrapper function.
 	Offset int64
+
+	// Reg is the register of a wasmexport result that the Go function
+	// returns in a register (a Wasm global), or zero.
+	Reg int16
 }
 
 type WasmFieldType byte

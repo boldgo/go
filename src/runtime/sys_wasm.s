@@ -25,7 +25,7 @@ TEXT name(SB), NOSPLIT, $0-16; \
 	Get R1; \
 	I64Store $8; \
 	Get R2; \
-	Call fn(SB); \
+	Call fn<ABIInternal>(SB); \
 	Return
 
 PANIC_BOUNDS(·panicIndex, ·goPanicIndex)

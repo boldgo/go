@@ -727,13 +727,21 @@ var registersWasm = [...]ssabase.Register{
 	{Num: 61, ObjNum: wasm.REG_V13, Name: "V13"},
 	{Num: 62, ObjNum: wasm.REG_V14, Name: "V14"},
 	{Num: 63, ObjNum: wasm.REG_V15, Name: "V15"},
-	{Num: 64, ObjNum: wasm.REGSP, Name: "SP"},
-	{Num: 65, ObjNum: wasm.REGG, Name: "g"},
-	{Num: 66, ObjNum: 0, Name: "SB"},
+	{Num: 64, ObjNum: wasm.REG_RET0, Name: "RET0"},
+	{Num: 65, ObjNum: wasm.REG_RET1, Name: "RET1"},
+	{Num: 66, ObjNum: wasm.REG_RET2, Name: "RET2"},
+	{Num: 67, ObjNum: wasm.REG_RET3, Name: "RET3"},
+	{Num: 68, ObjNum: wasm.REG_RET4, Name: "RET4"},
+	{Num: 69, ObjNum: wasm.REG_RET5, Name: "RET5"},
+	{Num: 70, ObjNum: wasm.REG_RET6, Name: "RET6"},
+	{Num: 71, ObjNum: wasm.REG_RET7, Name: "RET7"},
+	{Num: 72, ObjNum: wasm.REGSP, Name: "SP"},
+	{Num: 73, ObjNum: wasm.REGG, Name: "g"},
+	{Num: 74, ObjNum: 0, Name: "SB"},
 }
-var paramIntRegWasm = []int8(nil)
+var paramIntRegWasm = []int8{64, 65, 66, 67, 68, 69, 70, 71}
 var paramFloatRegWasm = []int8(nil)
-var gpRegMaskWasm = ssaop.RegMask{V1: 65535, V2: 0}
+var gpRegMaskWasm = ssaop.RegMask{V1: 65535, V2: 255}
 var fpRegMaskWasm = ssaop.RegMask{V1: 281474976645120, V2: 0}
 var fp32RegMaskWasm = ssaop.RegMask{V1: 4294901760, V2: 0}
 var fp64RegMaskWasm = ssaop.RegMask{V1: 281470681743360, V2: 0}

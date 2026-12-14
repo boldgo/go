@@ -15,10 +15,12 @@ import (
 	"cmd/compile/internal/base"
 	"cmd/compile/internal/ir"
 	"cmd/compile/internal/objw"
+	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
 	"cmd/internal/obj"
 	"cmd/internal/obj/wasm"
+	"cmd/internal/sys"
 
 	rtabi "internal/abi"
 )
@@ -158,10 +160,11 @@ func (s *SymABIs) GenABIWrappers() {
 			fn.ABI = defABI
 		}
 
-		if fn.Pragma&ir.CgoUnsafeArgs != 0 {
-			// CgoUnsafeArgs indicates the function (or its callee) uses
-			// offsets to dispatch arguments, which currently using ABI0
-			// frame layout. Pin it to ABI0.
+		// CgoUnsafeArgs indicates the function (or its callee) uses
+		// offsets to dispatch arguments, which currently using ABI0
+		// frame layout. Pin it to ABI0. So does the body that
+		// cmd/internal/obj/wasm generates for a wasmimport function.
+		if fn.Pragma&ir.CgoUnsafeArgs != 0 || fn.WasmImport != nil && buildcfg.Experiment.RegabiArgs {
 			fn.ABI = obj.ABI0
 			// Propagate linkname attribute, which was set on the ABIInternal
 			// symbol.
@@ -320,6 +323,10 @@ func makeABIWrapper(f *ir.Func, wrapperABI obj.ABI) {
 	// extra work in typecheck/walk/ssa, might want to add a new node
 	// OTAILCALL or something to this effect.
 	tailcall := fn.Type().NumResults() == 0 && fn.Type().NumParams() == 0 && fn.Type().NumRecvs() == 0
+	if base.Ctxt.Arch.Family == sys.Wasm && ssaConfig.ABI1.ABIAnalyzeFuncType(fn.Type()).OutRegistersUsed() == 0 {
+		// Both ABIs pass the arguments and the results on the stack.
+		tailcall = true
+	}
 	if (base.Ctxt.Arch.Name == "ppc64le" || base.Ctxt.Arch.Name == "ppc64") && base.Ctxt.Flag_dynlink {
 		// cannot tailcall on PPC64 with dynamic linking, as we need
 		// to restore R2 after call.
@@ -502,7 +509,12 @@ func resultsToWasmFields(f *ir.Func, pragma string, result *abi.ABIParamResultIn
 				base.ErrorfAt(f.Pos(), 0, "%s: unsupported result type %s", pragma, t.String())
 			}
 		}
-		wfs[i].Offset = p.FrameOffset(result)
+		switch len(p.Registers) {
+		case 0:
+			wfs[i].Offset = p.FrameOffset(result)
+		case 1:
+			wfs[i].Reg = ssaConfig.Registers[ssa.ArchRegForAbiReg(p.Registers[0], ssaConfig)].ObjNum
+		}
 	}
 	return wfs
 }
@@ -584,7 +596,7 @@ func setupWasmExport(f, wrapped *ir.Func) {
 	we := obj.WasmExport{
 		WrappedSym: wrapped.LSym,
 	}
-	abiConfig := AbiForBodylessFuncStackMap(wrapped)
+	abiConfig := abiForFunc(wrapped, ssaConfig.ABI0, ssaConfig.ABI1)
 	abiInfo := abiConfig.ABIAnalyzeFuncType(wrapped.Type())
 	we.Params = paramsToWasmFields(wrapped, "go:wasmexport", abiInfo, abiInfo.InParams())
 	we.Results = resultsToWasmFields(wrapped, "go:wasmexport", abiInfo, abiInfo.OutParams())

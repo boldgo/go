@@ -65,6 +65,11 @@ func ParseGOEXPERIMENT(goos, goarch, goexp string) (*ExperimentFlags, error) {
 	case "amd64", "arm64", "loong64", "ppc64le", "ppc64", "riscv64", "s390x":
 		regabiAlwaysOn = true
 		regabiSupported = true
+	case "wasm":
+		// Go functions return their integer results in Wasm globals,
+		// except under GOWASM=stackswitch, which keeps the upstream
+		// calling convention.
+		regabiSupported = !GOWASM.StackSwitch
 	}
 
 	// Older versions (anything before V16) of dsymutil don't handle
@@ -155,7 +160,7 @@ func ParseGOEXPERIMENT(goos, goarch, goexp string) (*ExperimentFlags, error) {
 		flags.RegabiWrappers = true
 		flags.RegabiArgs = true
 	}
-	// regabi is only supported on amd64, arm64, loong64, riscv64, s390x, ppc64 and ppc64le.
+	// regabi is only supported on amd64, arm64, loong64, riscv64, s390x, ppc64, ppc64le and wasm.
 	if !regabiSupported {
 		flags.RegabiWrappers = false
 		flags.RegabiArgs = false

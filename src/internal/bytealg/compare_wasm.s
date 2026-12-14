@@ -15,6 +15,17 @@ TEXT ·Compare(SB), NOSPLIT, $0-56
 	MOVD R0, ret+48(FP)
 	RET
 
+#ifdef GOEXPERIMENT_regabiargs
+// The result is in RET0.
+TEXT runtime·cmpstring<ABIInternal>(SB), NOSPLIT, $0-40
+	I64Load a_base+0(FP)
+	I64Load a_len+8(FP)
+	I64Load b_base+16(FP)
+	I64Load b_len+24(FP)
+	Call cmpbody<>(SB)
+	Set RET0
+	RET
+#else
 TEXT runtime·cmpstring(SB), NOSPLIT, $0-40
 	I64Load a_base+0(FP)
 	I64Load a_len+8(FP)
@@ -24,6 +35,7 @@ TEXT runtime·cmpstring(SB), NOSPLIT, $0-40
 	Set R0
 	MOVD R0, ret+32(FP)
 	RET
+#endif
 
 // params: a, alen, b, blen
 // ret: -1/0/1

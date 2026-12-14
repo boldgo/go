@@ -42,7 +42,7 @@ TEXT wasm_export_run(SB),NOSPLIT,$0
 // an event.
 TEXT wasm_export_resume(SB),NOSPLIT,$0
 	I64Const $0 // entry PC_B
-	Call runtime·handleEvent(SB)
+	Call runtime·handleEvent<ABIInternal>(SB)
 	Drop
 	Call wasm_pc_f_loop(SB)
 

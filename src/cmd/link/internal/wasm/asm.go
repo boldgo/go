@@ -738,6 +738,14 @@ func writeGlobalSec(ctxt *ld.Link) {
 		I64, // 6: RET3
 		I32, // 7: PAUSE
 	}
+	if buildcfg.Experiment.RegabiArgs {
+		globalRegs = append(globalRegs,
+			I64, // 8: RET4
+			I64, // 9: RET5
+			I64, // 10: RET6
+			I64, // 11: RET7
+		)
+	}
 
 	writeUleb128(ctxt.Out, uint64(len(globalRegs))) // number of globals
 
