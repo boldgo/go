@@ -202,6 +202,7 @@ func lookupMethod(pkg *types.Pkg, symName string) (*ir.Func, error) {
 // (see writer.captureVars for an example).
 func unified(m posMap, noders []*noder) {
 	inline.InlineCall = unifiedInlineCall
+	inline.ClosureOrigin = closureOrigin
 	typecheck.HaveInlineBody = unifiedHaveInlineBody
 	pgoir.LookupFunc = LookupFunc
 	pgoir.PostLookupCleanup = PostLookupCleanup

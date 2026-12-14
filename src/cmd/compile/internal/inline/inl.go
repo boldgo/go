@@ -1222,12 +1222,7 @@ func mkinlcall(callerfn *ir.Func, n *ir.CallExpr, fn *ir.Func, bigCaller, closur
 	}
 	typecheck.AssertFixedCall(n)
 
-	parent := base.Ctxt.PosTable.Pos(n.Pos()).Base().InliningIndex()
-	sym := fn.Linksym()
-	inlIndex := base.Ctxt.InlTree.Add(parent, n.Pos(), sym, ir.FuncName(fn))
-	if len(candHotNamedEdgeMap) > 0 {
-		inlStartLine[inlIndex] = int(base.Ctxt.InnermostPos(fn.Pos()).RelLine())
-	}
+	inlIndex := addInlTree(n, fn)
 
 	closureInitLSym := func(n *ir.CallExpr, fn *ir.Func) {
 		// The linker needs FuncInfo metadata for all inlined
@@ -1280,17 +1275,7 @@ func mkinlcall(callerfn *ir.Func, n *ir.CallExpr, fn *ir.Func, bigCaller, closur
 	}
 
 	closureInitLSym(n, fn)
-
-	if base.Flag.GenDwarfInl > 0 {
-		if !sym.WasInlined() {
-			if callerfn.CompiledByImport() {
-				deferInlSym(callerfn, fn, false)
-			} else {
-				base.Ctxt.DwFixups.SetPrecursorFunc(sym, fn)
-				sym.Set(obj.AttrWasInlined, true)
-			}
-		}
-	}
+	notePrecursor(callerfn, fn)
 
 	if base.Flag.LowerM != 0 {
 		if buildcfg.Experiment.NewInliner {
@@ -1319,6 +1304,32 @@ func mkinlcall(callerfn *ir.Func, n *ir.CallExpr, fn *ir.Func, bigCaller, closur
 	}
 
 	return res
+}
+
+// addInlTree records the inlining of call n to fn in the inlining tree
+// and returns its index.
+func addInlTree(n *ir.CallExpr, fn *ir.Func) int {
+	parent := base.Ctxt.PosTable.Pos(n.Pos()).Base().InliningIndex()
+	inlIndex := base.Ctxt.InlTree.Add(parent, n.Pos(), fn.Linksym(), ir.FuncName(fn))
+	if len(candHotNamedEdgeMap) > 0 {
+		inlStartLine[inlIndex] = int(base.Ctxt.InnermostPos(fn.Pos()).RelLine())
+	}
+	return inlIndex
+}
+
+// notePrecursor records fn, inlined into callerfn, for its DWARF
+// abstract function.
+func notePrecursor(callerfn, fn *ir.Func) {
+	sym := fn.Linksym()
+	if base.Flag.GenDwarfInl == 0 || sym.WasInlined() {
+		return
+	}
+	if callerfn.CompiledByImport() {
+		deferInlSym(callerfn, fn, false)
+	} else {
+		base.Ctxt.DwFixups.SetPrecursorFunc(sym, fn)
+		sym.Set(obj.AttrWasInlined, true)
+	}
 }
 
 // deferredInlSym records a closure LSym or DWARF precursor effect deferred until

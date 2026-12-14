@@ -1362,6 +1362,22 @@ func bodyReaderFor(fn *ir.Func) (pri pkgReaderIndex, ok bool) {
 	return
 }
 
+// closureOrigin implements inline.ClosureOrigin. The copies of a
+// function literal read its body from the same element. A literal in
+// generic code captures the dictionary, so a literal that captures
+// nothing does not depend on it.
+func closureOrigin(fn *ir.Func) any {
+	pri, ok := bodyReader[fn]
+	if !ok || fn.OClosure == nil || len(fn.ClosureVars) != 0 || pri.synthetic != nil {
+		return nil
+	}
+	type origin struct {
+		pr  *pkgReader
+		idx index
+	}
+	return origin{pri.pr, pri.idx}
+}
+
 // todoDicts holds the list of dictionaries that still need their
 // runtime dictionary objects constructed.
 var todoDicts []func()
