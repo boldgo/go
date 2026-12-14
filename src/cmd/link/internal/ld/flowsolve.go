@@ -147,8 +147,8 @@ type flowSolver struct {
 	adj    [][]int32 // copy edges as nodes, constraints as ^index
 	done   []int32
 	queued []bool
-	bits   [][]uint64 // per node with many labels: the labels as a bitset
-	cnt    []int32    // per node: its number of labels
+	sets   []*labelSet // per node with many labels: the labels as a set
+	cnt    []int32     // per node: its number of labels
 	work   []int32
 
 	labels  []flabel
@@ -436,7 +436,7 @@ func (s *flowSolver) newNode() int32 {
 	s.adj = append(s.adj, nil)
 	s.done = append(s.done, 0)
 	s.queued = append(s.queued, false)
-	s.bits = append(s.bits, nil)
+	s.sets = append(s.sets, nil)
 	s.cnt = append(s.cnt, 0)
 	s.holds = append(s.holds, holdAny)
 	s.hasRl = append(s.hasRl, false)
@@ -600,9 +600,8 @@ func (s *flowSolver) find(n int32) int32 {
 }
 
 func (s *flowSolver) has(r, l int32) bool {
-	if b := s.bits[r]; b != nil {
-		w := int(l >> 6)
-		return w < len(b) && b[w]&(1<<(l&63)) != 0
+	if ls := s.sets[r]; ls != nil {
+		return ls.has(l)
 	}
 	for _, x := range s.pts[r] {
 		if x == l {
@@ -664,14 +663,16 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if s.npts++; s.npts&0xffff == 0 {
 		s.tick()
 	}
-	if s.bits[r] != nil {
-		s.setBit(r, l)
+	if ls := s.sets[r]; ls != nil {
+		ls.add(l, len(s.labels))
 	} else if len(s.pts[r]) > 32 {
-		// A node with many labels keeps them as a bitset, and in pts
-		// only the ones not processed yet.
+		// A node with many labels keeps them as a set, and in pts only
+		// the ones not processed yet.
+		ls := new(labelSet)
 		for _, x := range s.pts[r] {
-			s.setBit(r, x)
+			ls.add(x, len(s.labels))
 		}
+		s.sets[r] = ls
 		s.pts[r] = append([]int32(nil), s.pts[r][s.done[r]:]...)
 		s.done[r] = 0
 	}
@@ -713,37 +714,20 @@ func (s *flowSolver) passLabel(n, l int32) {
 
 // labelsOf returns the labels of the root r.
 func (s *flowSolver) labelsOf(r int32) []int32 {
-	b := s.bits[r]
-	if b == nil {
+	ls := s.sets[r]
+	if ls == nil {
 		return s.pts[r]
 	}
-	out := make([]int32, 0, s.cnt[r])
-	for w, x := range b {
-		for x != 0 {
-			out = append(out, int32(w*64+bits.TrailingZeros64(x)))
-			x &= x - 1
-		}
-	}
-	return out
+	return ls.appendTo(make([]int32, 0, s.cnt[r]))
 }
 
 // processed returns the labels of the root r its edges and constraints
-// have met: for a node with a bitset, all its labels.
+// have met: for a node with a set, all its labels.
 func (s *flowSolver) processed(r int32) []int32 {
-	if s.bits[r] != nil {
+	if s.sets[r] != nil {
 		return s.labelsOf(r)
 	}
 	return s.pts[r][:s.done[r]]
-}
-
-func (s *flowSolver) setBit(r, l int32) {
-	w := int(l >> 6)
-	b := s.bits[r]
-	if w >= len(b) {
-		b = append(b, make([]uint64, w+1-len(b)+len(s.labels)/64/4)...)
-		s.bits[r] = b
-	}
-	b[w] |= 1 << (l & 63)
 }
 
 func (s *flowSolver) label(l flabel) int32 {
@@ -807,11 +791,25 @@ func (s *flowSolver) edge(a, b int32) {
 		pc, _, line, _ := runtime.Caller(1)
 		s.edgeBy[fmt.Sprintf("%s:%d", strings.TrimPrefix(runtime.FuncForPC(pc).Name(), "cmd/link/internal/ld.(*flowSolver)."), line)]++
 	}
-	if b := s.bits[ra]; b != nil {
-		for w, x := range b {
+	if ls := s.sets[ra]; ls != nil {
+		if ls.bits != nil {
+			for w, x := range ls.bits {
+				for x != 0 {
+					s.passLabel(rb, int32(w*64+bits.TrailingZeros64(x)))
+					x &= x - 1
+				}
+			}
+			return
+		}
+		words, i := ls.words, 0
+		for w, x := range ls.sum {
 			for x != 0 {
-				s.passLabel(rb, int32(w*64+bits.TrailingZeros64(x)))
+				base := int32(w*64+bits.TrailingZeros64(x)) * 64
 				x &= x - 1
+				for y := words[i]; y != 0; y &= y - 1 {
+					s.passLabel(rb, base+int32(bits.TrailingZeros64(y)))
+				}
+				i++
 			}
 		}
 		return
@@ -862,7 +860,7 @@ func (s *flowSolver) union(a, b int32) {
 	small := s.labelsOf(rb)
 	s.pts[rb] = nil
 	s.cnt[rb] = 0
-	s.bits[rb] = nil
+	s.sets[rb] = nil
 	moved := s.adj[rb]
 	s.adj[rb] = nil
 	s.adj[ra] = append(s.adj[ra], moved...)
@@ -3508,7 +3506,7 @@ func (s *flowSolver) solve() {
 		}
 		for s.find(n) == n && !s.stop {
 			var l int32
-			if s.bits[n] != nil {
+			if s.sets[n] != nil {
 				p := s.pts[n]
 				if len(p) == 0 {
 					s.pts[n] = nil
