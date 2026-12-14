@@ -241,6 +241,7 @@ type PackageInternal struct {
 	OrigImportPath    string              // original import path before adding '_test' suffix
 	PGOProfile        string              // path to PGO profile
 	ForMain           string              // the main package if this package is built specifically for it
+	FactsFrom         *Package            // with -wholeprogram, the main package of the first build, whose link's facts this package compiles with
 
 	Asmflags   []string // -asmflags for this package
 	Gcflags    []string // -gcflags for this package
@@ -2957,6 +2958,7 @@ func PackagesAndErrors(ld *modload.Loader, ctx context.Context, opts PackageOpts
 			if fi, err := fsys.Stat(p); err == nil && !fi.IsDir() {
 				pkgs := []*Package{GoFilesPackage(ld, ctx, opts, patterns)}
 				setPGOProfilePath(pkgs)
+				setWholeProgram(pkgs)
 				return pkgs
 			}
 		}
@@ -3039,6 +3041,7 @@ func PackagesAndErrors(ld *modload.Loader, ctx context.Context, opts PackageOpts
 	setToolFlags(ld, pkgs...)
 
 	setPGOProfilePath(pkgs)
+	setWholeProgram(pkgs)
 
 	return pkgs
 }

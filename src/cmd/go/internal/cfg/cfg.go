@@ -83,6 +83,7 @@ var (
 	BuildCoverMode         string                  // -covermode flag
 	BuildCoverPkg          []string                // -coverpkg flag
 	BuildInitImage         bool                    // -initimage flag
+	BuildWholeProgram      bool                    // -wholeprogram flag
 	BuildJSON              bool                    // -json flag
 	BuildN                 bool                    // -n flag
 	BuildO                 string                  // -o flag

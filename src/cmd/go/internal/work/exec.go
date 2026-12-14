@@ -392,6 +392,12 @@ func (b *Builder) buildActionID(a *Action) cache.ActionID {
 		if a1.Mode == "preprocess PGO profile" {
 			fmt.Fprintf(h, "pgofile %s\n", b.fileHash(a1.built))
 		}
+		if a1.Mode == ifaceFactsMode {
+			fmt.Fprintf(h, "ifacefacts %s\n", b.fileHash(a1.built))
+		}
+	}
+	for _, a1 := range indirectImports(a) {
+		fmt.Fprintf(h, "indirect import %s %s\n", a1.Package.ImportPath, buildExportID(a1.buildID))
 	}
 
 	return h.Sum()
@@ -780,6 +786,9 @@ func (b *Builder) buildExport(ctx context.Context, a *Action) (err error) {
 			continue
 		}
 		fmt.Fprintf(&icfg, "packagefile %s=%s\n", p1.ImportPath, a1.built)
+	}
+	for _, a1 := range indirectImports(a) {
+		fmt.Fprintf(&icfg, "packagefile %s=%s\n", a1.Package.ImportPath, a1.built)
 	}
 
 	// Prepare Go embed config if needed.
