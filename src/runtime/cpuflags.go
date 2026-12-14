@@ -33,6 +33,7 @@ var (
 	// Set in runtime.cpuinit.
 	// TODO: deprecate these; use internal/cpu directly.
 	x86HasAVX    bool
+	x86HasAVX2   bool
 	x86HasFMA    bool
 	x86HasPOPCNT bool
 	x86HasSSE41  bool

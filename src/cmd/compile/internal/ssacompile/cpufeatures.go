@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"cmd/compile/internal/ir"
 	"cmd/compile/internal/ssa"
 	"cmd/compile/internal/ssa/block"
 	"cmd/compile/internal/ssa/ssaop"
@@ -51,8 +52,16 @@ func featureCheck(b *ssa.Block) (load *ssa.Value, match string, taken int) {
 
 // featureLoad returns the name of the field of internal/cpu.X86 or
 // internal/cpu.ARM64 that v loads, qualified by its struct (for example,
-// "X86.HasAVX2"), or "" if v isn't such a load.
+// "X86.HasAVX2"), or "" if v isn't such a load. A HasCPUFeature of the
+// runtime's copy of X86.HasAVX2, which vectorize checks, counts as a load
+// of the field.
 func featureLoad(c *ssa.Value) string {
+	if c.Op == ssaop.OpHasCPUFeature {
+		if c.Aux == ir.Syms.X86HasAVX2 {
+			return "X86.HasAVX2"
+		}
+		return ""
+	}
 	if c.Op != ssaop.OpLoad {
 		return ""
 	}

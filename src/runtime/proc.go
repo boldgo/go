@@ -794,6 +794,7 @@ func cpuinit(env string) {
 	switch GOARCH {
 	case "386", "amd64":
 		x86HasAVX = cpu.X86.HasAVX
+		x86HasAVX2 = cpu.X86.HasAVX2
 		x86HasFMA = cpu.X86.HasFMA
 		x86HasPOPCNT = cpu.X86.HasPOPCNT
 		x86HasSSE41 = cpu.X86.HasSSE41

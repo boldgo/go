@@ -303,6 +303,7 @@ func addCovMeta(p unsafe.Pointer, len uint32, hash [16]byte, pkpath string, pkgI
 
 // architecture variants
 var x86HasAVX bool
+var x86HasAVX2 bool
 var x86HasFMA bool
 var x86HasPOPCNT bool
 var x86HasSSE41 bool
