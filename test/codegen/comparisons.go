@@ -911,6 +911,28 @@ func cmpstring2(x, y string) int {
 	return cmp.Compare(x, y)
 }
 
+// The result of an inlined cmp.Compare whose sign alone is tested
+// is not computed: each comparison branches to the outcome.
+func cmpSign(s []int) (n int) {
+	for i := 1; i < len(s); i++ {
+		// amd64:-"TESTQ"
+		// arm64:-"CMP [$]0,"
+		if cmp.Compare(s[i], s[i-1]) < 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func cmpSignUnsigned(x, y uint8) int {
+	// amd64:-"TESTQ"
+	// arm64:-"TBNZ"
+	if cmp.Compare(x, y) >= 0 {
+		return 5
+	}
+	return 3
+}
+
 func bijectiveAdd(x uint) bool {
 	// amd64: -"ADD"
 	// arm64: -"ADD"

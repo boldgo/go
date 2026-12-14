@@ -68,7 +68,8 @@ func shortcircuit(f *ssa.Func) {
 }
 
 // shortcircuitBlock checks for a CFG in which an If block
-// has as its control value a Phi that has a ConstBool arg.
+// has as its control value a Phi that has a ConstBool arg,
+// or a comparison of a constant with a Phi that has a constant arg.
 // In some such cases, we can rewrite the CFG into a flatter form.
 //
 // (1) Look for a CFG of the form
@@ -114,17 +115,26 @@ func shortcircuitBlock(b *ssa.Block) bool {
 	if b.Kind != block.BlockIf {
 		return false
 	}
-	// Look for control values of the form Copy(Not(Copy(Phi(const, ...)))).
+	// Look for control values of the form Copy(Not(Copy(Phi(const, ...)))),
+	// or with a comparison such as Less64(Phi(const, ...), const) among the wrappers.
 	// Those must be the only values in the b, and they each must be used only by b.
 	// Track the negations so that we can swap successors as needed later.
 	ctl := b.Controls[0]
 	nval := 1 // the control value
 	var swap int64
-	for ctl.Uses == 1 && ctl.Block == b && (ctl.Op == ssaop.OpCopy || ctl.Op == ssaop.OpNot) {
-		if ctl.Op == ssaop.OpNot {
-			swap = 1 ^ swap
+	var cmp, c *ssa.Value // the comparison of the phi with the constant c, if any
+	for ctl.Uses == 1 && ctl.Block == b {
+		if ctl.Op == ssaop.OpCopy || ctl.Op == ssaop.OpNot {
+			if ctl.Op == ssaop.OpNot {
+				swap = 1 ^ swap
+			}
+			ctl = ctl.Args[0]
+		} else if i := constCmpArg(ctl); cmp == nil && i >= 0 {
+			cmp, c = ctl, ctl.Args[1-i]
+			ctl = ctl.Args[i]
+		} else {
+			break
 		}
-		ctl = ctl.Args[0]
 		nval++ // wrapper around control value
 	}
 	if ctl.Op != ssaop.OpPhi || ctl.Block != b || ctl.Uses != 1 {
@@ -165,11 +175,20 @@ func shortcircuitBlock(b *ssa.Block) bool {
 		}
 	}
 
-	// Locate index of first const phi arg.
+	// Locate index of first const phi arg, and the value of b's control
+	// when coming from the corresponding pred.
 	cidx := -1
+	var val int64
 	for i, a := range ctl.Args {
-		if a.Op == ssaop.OpConstBool {
+		if cmp == nil && a.Op == ssaop.OpConstBool {
+			cidx, val = i, a.AuxInt
+			break
+		}
+		if cmp != nil && a.IsGenericIntConst() {
 			cidx = i
+			if evalConstCmp(cmp, a, c) {
+				val = 1
+			}
 			break
 		}
 	}
@@ -183,7 +202,7 @@ func shortcircuitBlock(b *ssa.Block) bool {
 	pi := pe.I
 
 	// t is the "taken" branch: the successor we always go to when coming in from p.
-	ti := 1 ^ ctl.Args[cidx].AuxInt ^ swap
+	ti := 1 ^ val ^ swap
 	te := b.Succs[ti]
 	t := te.B
 	if p == b || t == b {
@@ -270,6 +289,42 @@ func shortcircuitBlock(b *ssa.Block) bool {
 
 	ssa.PhiElimValue(ctl)
 	return true
+}
+
+// constCmpArg returns the index of the argument that v, an integer
+// comparison, compares with a constant, or -1.
+func constCmpArg(v *ssa.Value) int {
+	dr, ok := domainRelationTable[v.Op]
+	if !ok || dr.d&(signed|unsigned) == 0 {
+		return -1
+	}
+	if v.Args[1].IsGenericIntConst() {
+		return 0
+	}
+	if v.Args[0].IsGenericIntConst() {
+		return 1
+	}
+	return -1
+}
+
+// evalConstCmp returns the value of cmp, a comparison of a phi with the
+// constant c, when the phi is the constant a.
+func evalConstCmp(cmp, a, c *ssa.Value) bool {
+	x, y := a.AuxInt, c.AuxInt
+	if cmp.Args[0] == c {
+		x, y = y, x
+	}
+	// Constants are sign-extended to 64 bits, which keeps their order
+	// whether compared as signed or as unsigned.
+	dr := domainRelationTable[cmp.Op]
+	r := gt
+	switch {
+	case x == y:
+		r = eq
+	case dr.d&signed != 0 && x < y, dr.d&signed == 0 && uint64(x) < uint64(y):
+		r = lt
+	}
+	return dr.r&r != 0
 }
 
 // shortcircuitPhiPlan returns a function to handle non-ctl phi values in b,
