@@ -9,6 +9,8 @@ package json
 import (
 	"bytes"
 	"errors"
+	"internal/bytealg"
+	"internal/goexperiment"
 	"io"
 )
 
@@ -172,7 +174,15 @@ func (dec *Decoder) refill() error {
 	if cap(dec.buf)-len(dec.buf) < minRead {
 		newBuf := make([]byte, len(dec.buf), 2*cap(dec.buf)+minRead)
 		copy(newBuf, dec.buf)
+		old := dec.buf
 		dec.buf = newBuf
+		if goexperiment.RuntimeFreegc {
+			// The last Decode's data is not used again, nor, as their
+			// documentation requires, the readers Buffered returned or
+			// the bytes Unmarshalers were passed.
+			dec.d.data = nil
+			bytealg.Free(old)
+		}
 	}
 
 	// Read. Delay error for next iteration (after scan).

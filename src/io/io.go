@@ -14,6 +14,8 @@ package io
 
 import (
 	"errors"
+	"internal/bytealg"
+	"internal/goexperiment"
 	"sync"
 )
 
@@ -414,6 +416,7 @@ func copyBuffer(dst Writer, src Reader, buf []byte) (written int64, err error) {
 	if rf, ok := dst.(ReaderFrom); ok {
 		return rf.ReadFrom(src)
 	}
+	owned := buf == nil
 	if buf == nil {
 		size := 32 * 1024
 		if l, ok := src.(*LimitedReader); ok && int64(size) > l.N {
@@ -451,6 +454,12 @@ func copyBuffer(dst Writer, src Reader, buf []byte) (written int64, err error) {
 			}
 			break
 		}
+	}
+	if goexperiment.RuntimeFreegc && owned && err == nil {
+		// Neither src nor dst may retain buf. After an error, dst may
+		// still be sending what it was given: net/http's HTTP/2 server
+		// returns when a stream closes while a frame write is in flight.
+		bytealg.Free(buf)
 	}
 	return written, err
 }
@@ -732,10 +741,20 @@ func ReadAll(r Reader) ([]byte, error) {
 			// Build our final right-sized slice.
 			finalSize += len(b)
 			final := append([]byte(nil), make([]byte, finalSize)...)[:0]
-			for _, chunk := range chunks {
+			for i, chunk := range chunks {
 				final = append(final, chunk...)
+				if goexperiment.RuntimeFreegc {
+					// r may not retain the chunks it read into.
+					chunks[i] = nil
+					bytealg.Free(chunk)
+				}
 			}
 			final = append(final, b...)
+			if goexperiment.RuntimeFreegc && err == nil {
+				// After an error, r may still be using b, as a Writer
+				// may in copyBuffer.
+				bytealg.Free(b)
+			}
 			return final, err
 		}
 

@@ -9,6 +9,8 @@ package jsontext
 import (
 	"bytes"
 	"errors"
+	"internal/bytealg"
+	"internal/goexperiment"
 	"io"
 
 	"encoding/json/internal/jsonflags"
@@ -241,7 +243,16 @@ func (d *decoderState) fetch() error {
 		// Allocate a new buffer and copy the contents of the old buffer over.
 		// TODO: Provide a hard limit on the maximum internal buffer size?
 		buf := make([]byte, 0, cap(d.buf)*growthSizeFactor)
-		d.buf = append(buf, d.buf[d.prevStart:]...)
+		old := d.buf
+		d.buf = append(buf, old[d.prevStart:]...)
+		if goexperiment.RuntimeFreegc {
+			// The decoder owns old: a bytes.Buffer's contents are never
+			// grown here, and buffered decoding never fetches. Values and
+			// tokens read before are no longer valid, as when the unread
+			// data moves to the front below, and the decoder keeps no
+			// slice of old across a fetch (see bufferAt).
+			bytealg.Free(old)
+		}
 	} else {
 		// Move unread portion of the data to the front.
 		n := copy(d.buf[:cap(d.buf)], d.buf[d.prevStart:])
