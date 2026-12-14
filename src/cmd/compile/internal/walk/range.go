@@ -642,7 +642,7 @@ func (w *walkState) arrayClear(wbPos src.XPos, a ir.Node, nrange *ir.RangeStmt) 
 		fn = w.mkcallstmt("memclrHasPointers", hp, hn)
 	} else {
 		// memclrNoHeapPointers(hp, hn)
-		fn = w.mkcallstmt("memclrNoHeapPointers", hp, hn)
+		fn = w.mkcallstmt(w.memclrNoHeapPointersName(), hp, hn)
 	}
 
 	n.Body.Append(fn)

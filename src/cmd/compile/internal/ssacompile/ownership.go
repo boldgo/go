@@ -541,13 +541,15 @@ func (o *ownState) paramsDoNotRetain(u, a *ssa.Value) bool {
 // nonRetaining lists runtime functions the compiler calls with slice data
 // pointers that only read or write through them.
 var nonRetaining = map[string]bool{
-	"runtime.memclrNoHeapPointers": true,
-	"runtime.slicebytetostring":    true,
-	"runtime.slicerunetostring":    true,
-	"runtime.cmpstring":            true,
-	"runtime.makeslicecopy":        true,
-	"runtime.stringtoslicebyte":    true,
-	"runtime.stringtoslicerune":    true,
+	"runtime.memclrNoHeapPointers":            true,
+	"runtime.memclrNoHeapPointersPreemptible": true,
+	"runtime.memmovePreemptible":              true,
+	"runtime.slicebytetostring":               true,
+	"runtime.slicerunetostring":               true,
+	"runtime.cmpstring":                       true,
+	"runtime.makeslicecopy":                   true,
+	"runtime.stringtoslicebyte":               true,
+	"runtime.stringtoslicerune":               true,
 	// The moveSlice functions copy old; with no capacity they return nil
 	// or zerobase, never old.
 	"runtime.moveSlice":            true,

@@ -158,3 +158,76 @@ func TestLargeAppendChunks(t *testing.T) {
 		}
 	})
 }
+
+// The compiler's copies, appends and clears of memory without pointers
+// call memmovePreemptible and memclrNoHeapPointersPreemptible, which move
+// large blocks a chunk at a time.
+func TestLargeByteCopyChunks(t *testing.T) {
+	const n = 3<<20 + 12345
+	fill := func(b []byte) {
+		for i := range b {
+			b[i] = byte(i*7 + i>>16)
+		}
+	}
+	want := func(i int) byte { return byte(i*7 + i>>16) }
+	withGCs(t, func() {
+		for _, k := range []int{1, 4099, 300 << 10} {
+			b := make([]byte, n)
+			fill(b)
+			copy(b[k:], b)
+			for i := range b {
+				w := want(i)
+				if i >= k {
+					w = want(i - k)
+				}
+				if b[i] != w {
+					t.Fatalf("copy to a later position by %d: byte %d is %d, want %d", k, i, b[i], w)
+				}
+			}
+			fill(b)
+			copy(b, b[k:])
+			for i := range b {
+				w := want(i)
+				if i < n-k {
+					w = want(i + k)
+				}
+				if b[i] != w {
+					t.Fatalf("copy to an earlier position by %d: byte %d is %d, want %d", k, i, b[i], w)
+				}
+			}
+		}
+
+		b := make([]byte, n)
+		fill(b)
+		c := append([]byte(nil), b...)
+		c = append(c, b...)
+		for i := range c {
+			if c[i] != want(i%n) {
+				t.Fatalf("append: byte %d is %d, want %d", i, c[i], want(i%n))
+			}
+		}
+		c = append(c[:5], make([]byte, n)...)
+		for i := 5; i < len(c); i++ {
+			if c[i] != 0 {
+				t.Fatalf("append of make: byte %d is %d", i, c[i])
+			}
+		}
+		clear(b[3:])
+		for i := range b {
+			if (b[i] != 0) != (i < 3 && want(i) != 0) {
+				t.Fatalf("clear: byte %d is %d", i, b[i])
+			}
+		}
+		var a [1 << 20]uint64
+		big := &a
+		for i := range big {
+			big[i] = uint64(i) + 1
+		}
+		clear(big[:])
+		for i, v := range big {
+			if v != 0 {
+				t.Fatalf("clear of an array: element %d is %d", i, v)
+			}
+		}
+	})
+}

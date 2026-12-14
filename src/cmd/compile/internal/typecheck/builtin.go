@@ -182,6 +182,8 @@ var runtimeDecls = [...]struct {
 	{"memmove", funcTag, 137},
 	{"memclrNoHeapPointers", funcTag, 138},
 	{"memclrHasPointers", funcTag, 138},
+	{"memmovePreemptible", funcTag, 137},
+	{"memclrNoHeapPointersPreemptible", funcTag, 138},
 	{"memequal", funcTag, 139},
 	{"memequal0", funcTag, 140},
 	{"memequal8", funcTag, 140},

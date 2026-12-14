@@ -1686,7 +1686,7 @@
 // Note that we are using types.Types[types.TUINT8] instead of sptr.Type.Elem() - see issue 55122 and CL 431496 for more details.
 (SelectN [0] call:(StaticCall {sym} sptr (Const(64|32) [c]) mem))
   && isInlinableMemclr(config, int64(c))
-  && ssa.IsSameCall(sym, "runtime.memclrNoHeapPointers")
+  && ssa.IsMemclrNoHeapPointersCall(sym, int64(c))
   && call.Uses == 1
   && ssa.Clobber(call)
   => (Zero {types.Types[types.TUINT8]} [int64(c)] sptr mem)
@@ -1759,7 +1759,7 @@
 // Match post-expansion calls, memory version.
 (SelectN [0] call:(StaticCall {sym} s1:(Store _ (Const(64|32) [sz]) s2:(Store  _ src s3:(Store {t} _ dst mem)))))
 	&& sz >= 0
-	&& ssa.IsSameCall(sym, "runtime.memmove")
+	&& ssa.IsMemmoveCall(sym, int64(sz))
 	&& s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1
 	&& ssa.IsInlinableMemmove(dst, src, int64(sz), config)
 	&& ssa.Clobber(s1, s2, s3, call)
@@ -1769,7 +1769,7 @@
 (SelectN [0] call:(StaticCall {sym} dst src (Const(64|32) [sz]) mem))
 	&& sz >= 0
 	&& call.Uses == 1 // this will exclude all calls with results
-	&& ssa.IsSameCall(sym, "runtime.memmove")
+	&& ssa.IsMemmoveCall(sym, int64(sz))
 	&& ssa.IsInlinableMemmove(dst, src, int64(sz), config)
 	&& ssa.Clobber(call)
 	=> (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)
@@ -1778,7 +1778,7 @@
 (SelectN [0] call:(StaticLECall {sym} dst src (Const(64|32) [sz]) mem))
 	&& sz >= 0
 	&& call.Uses == 1 // this will exclude all calls with results
-	&& ssa.IsSameCall(sym, "runtime.memmove")
+	&& ssa.IsMemmoveCall(sym, int64(sz))
 	&& ssa.IsInlinableMemmove(dst, src, int64(sz), config)
 	&& ssa.Clobber(call)
 	=> (Move {types.Types[types.TUINT8]} [int64(sz)] dst src mem)

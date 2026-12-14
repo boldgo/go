@@ -1696,7 +1696,7 @@
 // Match post-lowering calls, memory version.
 (SelectN [0] call:(CALLstatic {sym} s1:(MOVQstoreconst _ [sc] s2:(MOVQstore _ src s3:(MOVQstore _ dst mem)))))
 	&& sc.Val64() >= 0
-	&& ssa.IsSameCall(sym, "runtime.memmove")
+	&& ssa.IsMemmoveCall(sym, sc.Val64())
 	&& s1.Uses == 1 && s2.Uses == 1 && s3.Uses == 1
 	&& ssa.IsInlinableMemmove(dst, src, sc.Val64(), config)
 	&& ssa.Clobber(s1, s2, s3, call)
@@ -1705,7 +1705,7 @@
 // Match post-lowering calls, register version.
 (SelectN [0] call:(CALLstatic {sym} dst src (MOVQconst [sz]) mem))
 	&& sz >= 0
-	&& ssa.IsSameCall(sym, "runtime.memmove")
+	&& ssa.IsMemmoveCall(sym, sz)
 	&& call.Uses == 1
 	&& ssa.IsInlinableMemmove(dst, src, sz, config)
 	&& ssa.Clobber(call)

@@ -18,6 +18,7 @@ import (
 	"cmd/compile/internal/reflectdata"
 	"cmd/compile/internal/typecheck"
 	"cmd/compile/internal/types"
+	"cmd/internal/sys"
 )
 
 // Rewrite append(src, x, y, z) so that any side effects in
@@ -165,6 +166,32 @@ func (w *walkState) walkClose(n *ir.UnaryExpr, init *ir.Nodes) ir.Node {
 	return w.mkcall1(chanfn("closechan", 1, n.X.Type()), nil, init, n.X)
 }
 
+// memmoveName returns the runtime function that the current function's
+// copies, appends and clears of memory without pointers call. Outside the
+// runtime it is one that moves a large block a chunk at a time with
+// preemption checks between, so that copying a large buffer does not hold
+// off a stop of the world, except in nosplit functions, which must not be
+// preempted, and on wasm, where nothing else runs while a goroutine moves
+// memory.
+func (w *walkState) memmoveName() string {
+	if w.preemptibleMoves() {
+		return "memmovePreemptible"
+	}
+	return "memmove"
+}
+
+// memclrNoHeapPointersName is memmoveName for clears.
+func (w *walkState) memclrNoHeapPointersName() string {
+	if w.preemptibleMoves() {
+		return "memclrNoHeapPointersPreemptible"
+	}
+	return "memclrNoHeapPointers"
+}
+
+func (w *walkState) preemptibleMoves() bool {
+	return !base.Flag.CompilingRuntime && w.curfunc.Pragma&ir.Nosplit == 0 && base.Ctxt.Arch.Family != sys.Wasm
+}
+
 // Lower copy(a, b) to a memmove call or a runtime call.
 //
 //	init {
@@ -229,7 +256,7 @@ func (w *walkState) walkCopy(n *ir.BinaryExpr, init *ir.Nodes, runtimecall bool)
 	ne.Likely = true
 	l = append(l, ne)
 
-	fn := typecheck.LookupRuntime("memmove", nl.Type().Elem(), nl.Type().Elem())
+	fn := typecheck.LookupRuntime(w.memmoveName(), nl.Type().Elem(), nl.Type().Elem())
 	nwid := ir.Node(typecheck.TempAt(base.Pos, w.curfunc, types.Types[types.TUINTPTR]))
 	setwid := ir.NewAssignStmt(base.Pos, nwid, typecheck.Conv(w.curfunc, nlen, types.Types[types.TUINTPTR]))
 	ne.Body.Append(setwid)
@@ -621,7 +648,7 @@ func (w *walkState) walkMakeSliceCopy(n *ir.MakeExpr, init *ir.Nodes) ir.Node {
 		init.Append(r)
 
 		// instantiate memmove(to *any, frm *any, size uintptr)
-		fn = typecheck.LookupRuntime("memmove", t.Elem(), t.Elem())
+		fn = typecheck.LookupRuntime(w.memmoveName(), t.Elem(), t.Elem())
 		ncopy := w.mkcall1(fn, nil, init, ir.NewUnaryExpr(base.Pos, ir.OSPTR, s), copyptr, size)
 		init.Append(w.walkExpr(typecheck.Stmt(w.curfunc, ncopy), init))
 

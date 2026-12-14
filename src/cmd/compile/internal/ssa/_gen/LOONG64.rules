@@ -958,7 +958,7 @@
 // Match post-lowering calls, register version.
 (SelectN [0] call:(CALLstatic {sym} dst src (MOVVconst [sz]) mem))
 	&& sz >= 0
-	&& ssa.IsSameCall(sym, "runtime.memmove")
+	&& ssa.IsMemmoveCall(sym, sz)
 	&& call.Uses == 1
 	&& ssa.IsInlinableMemmove(dst, src, sz, config)
 	&& ssa.Clobber(call)
