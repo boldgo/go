@@ -2979,6 +2979,13 @@ func TestCompactPclntab(t *testing.T) {
 		// code's too, and the pcs of x.go's lines.
 		lines[i] = map[string]string{}
 		for _, fn := range gt.Funcs {
+			if strings.HasPrefix(fn.Name, "go:") {
+				// Data the linker puts in the text section, such as the
+				// build ID on Darwin, has no line table. Without compact
+				// tables debug/gosym decodes the bytes after the pad
+				// byte at pctab offset 0 as one.
+				continue
+			}
 			var b strings.Builder
 			step := uint64(13)
 			if strings.HasPrefix(fn.Name, "main.") {
