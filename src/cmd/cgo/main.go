@@ -181,6 +181,11 @@ type FuncType struct {
 	Params []*Type
 	Result *Type
 	Go     *ast.FuncType
+
+	// How the C ABI passes each parameter and the result, for direct
+	// calls of #cgo nonblocking functions.
+	ParamRegs []regClass
+	ResultReg regClass
 }
 
 func (t *FuncType) fuzzyMatch(t2 *FuncType) bool {

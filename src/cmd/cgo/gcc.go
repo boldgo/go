@@ -3154,7 +3154,7 @@ func (c *typeConv) FuncType(dtype *dwarf.FuncType, pos token.Pos) *FuncType {
 		r = c.Type(unqual(dtype.ReturnType), pos)
 		gr = []*ast.Field{{Type: r.Go}}
 	}
-	return &FuncType{
+	ft := &FuncType{
 		Params: p,
 		Result: r,
 		Go: &ast.FuncType{
@@ -3162,6 +3162,51 @@ func (c *typeConv) FuncType(dtype *dwarf.FuncType, pos token.Pos) *FuncType {
 			Results: &ast.FieldList{List: gr},
 		},
 	}
+	if p != nil {
+		ft.ParamRegs = make([]regClass, len(p))
+		for i, f := range dtype.ParamType {
+			ft.ParamRegs[i] = regClassOf(f)
+		}
+	}
+	if r != nil {
+		ft.ResultReg = regClassOf(dtype.ReturnType)
+	}
+	return ft
+}
+
+// A regClass says how the C ABI passes a parameter or result, for the
+// direct calls of #cgo nonblocking functions (see runtime.cgocallFast).
+type regClass uint8
+
+const (
+	regNone  regClass = iota // in memory, or not a type direct calls support
+	regInt                   // integer register, as an integer of its size
+	regBool                  // integer register, as 0 or 1
+	regPtr                   // integer register, as a pointer
+	regFloat                 // floating-point register
+)
+
+func regClassOf(dt dwarf.Type) regClass {
+	dt = base(dt)
+	switch dt.(type) {
+	case *dwarf.IntType, *dwarf.UintType, *dwarf.CharType, *dwarf.UcharType, *dwarf.EnumType:
+		switch dt.Size() {
+		case 1, 2, 4, 8:
+			return regInt
+		}
+	case *dwarf.BoolType:
+		if dt.Size() == 1 {
+			return regBool
+		}
+	case *dwarf.PtrType:
+		return regPtr
+	case *dwarf.FloatType:
+		switch dt.Size() {
+		case 4, 8:
+			return regFloat
+		}
+	}
+	return regNone
 }
 
 // Identifier
