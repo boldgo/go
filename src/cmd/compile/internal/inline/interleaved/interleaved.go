@@ -48,6 +48,11 @@ func DevirtualizeAndInlinePackage(pkg *ir.Package, profile *pgoir.Profile) {
 	// First compute inlinability of all functions in the package.
 	inline.CanInlineFuncs(pkg.Funcs, inlProfile)
 
+	var wholeProgram *devirtualize.WholeProgram
+	if base.Flag.IfaceFacts != "" {
+		wholeProgram = devirtualize.NewWholeProgram(base.Flag.IfaceFacts)
+	}
+
 	inlState := make(map[*ir.Func]*inlClosureState)
 	calleeUseCounts := make(map[*ir.Func]int)
 
@@ -131,6 +136,15 @@ func DevirtualizeAndInlinePackage(pkg *ir.Package, profile *pgoir.Profile) {
 
 				}) // WithFunc
 
+			}
+			if done && wholeProgram != nil {
+				// Then try the interface calls that are left by the
+				// whole program's facts, and inline what that adds.
+				for _, fn := range list {
+					if inlState[fn].wholeProgram(&state, wholeProgram) {
+						done = false
+					}
+				}
 			}
 		}
 
@@ -246,6 +260,28 @@ func (s *inlClosureState) edit(state *devirtualize.State, i int) (*ir.CallExpr, 
 		return call, inlCall
 	}
 	return nil, nil
+}
+
+// wholeProgram devirtualizes the interface calls of s.fn by wp and
+// reports whether it changed any.
+func (s *inlClosureState) wholeProgram(state *devirtualize.State, wp *devirtualize.WholeProgram) bool {
+	n := len(s.parens)
+	ir.WithPos(s.fn, func() {
+		for _, paren := range s.parens[:n] {
+			call, ok := paren.X.(*ir.CallExpr)
+			if !ok {
+				continue
+			}
+			if res := wp.Call(s.fn, state, call); res != nil {
+				paren.X = res
+				ir.EditChildren(res, s.mark)
+			}
+		}
+	})
+	for i := n; i < len(s.parens); i++ {
+		s.resolve(state, i)
+	}
+	return len(s.parens) > n
 }
 
 // Mark inserts parentheses, and is called repeatedly.

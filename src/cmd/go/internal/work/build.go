@@ -215,6 +215,13 @@ and test commands:
 		'cmd args /path/to/asm <arguments for asm>'.
 		The TOOLEXEC_IMPORTPATH environment variable will be set,
 		matching 'go list -f {{.ImportPath}}' for the package being built.
+	-wholeprogram
+		build each program twice: link the first build to find which
+		types implement each interface the program calls, then compile
+		every package again with that, so that a call through an
+		interface that one or two types in the whole program implement
+		tries a direct call to each, which the compiler can inline.
+		Calls stay correct for types made at run time and for plugins.
 
 The -asmflags, -gccgoflags, -gcflags, and -ldflags flags accept a
 space-separated list of arguments to pass to an underlying tool
@@ -367,6 +374,7 @@ func AddBuildFlags(cmd *base.Command, mask BuildFlagMask) {
 	cmd.Flag.Var((*base.StringsFlag)(&cfg.BuildToolexec), "toolexec", "a `program` to use to invoke toolchain programs like vet and asm; see 'go help build'")
 	cmd.Flag.BoolVar(&cfg.BuildTrimpath, "trimpath", false, "remove all file system paths from the resulting executable")
 	cmd.Flag.BoolVar(&cfg.BuildWork, "work", false, "print the name of the temporary work directory and do not delete it when exiting")
+	cmd.Flag.BoolVar(&cfg.BuildWholeProgram, "wholeprogram", false, "build each program twice, the second time with what linking the first found about the whole program")
 
 	// Undocumented, unstable debugging flags.
 	cmd.Flag.StringVar(&cfg.DebugActiongraph, "debug-actiongraph", "", "")

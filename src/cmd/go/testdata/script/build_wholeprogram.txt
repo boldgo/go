@@ -1,0 +1,153 @@
+# go build -wholeprogram links a first build of the program to find which
+# types implement each interface it calls, then compiles every package
+# again with that: a call through an interface that one or two types in
+# the program implement tries each in turn with a direct call that the
+# compiler can inline, even when the type is in a package imported only
+# through another. A type made at run time takes the indirect call.
+
+[short] skip 'builds the program and its dependencies twice'
+[compiler:gccgo] skip 'gccgo has no interface facts'
+
+go build -wholeprogram -gcflags=-m -o prog$GOEXE .
+stderr 'whole-program devirtualizing s.Area to \[\(\*Sq\).Area\]'
+stderr 'whole-program devirtualizing n.Who to \[.*Who .*Who\]'
+stderr 'whole-program devirtualizing r.Radius to \[.*Disc\).Radius\]'
+! stderr 'whole-program devirtualizing h\.'
+! stderr 'whole-program devirtualizing p.Pick'
+
+exec ./prog$GOEXE
+stdout '^4 a b c 6 3 6$'
+go version -m prog$GOEXE
+stdout 'build\t-wholeprogram=true'
+
+# Building again does nothing new.
+go build -wholeprogram -gcflags=-m -x -o prog2$GOEXE .
+! stderr 'ifacefacts'
+cmp prog$GOEXE prog2$GOEXE
+
+# Tests build the same way.
+go test -wholeprogram -count=1 .
+stdout '^ok'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/m"
+	"fmt"
+	"reflect"
+)
+
+type Shape interface{ Area() int }
+
+type Sq struct{ s int }
+
+func (q *Sq) Area() int { return q.s * q.s }
+
+type Namer interface{ Who() string }
+
+type A struct{}
+
+func (A) Who() string { return "a" }
+
+type B struct{ n string }
+
+func (b *B) Who() string { return b.n }
+
+// Picker has three implementations, too many to try.
+type Picker interface{ Pick() int }
+
+type P1 int
+
+func (p P1) Pick() int { return int(p) }
+
+type P2 int
+
+func (p P2) Pick() int { return int(p) * 2 }
+
+type P3 int
+
+func (p P3) Pick() int { return int(p) * 3 }
+
+//go:noinline
+func area(s Shape) int { return s.Area() }
+
+//go:noinline
+func name(n Namer) string { return n.Who() }
+
+//go:noinline
+func pick(p Picker) int { return p.Pick() }
+
+// Round's one implementation is in example/t, which main imports only
+// through example/m.
+type Round interface{ Radius() int }
+
+//go:noinline
+func radius(r Round) int { return r.Radius() }
+
+// Once NewHasher is inlined, static devirtualization finds the type of
+// what it returns, so the guarded calls must not come first: then h does
+// not escape.
+type Hasher interface {
+	Add(b byte)
+	Sum() int
+}
+
+type sum struct{ n int }
+
+func (s *sum) Add(b byte) { s.n += int(b) }
+func (s *sum) Sum() int   { return s.n }
+
+func NewHasher() Hasher { return &sum{} }
+
+func hash(b []byte) int {
+	h := NewHasher()
+	for _, c := range b {
+		h.Add(c)
+	}
+	return h.Sum()
+}
+
+func main() {
+	// A struct type made at run time that embeds *B has its method, but
+	// no direct call tries its type.
+	c := reflect.New(reflect.StructOf([]reflect.StructField{{Name: "B", Type: reflect.TypeFor[*B](), Anonymous: true}})).Elem()
+	c.Field(0).Set(reflect.ValueOf(&B{"c"}))
+	fmt.Println(area(&Sq{2}), name(A{}), name(&B{"b"}), name(c.Interface().(Namer)), pick(P1(1))+pick(P2(1))+pick(P3(1)), radius(m.Get().(Round)), hash([]byte{1, 2, 3}))
+}
+-- main_test.go --
+package main
+
+import "testing"
+
+func TestArea(t *testing.T) {
+	if got := area(&Sq{3}); got != 9 {
+		t.Fatalf("area = %d", got)
+	}
+}
+
+func TestHashAllocs(t *testing.T) {
+	b := []byte{1, 2, 3}
+	if n := testing.AllocsPerRun(10, func() { hash(b) }); n != 0 {
+		t.Errorf("hash allocates %v times", n)
+	}
+}
+-- m/m.go --
+package m
+
+import "example/t"
+
+func Get() any { return get() }
+
+//go:noinline
+func get() any { return &t.Disc{R: 3} }
+-- t/t.go --
+package t
+
+type Disc struct{ R int }
+
+func (d *Disc) Radius() int { return d.R }

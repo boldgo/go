@@ -1204,6 +1204,9 @@ func builderTest(ld *modload.Loader, b *work.Builder, ctx context.Context, pkgOp
 	if perr != nil {
 		return nil, nil, nil, perr, perr.Error
 	}
+	if cfg.BuildWholeProgram {
+		load.SplitWholeProgram(pmain)
+	}
 
 	// If imported is true then this package is imported by some
 	// package being tested. Make building the test version of the
@@ -1230,6 +1233,11 @@ func builderTest(ld *modload.Loader, b *work.Builder, ctx context.Context, pkgOp
 		// The runtime package needs a symbolized binary for its tests.
 		// See runtime/unsafepoint_test.go.
 		pmain.Internal.OmitDebug = false
+	}
+	if first := pmain.Internal.FactsFrom; first != nil {
+		// The first build of a whole-program test compiles the same
+		// _testmain.go.
+		first.Dir = pmain.Dir
 	}
 
 	if !cfg.BuildN {

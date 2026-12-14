@@ -129,6 +129,9 @@ func (gcToolchain) gc(b *Builder, a *Action, export string, importcfg, embedcfg 
 	if pgoProfile != "" {
 		defaultGcFlags = append(defaultGcFlags, "-pgoprofile="+pgoProfile)
 	}
+	if facts := ifaceFactsFile(a); facts != "" {
+		defaultGcFlags = append(defaultGcFlags, "-ifacefacts="+facts)
+	}
 	if symabis != "" {
 		defaultGcFlags = append(defaultGcFlags, "-symabis", symabis)
 	}

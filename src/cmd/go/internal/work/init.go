@@ -401,6 +401,12 @@ func buildModeInit() {
 			cfg.BuildContext.InstallSuffix += codegenArg[1:]
 		}
 	}
+	if cfg.BuildWholeProgram && gccgo {
+		base.Fatalf("-wholeprogram is not supported with -compiler=gccgo")
+	}
+	if cfg.BuildWholeProgram && cfg.BuildLinkshared {
+		base.Fatalf("-wholeprogram is not supported with -linkshared")
+	}
 	if cfg.BuildInitImage && !gccgo && !initImageInterp {
 		// Each package variable's initializer is a function of its own,
 		// so that one that must run at startup keeps no other there. The

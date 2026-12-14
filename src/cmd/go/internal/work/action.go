@@ -625,6 +625,10 @@ func (b *Builder) BuildExportAction(mode, depMode BuildMode, p *load.Package) *A
 			a.Deps = append(a.Deps, pgoAction)
 		}
 
+		if p.Internal.FactsFrom != nil {
+			a.Deps = append(a.Deps, b.ifaceFactsAction(p.Internal.FactsFrom))
+		}
+
 		if p.Standard {
 			switch p.ImportPath {
 			case "builtin", "unsafe":

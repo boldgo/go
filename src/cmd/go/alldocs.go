@@ -259,6 +259,13 @@
 //		'cmd args /path/to/asm <arguments for asm>'.
 //		The TOOLEXEC_IMPORTPATH environment variable will be set,
 //		matching 'go list -f {{.ImportPath}}' for the package being built.
+//	-wholeprogram
+//		build each program twice: link the first build to find which
+//		types implement each interface the program calls, then compile
+//		every package again with that, so that a call through an
+//		interface that one or two types in the whole program implement
+//		tries a direct call to each, which the compiler can inline.
+//		Calls stay correct for types made at run time and for plugins.
 //
 // The -asmflags, -gccgoflags, -gcflags, and -ldflags flags accept a
 // space-separated list of arguments to pass to an underlying tool

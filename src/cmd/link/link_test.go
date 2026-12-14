@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -3290,5 +3291,108 @@ func TestWasmCompactPclntab(t *testing.T) {
 		if !bytes.Contains(data, hdr) {
 			t.Errorf("with %q: no table with magic %#x", test.flag, test.magic)
 		}
+	}
+}
+
+const ifaceFactsSrc = `package main
+
+type One interface{ F() int }
+type Two interface{ G() int }
+type Three interface{ H() int }
+type None interface{ N() int }
+
+type a struct{ x int }
+
+func (p *a) F() int { return p.x }
+
+type b int
+
+func (v b) G() int { return int(v) }
+
+type c int
+
+func (v c) G() int { return int(v) + 1 }
+
+type d int
+
+func (v d) H() int { return 1 }
+
+type e int
+
+func (v e) H() int { return 2 }
+
+type f int
+
+func (v f) H() int { return 3 }
+
+// unused has G, but nothing converts it to an interface.
+type unused int
+
+func (v unused) G() int { return 0 }
+
+//go:noinline
+func call(o One, t Two, h Three, n None) int {
+	s := o.F() + t.G() + h.H()
+	if n != nil {
+		s += n.N()
+	}
+	return s
+}
+
+func main() {
+	hs := []Three{d(1), e(2), f(3)}
+	ts := []Two{b(1), c(2)}
+	println(call(&a{1}, ts[0], hs[0], nil) + ts[1].G() + hs[1].H() + hs[2].H() + unused(0).G())
+}
+`
+
+func TestIfaceFacts(t *testing.T) {
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	dir := t.TempDir()
+	src := filepath.Join(dir, "x.go")
+	if err := os.WriteFile(src, []byte(ifaceFactsSrc), 0666); err != nil {
+		t.Fatal(err)
+	}
+	facts := filepath.Join(dir, "facts")
+	cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-ldflags=-ifacefacts="+facts, "-o", filepath.Join(dir, "x.exe"), src)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build failed: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, rest, _ := strings.Cut(string(data), "\n")
+	if header != "go ifacefacts 1" {
+		t.Fatalf("facts start with %q", header)
+	}
+	// The implementations of each interface method, as receiver types.
+	impls := map[string][]string{}
+	for line := range strings.Lines(rest) {
+		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
+		if len(f) < 4 || len(f)%2 != 0 {
+			t.Fatalf("bad line %q", line)
+		}
+		var recvs []string
+		for i := 2; i < len(f); i += 2 {
+			recvs = append(recvs, f[i])
+		}
+		slices.Sort(recvs)
+		impls[f[0]+"."+f[1]] = recvs
+	}
+	for k, want := range map[string][]string{
+		"type:main.One.F":   {"type:*main.a"},
+		"type:main.Two.G":   {"type:main.b", "type:main.c"},
+		"type:main.Three.H": nil, // too many
+		"type:main.None.N":  nil, // none
+	} {
+		if got := impls[k]; !slices.Equal(got, want) {
+			t.Errorf("%s: implementations %q, want %q", k, got, want)
+		}
+	}
+	if t.Failed() {
+		t.Logf("facts:\n%s", data)
 	}
 }

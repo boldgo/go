@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"cmd/compile/internal/base"
+	"cmd/compile/internal/devirtualize"
 	"cmd/compile/internal/inline"
 	"cmd/compile/internal/ir"
 	"cmd/compile/internal/midway"
@@ -92,6 +93,49 @@ func LookupFunc(fullName string) (*ir.Func, error) {
 // that were added as a result of the lookup operations.
 func PostLookupCleanup() {
 	readBodies(typecheck.Target, false, nil)
+}
+
+// LookupType returns the defined type name of package pkg, if it is the
+// package being compiled or the export data read has it, or nil.
+func LookupType(pkg *types.Pkg, name string) *types.Type {
+	sym := pkg.Syms[name]
+	if sym == nil {
+		return nil
+	}
+	pri, ok := objReader[sym]
+	if !ok {
+		return nil
+	}
+	node, err := pri.pr.objIdxMayFail(pri.idx, nil, nil, false)
+	if err != nil {
+		return nil
+	}
+	n, ok := node.(*ir.Name)
+	if !ok || n.Op() != ir.OTYPE || n.Alias() {
+		return nil
+	}
+	return n.Type()
+}
+
+// importIndirect reads the export data of package path, which the
+// package being compiled imports only through others, so that its
+// objects can be looked up. It reports whether it could.
+func importIndirect(path string) bool {
+	pkg := types.NewPkg(path, "")
+	if pkg.Direct {
+		return true
+	}
+	f, err := openPackage(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	data, err := readExportData(f)
+	if err != nil {
+		return false
+	}
+	readPackage(newPkgReader(pkgbits.NewPkgDecoder(pkg.Path, data)), pkg, false)
+	return addFingerprint(path, data) == nil
 }
 
 func lookupFunction(pkg *types.Pkg, symName string) (*ir.Func, error) {
@@ -206,6 +250,9 @@ func unified(m posMap, noders []*noder) {
 	typecheck.HaveInlineBody = unifiedHaveInlineBody
 	pgoir.LookupFunc = LookupFunc
 	pgoir.PostLookupCleanup = PostLookupCleanup
+	devirtualize.LookupType = LookupType
+	devirtualize.ImportIndirect = importIndirect
+	devirtualize.ReadLookedUpBodies = func() { readBodies(typecheck.Target, true, nil) }
 
 	data := writePkgStub(m, noders)
 
