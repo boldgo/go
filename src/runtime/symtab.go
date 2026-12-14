@@ -941,15 +941,29 @@ func badFuncInfoEntry(funcInfo) uintptr
 //go:nosplit
 //go:linkname findfunc
 func findfunc(pc uintptr) funcInfo {
-	datap := findmoduledatap(pc)
+	datap, idx := findfuncIndex(pc)
 	if datap == nil {
 		return funcInfo{}
+	}
+	return funcInfo{datap.funcAt(idx), datap}
+}
+
+// findfuncIndex returns the module of the function containing pc and the
+// function's index in the module's function table, or nil if pc is in no
+// function. Unlike findfunc, it never decodes a compact record, which
+// may grow the stack.
+//
+//go:nosplit
+func findfuncIndex(pc uintptr) (*moduledata, uint32) {
+	datap := findmoduledatap(pc)
+	if datap == nil {
+		return nil, 0
 	}
 	const nsub = uintptr(len(findfuncbucket{}.subbuckets))
 
 	pcOff, ok := datap.textOff(pc)
 	if !ok {
-		return funcInfo{}
+		return nil, 0
 	}
 
 	e, k := datap.entryOffs()
@@ -971,15 +985,7 @@ func findfunc(pc uintptr) funcInfo {
 	for e[(idx+1)*k] <= pcOff {
 		idx++
 	}
-
-	if k == 1 { // compact tables
-		slot := (*uintptr)(unsafe.Pointer(datap.noptrbss + (*pcHeaderCompact)(unsafe.Pointer(datap.pcHeader)).funcsOffset + uintptr(idx)*goarch.PtrSize))
-		if p := atomic.Loaduintptr(slot); p != 0 {
-			return funcInfo{(*_func)(unsafe.Pointer(p)), datap}
-		}
-		return funcInfo{datap.decodeFunc(idx, slot), datap}
-	}
-	return funcInfo{(*_func)(unsafe.Pointer(&datap.pclntable[datap.ftab[idx].funcoff])), datap}
+	return datap, idx
 }
 
 // nftab returns the number of functions of md.

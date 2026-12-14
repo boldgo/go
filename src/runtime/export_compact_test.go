@@ -4,4 +4,10 @@
 
 package runtime
 
+import "internal/abi"
+
 func CompactAlloc(size uintptr) uintptr { return compactAlloc(size) }
+
+func IsAbortPC(pc uintptr) bool { return isAbortPC(pc) }
+
+var AbortPC = abi.FuncPCABI0(abort)

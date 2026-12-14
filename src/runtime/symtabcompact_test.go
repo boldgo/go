@@ -26,3 +26,16 @@ func TestCompactAllocAligned(t *testing.T) {
 		}
 	}
 }
+
+func TestIsAbortPC(t *testing.T) {
+	if !runtime.IsAbortPC(runtime.AbortPC) {
+		t.Errorf("abort's entry %#x is not abort", runtime.AbortPC)
+	}
+	pc, _, _, _ := runtime.Caller(0)
+	if runtime.IsAbortPC(pc) {
+		t.Errorf("TestIsAbortPC's pc %#x is abort", pc)
+	}
+	if runtime.IsAbortPC(0) {
+		t.Error("pc 0 is abort")
+	}
+}
