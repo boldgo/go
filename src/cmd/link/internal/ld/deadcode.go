@@ -31,6 +31,11 @@ type deadcodePass struct {
 	reflectSeen        bool               // whether we have seen a reflect method call
 	dynlink            bool
 
+	// With -ifacefacts, what writeIfaceFacts needs.
+	markedMethods []methodref         // methods of types used in interfaces that were kept
+	ifaceCalls    map[ifaceCall]bool  // interface methods called
+	converted     map[loader.Sym]bool // types the program converts to interfaces
+
 	// With -reflectnames, while every reflect method call is the template
 	// evaluator's, flow solves the flow summaries, and only the methods
 	// that the known template texts name, and those of the types that
@@ -181,6 +186,10 @@ type gatedCall struct {
 func (d *deadcodePass) init() {
 	d.ldr.InitReachable()
 	d.ifaceMethod = make(map[methodsig]bool)
+	if *flagIfaceFacts != "" {
+		d.ifaceCalls = make(map[ifaceCall]bool)
+		d.converted = make(map[loader.Sym]bool)
+	}
 	d.genericIfaceMethod = make(map[string]bool)
 	if buildcfg.Experiment.FieldTrack {
 		d.ldr.Reachparent = make([]loader.Sym, d.ldr.NSym())
@@ -415,6 +424,9 @@ func (d *deadcodePass) flood() {
 				if !d.ldr.IsGoType(rs) && !d.ctxt.linkShared {
 					panic(fmt.Sprintf("R_USEIFACE in %s references %s which is not a type or itab", d.ldr.SymName(symIdx), d.ldr.SymName(rs)))
 				}
+				if d.converted != nil {
+					d.converted[rs] = true
+				}
 				if !d.ldr.AttrUsedInIface(rs) {
 					d.ldr.SetAttrUsedInIface(rs, true)
 					if d.ldr.AttrReachable(rs) {
@@ -438,6 +450,9 @@ func (d *deadcodePass) flood() {
 					d.ctxt.Logf("reached iface method: %v\n", m)
 				}
 				d.ifaceMethod[m] = true
+				if d.ifaceCalls != nil {
+					d.ifaceCalls[ifaceCall{rs, m.name}] = true
+				}
 				continue
 			case objabi.R_USENAMEDMETHOD:
 				name := d.decodeGenericIfaceMethod(d.ldr, r.Sym())
@@ -627,6 +642,9 @@ func (d *deadcodePass) dumpDepAddFlags(name string, symIdx loader.Sym) string {
 }
 
 func (d *deadcodePass) markMethod(m methodref) {
+	if *flagIfaceFacts != "" {
+		d.markedMethods = append(d.markedMethods, m)
+	}
 	relocs := d.ldr.Relocs(m.src)
 	d.mark(relocs.At(m.r).Sym(), m.src)
 	d.mark(relocs.At(m.r+1).Sym(), m.src)
@@ -733,6 +751,9 @@ func deadcode(ctxt *Link) {
 	}
 	if *flagInitCapture != "" {
 		d.captureGraph()
+	}
+	if *flagIfaceFacts != "" {
+		d.writeIfaceFacts(*flagIfaceFacts)
 	}
 }
 
