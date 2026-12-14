@@ -27,6 +27,7 @@ const (
 	offsetLOONG64HasLASX = unsafe.Offsetof(cpu.Loong64.HasLASX)
 
 	offsetARM64HasSVE = unsafe.Offsetof(cpu.ARM64.HasSVE)
+	offsetARM64HasDIT = unsafe.Offsetof(cpu.ARM64.HasDIT)
 )
 
 var (

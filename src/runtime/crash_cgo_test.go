@@ -1003,6 +1003,13 @@ func TestCgoNonblockingCallback(t *testing.T) {
 	if !strings.Contains(got, want) {
 		t.Fatalf("did not see %q in output:\n%s", want, got)
 	}
+	// The traceback continues from the callback to the Go code that
+	// called C.
+	for _, fn := range []string{"main._Cfunc_nonblockingCallsBack(", "main.CgoNonblockingCallback(", "main.main("} {
+		if !strings.Contains(got, fn) {
+			t.Errorf("traceback does not show %s):\n%s", fn, got)
+		}
+	}
 }
 
 func TestCgoNoEscape(t *testing.T) {

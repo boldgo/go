@@ -98,6 +98,7 @@ func TestHandle(t *testing.T)                   { testHandle(t) }
 func TestHelpers(t *testing.T)                  { testHelpers(t) }
 func TestLibgcc(t *testing.T)                   { testLibgcc(t) }
 func TestMultipleAssign(t *testing.T)           { testMultipleAssign(t) }
+func TestNonblockingCalls(t *testing.T)         { testNonblockingCalls(t) }
 func TestNaming(t *testing.T)                   { testNaming(t) }
 func TestPanicFromC(t *testing.T)               { testPanicFromC(t) }
 func TestPrintf(t *testing.T)                   { testPrintf(t) }

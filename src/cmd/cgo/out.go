@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -244,6 +245,9 @@ func (p *Package) writeDefs() {
 		if n.FuncType != nil {
 			p.writeDefsFunc(fgo2, n, &callsMalloc)
 		}
+	}
+	if p.fastCallsBool() {
+		fmt.Fprint(fgo2, fastBoolFunc)
 	}
 
 	fgcc := creat("_cgo_export.c")
@@ -638,6 +642,11 @@ func (p *Package) writeDefsFunc(fgo2 io.Writer, n *Name, callsMalloc *bool) {
 		return
 	}
 
+	if p.fastCall(n) {
+		p.writeFastDefsFunc(fgo2, n, d, cname)
+		return
+	}
+
 	// Wrapper calls into gcc, passing a pointer to the argument frame.
 	fmt.Fprintf(fgo2, "//go:cgo_import_static %s\n", cname)
 	fmt.Fprintf(fgo2, "//go:linkname __cgofn_%s %s\n", cname, cname)
@@ -776,6 +785,10 @@ func (p *Package) writeOutputFunc(fgcc *os.File, n *Name) {
 		p.writeGccgoOutputFunc(fgcc, n)
 		return
 	}
+	if p.fastCall(n) {
+		p.writeFastOutputFunc(fgcc, n)
+		return
+	}
 
 	ctype, _ := p.structType(n)
 
@@ -861,6 +874,239 @@ func (p *Package) writeOutputFunc(fgcc *os.File, n *Name) {
 	}
 	fmt.Fprintf(fgcc, "}\n")
 	fmt.Fprintf(fgcc, "\n")
+}
+
+// fastCall reports whether n is called through runtime.cgocallFast: a
+// #cgo nonblocking function, on a target where cgocallFast implements
+// the C ABI, whose parameters and result all go in registers.
+func (p *Package) fastCall(n *Name) bool {
+	if *gccgo || n.Kind != "func" || !p.nonBlocking[n.C] {
+		return false
+	}
+	maxInt := 0
+	switch {
+	case goos == "windows" || goos == "plan9":
+	case goarch == "amd64":
+		maxInt = 6
+	case goarch == "arm64":
+		maxInt = 8
+	}
+	ft := n.FuncType
+	if maxInt == 0 || len(ft.ParamRegs) != len(ft.Params) {
+		return false
+	}
+	nint, nfloat := 0, 0
+	for _, c := range ft.ParamRegs {
+		switch c {
+		case regNone:
+			return false
+		case regFloat:
+			nfloat++
+		default:
+			nint++
+		}
+	}
+	if nint > maxInt || nfloat > 8 {
+		return false
+	}
+	if ft.Result != nil {
+		// The C function returns a result and errno together as a
+		// structure, in two integer registers.
+		if ft.ResultReg == regNone || n.AddError && ft.ResultReg == regFloat {
+			return false
+		}
+	}
+	return true
+}
+
+// fastCallsBool reports whether a function called through
+// runtime.cgocallFast takes a bool, which _cgo_fastbool passes.
+func (p *Package) fastCallsBool() bool {
+	for _, n := range p.Name {
+		if n.FuncType != nil && p.fastCall(n) && slices.Contains(n.FuncType.ParamRegs, regBool) {
+			return true
+		}
+	}
+	return false
+}
+
+const fastBoolFunc = `
+func _cgo_fastbool(b bool) uintptr {
+	if b {
+		return 1
+	}
+	return 0
+}
+`
+
+// writeFastDefsFunc writes the Go function for a call of n through
+// runtime.cgocallFast: a declaration of n's signature linked to
+// cgocallFast, with the address of the C function cname as its first
+// parameter, and the function that calls it.
+func (p *Package) writeFastDefsFunc(fgo2 io.Writer, n *Name, d *ast.FuncDecl, cname string) {
+	ft := n.FuncType
+	fmt.Fprintf(fgo2, "//go:cgo_import_static %s\n", cname)
+	fmt.Fprintf(fgo2, "//go:linkname __cgofn_%s %s\n", cname, cname)
+	fmt.Fprintf(fgo2, "var __cgofn_%s byte\n", cname)
+
+	// Integers narrower than a register are passed as uintptr, extended as
+	// C expects. A pointer keeps its type, so that it escapes unless the
+	// function is also noescape.
+	fast := "_cgofast" + n.Mangle
+	args := []string{fmt.Sprintf("unsafe.Pointer(&__cgofn_%s)", cname)}
+	fmt.Fprintf(fgo2, "\n//go:linkname %s runtime.cgocallFast\n", fast)
+	if p.noEscapes[n.C] {
+		fmt.Fprintf(fgo2, "//go:noescape\n")
+	}
+	fmt.Fprintf(fgo2, "func %s(fn unsafe.Pointer", fast)
+	for i, t := range ft.Params {
+		typ, arg := "uintptr", fmt.Sprintf("uintptr(p%d)", i)
+		switch ft.ParamRegs[i] {
+		case regBool:
+			arg = fmt.Sprintf("_cgo_fastbool(bool(p%d))", i)
+		case regPtr, regFloat:
+			typ, arg = gofmt(t.Go), fmt.Sprintf("p%d", i)
+		}
+		fmt.Fprintf(fgo2, ", p%d %s", i, typ)
+		args = append(args, arg)
+	}
+	var results []string
+	if ft.Result != nil {
+		switch ft.ResultReg {
+		case regPtr, regFloat:
+			results = append(results, gofmt(ft.Result.Go))
+		default:
+			results = append(results, "uintptr")
+		}
+	}
+	if n.AddError {
+		results = append(results, "uintptr")
+	}
+	fmt.Fprintf(fgo2, ")")
+	if len(results) > 0 {
+		fmt.Fprintf(fgo2, " (%s)", strings.Join(results, ", "))
+	}
+	fmt.Fprintf(fgo2, "\n\n")
+
+	res := d.Type.Results.List
+	if n.AddError {
+		res[len(res)-1].Names = []*ast.Ident{ast.NewIdent("r2")}
+		res = res[:len(res)-1]
+	}
+	if len(res) > 0 {
+		res[0].Names = []*ast.Ident{ast.NewIdent("r1")}
+	}
+	conf.Fprint(fgo2, fset, d)
+	fmt.Fprint(fgo2, " {\n")
+	call := fmt.Sprintf("%s(%s)", fast, strings.Join(args, ", "))
+	r := "r"
+	switch {
+	case ft.Result != nil && n.AddError:
+		fmt.Fprintf(fgo2, "\tr, e := %s\n", call)
+	case ft.Result != nil:
+		r = call
+	case n.AddError:
+		fmt.Fprintf(fgo2, "\te := %s\n", call)
+	default:
+		fmt.Fprintf(fgo2, "\t%s\n", call)
+	}
+	if ft.Result != nil {
+		switch ft.ResultReg {
+		case regInt:
+			fmt.Fprintf(fgo2, "\tr1 = %s(%s)\n", gofmt(ft.Result.Go), r)
+		case regBool:
+			fmt.Fprintf(fgo2, "\tr1 = uint8(%s) != 0\n", r)
+		default:
+			fmt.Fprintf(fgo2, "\tr1 = %s\n", r)
+		}
+	}
+	if n.AddError {
+		fmt.Fprintf(fgo2, "\tif e != 0 {\n\t\tr2 = syscall.Errno(e)\n\t}\n")
+	}
+	fmt.Fprintf(fgo2, "\treturn\n}\n")
+}
+
+// writeFastOutputFunc writes the C function that runtime.cgocallFast
+// calls for n. It has n's parameters and returns n's result, or, when
+// the Go call also wants errno, a structure of the result and errno.
+func (p *Package) writeFastOutputFunc(fgcc *os.File, n *Name) {
+	ft := n.FuncType
+	pointer := func(t *Type) bool {
+		c := t.C.String()
+		return c[len(c)-1] == '*'
+	}
+	if n.AddError && ft.Result != nil {
+		fmt.Fprintf(fgcc, "#ifndef _CGO_FAST_ERRNO\n#define _CGO_FAST_ERRNO\n")
+		fmt.Fprintf(fgcc, "struct _cgo_fast_errno { __UINTPTR_TYPE__ r, e; };\n#endif\n")
+	}
+	fmt.Fprintf(fgcc, "CGO_NO_SANITIZE_THREAD\n")
+	switch {
+	case n.AddError && ft.Result != nil:
+		fmt.Fprintf(fgcc, "struct _cgo_fast_errno\n")
+	case n.AddError:
+		fmt.Fprintf(fgcc, "__UINTPTR_TYPE__\n")
+	case ft.Result != nil:
+		fmt.Fprintf(fgcc, "%s\n", ft.Result.C)
+	default:
+		fmt.Fprintf(fgcc, "void\n")
+	}
+	fmt.Fprintf(fgcc, "_cgo%s%s(", cPrefix, n.Mangle)
+	for i, t := range ft.Params {
+		if i > 0 {
+			fmt.Fprintf(fgcc, ", ")
+		}
+		c := t.Typedef
+		if c == "" {
+			c = t.C.String()
+		}
+		fmt.Fprintf(fgcc, "%s p%d", c, i)
+	}
+	if len(ft.Params) == 0 {
+		fmt.Fprintf(fgcc, "void")
+	}
+	fmt.Fprintf(fgcc, ")\n{\n")
+	switch {
+	case n.AddError && ft.Result != nil:
+		fmt.Fprintf(fgcc, "\tstruct _cgo_fast_errno _cgo_r;\n")
+	case n.AddError:
+		fmt.Fprintf(fgcc, "\t__UINTPTR_TYPE__ _cgo_r;\n")
+	case ft.Result != nil:
+		fmt.Fprintf(fgcc, "\t%s _cgo_r;\n", ft.Result.C)
+	}
+	fmt.Fprintf(fgcc, "\t_cgo_tsan_acquire();\n")
+	if n.AddError {
+		fmt.Fprintf(fgcc, "\terrno = 0;\n")
+	}
+	fmt.Fprintf(fgcc, "\t")
+	switch {
+	case n.AddError && ft.Result != nil:
+		fmt.Fprintf(fgcc, "_cgo_r.r = (__UINTPTR_TYPE__)")
+	case ft.Result != nil:
+		fmt.Fprintf(fgcc, "_cgo_r = ")
+		// Cast to void* to avoid warnings due to omitted qualifiers.
+		if pointer(ft.Result) {
+			fmt.Fprintf(fgcc, "(void*)")
+		}
+	}
+	fmt.Fprintf(fgcc, "%s(", n.C)
+	for i := range ft.Params {
+		if i > 0 {
+			fmt.Fprintf(fgcc, ", ")
+		}
+		fmt.Fprintf(fgcc, "p%d", i)
+	}
+	fmt.Fprintf(fgcc, ");\n")
+	switch {
+	case n.AddError && ft.Result != nil:
+		fmt.Fprintf(fgcc, "\t_cgo_r.e = errno;\n")
+	case n.AddError:
+		fmt.Fprintf(fgcc, "\t_cgo_r = errno;\n")
+	}
+	fmt.Fprintf(fgcc, "\t_cgo_tsan_release();\n")
+	if n.AddError || ft.Result != nil {
+		fmt.Fprintf(fgcc, "\treturn _cgo_r;\n")
+	}
+	fmt.Fprintf(fgcc, "}\n\n")
 }
 
 // Write out a wrapper for a function when using gccgo. This is a
