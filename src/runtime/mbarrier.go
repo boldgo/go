@@ -495,18 +495,24 @@ func memclrHasPointers(ptr unsafe.Pointer, n uintptr) {
 		memclrHasPointersChunked(ptr, n)
 		return
 	}
-	// Pass nil for the type since we don't have one here anyway.
-	bulkBarrierPreWrite(uintptr(ptr), 0, n, nil)
-	memclrNoHeapPointers(ptr, n)
+	memclrHasPointersChunk(ptr, n)
 }
 
 // memclrHasPointersChunked is memclrHasPointers a chunk at a time. See
-// ptrChunk.
+// ptrChunk. It does not call memclrHasPointers: inlined there, that call
+// would make the nosplit function call itself.
 func memclrHasPointersChunked(ptr unsafe.Pointer, n uintptr) {
 	for off := uintptr(0); off < n; off += ptrChunk {
-		memclrHasPointers(add(ptr, off), min(ptrChunk, n-off))
+		memclrHasPointersChunk(add(ptr, off), min(ptrChunk, n-off))
 		if getg().preempt {
 			goschedguarded()
 		}
 	}
+}
+
+//go:nosplit
+func memclrHasPointersChunk(ptr unsafe.Pointer, n uintptr) {
+	// Pass nil for the type since we don't have one here anyway.
+	bulkBarrierPreWrite(uintptr(ptr), 0, n, nil)
+	memclrNoHeapPointers(ptr, n)
 }
