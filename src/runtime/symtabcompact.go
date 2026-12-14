@@ -550,8 +550,10 @@ type compactChunk struct {
 var compactCur atomic.UnsafePointer // *compactChunk
 
 // compactAlloc returns size bytes of zeroed memory for decoded tables, or 0
-// if there is none.
+// if there is none. The memory is pointer-aligned: records start with
+// slots read atomically, which must be aligned on arm64.
 func compactAlloc(size uintptr) uintptr {
+	size = alignUp(size, goarch.PtrSize)
 	hdr := alignUp(unsafe.Sizeof(compactChunk{}), goarch.PtrSize)
 	if size > compactChunkSize-hdr {
 		mem := sysAlloc(size, &memstats.other_sys, "pclntab")

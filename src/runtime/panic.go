@@ -1818,11 +1818,12 @@ func shouldPushSigpanic(gp *g, pc, lr uintptr) bool {
 //
 //go:nosplit
 func isAbortPC(pc uintptr) bool {
-	f := findfunc(pc)
-	if !f.valid() {
-		return false
-	}
-	return f.funcID == abi.FuncID_abort
+	// Rather than read the funcID of pc's function, which with compact
+	// tables may decode its record and grow the stack (on Windows this
+	// runs on the stack that overflowed), compare it with abort itself.
+	md, i := findfuncIndex(pc)
+	amd, ai := findfuncIndex(abi.FuncPCABI0(abort))
+	return md != nil && md == amd && i == ai
 }
 
 // For debugging only.
