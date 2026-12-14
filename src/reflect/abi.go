@@ -87,6 +87,8 @@ type abiSeq struct {
 
 	stackBytes   uintptr // stack space used
 	iregs, fregs int     // registers used
+
+	stackOnly bool // no registers: arguments where abi.ResultRegsOnly
 }
 
 func (a *abiSeq) dump() {
@@ -283,7 +285,7 @@ func (a *abiSeq) assignIntN(offset, size uintptr, n int, ptrMap uint8) bool {
 	if ptrMap != 0 && size != goarch.PtrSize {
 		panic("non-empty pointer map passed for non-pointer-size values")
 	}
-	if a.iregs+n > intArgRegs {
+	if a.stackOnly || a.iregs+n > intArgRegs {
 		return false
 	}
 	for i := 0; i < n; i++ {
@@ -312,7 +314,7 @@ func (a *abiSeq) assignFloatN(offset, size uintptr, n int) bool {
 	if n < 0 {
 		panic("invalid n")
 	}
-	if a.fregs+n > floatArgRegs || floatRegSize < size {
+	if a.stackOnly || a.fregs+n > floatArgRegs || floatRegSize < size {
 		return false
 	}
 	for i := 0; i < n; i++ {
@@ -433,7 +435,7 @@ func newAbiDesc(t *funcType, rcvr *abi.Type) abiDesc {
 	inRegPtrs := abi.IntArgRegBitmap{}
 
 	// Compute abiSeq for input parameters.
-	var in abiSeq
+	in := abiSeq{stackOnly: abi.ResultRegsOnly}
 	if rcvr != nil {
 		stkStep, isPtr := in.addRcvr(rcvr)
 		if stkStep != nil {

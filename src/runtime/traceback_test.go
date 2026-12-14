@@ -281,7 +281,7 @@ func TestTracebackArgs(t *testing.T) {
 	abiSel := func(x, y string) string {
 		// select expected output based on ABI
 		// In noopt build we always spill arguments so the output is the same as stack ABI.
-		if optimized && abi.IntArgRegs > 0 {
+		if optimized && abi.IntArgRegs > 0 && !abi.ResultRegsOnly {
 			return x
 		}
 		return y

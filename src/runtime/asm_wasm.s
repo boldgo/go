@@ -14,22 +14,22 @@ TEXT runtime·rt0_go(SB), NOSPLIT|NOFRAME|TOPFRAME, $0
 	MOVD $runtime·m0(SB), runtime·g0+g_m(SB)
 	// set g to g0
 	MOVD $runtime·g0(SB), g
-	CALLNORESUME runtime·check(SB)
+	CALLNORESUME runtime·check<ABIInternal>(SB)
 #ifdef GOOS_js
-	CALLNORESUME runtime·args(SB)
+	CALLNORESUME runtime·args<ABIInternal>(SB)
 #endif
-	CALLNORESUME runtime·osinit(SB)
-	CALLNORESUME runtime·schedinit(SB)
+	CALLNORESUME runtime·osinit<ABIInternal>(SB)
+	CALLNORESUME runtime·schedinit<ABIInternal>(SB)
 	MOVD $runtime·mainPC(SB), 0(SP)
-	CALLNORESUME runtime·newproc(SB)
+	CALLNORESUME runtime·newproc<ABIInternal>(SB)
 	CALL runtime·mstart(SB) // WebAssembly stack will unwind when switching to another goroutine
 	UNDEF
 
 TEXT runtime·mstart(SB),NOSPLIT|TOPFRAME,$0
-	CALL	runtime·mstart0(SB)
+	CALL	runtime·mstart0<ABIInternal>(SB)
 	RET // not reached
 
-DATA  runtime·mainPC+0(SB)/8,$runtime·main(SB)
+DATA  runtime·mainPC+0(SB)/8,$runtime·main<ABIInternal>(SB)
 GLOBL runtime·mainPC(SB),RODATA,$8
 
 TEXT runtime·gogo(SB), NOSPLIT, $0-8
@@ -79,7 +79,7 @@ TEXT runtime·mcall(SB), NOSPLIT, $0-8
 	Get R2
 	I64Eq
 	If
-		JMP runtime·badmcall(SB)
+		JMP runtime·badmcall<ABIInternal>(SB)
 	End
 
 	// switch to g0's stack
@@ -106,7 +106,7 @@ TEXT runtime·mcall(SB), NOSPLIT, $0-8
 	I32Add
 	Set SP
 
-	JMP runtime·badmcall2(SB)
+	JMP runtime·badmcall2<ABIInternal>(SB)
 #endif
 // func systemstack(fn func())
 TEXT runtime·systemstack(SB), NOSPLIT, $0-8
@@ -136,7 +136,7 @@ TEXT runtime·systemstack(SB), NOSPLIT, $0-8
 	I64Load m_curg(R1)
 	I64Ne
 	If
-		CALLNORESUME runtime·badsystemstack(SB)
+		CALLNORESUME runtime·badsystemstack<ABIInternal>(SB)
 		CALLNORESUME runtime·abort(SB)
 	End
 
@@ -246,7 +246,7 @@ TEXT runtime·morestack(SB), NOSPLIT, $0-0
 	Get R2
 	I64Eq
 	If
-		CALLNORESUME runtime·badmorestackg0(SB)
+		CALLNORESUME runtime·badmorestackg0<ABIInternal>(SB)
 		CALLNORESUME runtime·abort(SB)
 	End
 
@@ -255,7 +255,7 @@ TEXT runtime·morestack(SB), NOSPLIT, $0-0
 	I64Load m_gsignal(R1)
 	I64Eq
 	If
-		CALLNORESUME runtime·badmorestackgsignal(SB)
+		CALLNORESUME runtime·badmorestackgsignal<ABIInternal>(SB)
 		CALLNORESUME runtime·abort(SB)
 	End
 
@@ -268,7 +268,7 @@ TEXT runtime·morestack(SB), NOSPLIT, $0-0
 	// Call newstack on m->g0's stack.
 	MOVD R2, g
 	MOVD g_sched+gobuf_sp(R2), SP
-	CALL runtime·newstack(SB)
+	CALL runtime·newstack<ABIInternal>(SB)
 	UNDEF // crash if newstack returns
 #endif
 // morestack but not preserving ctxt.
@@ -323,7 +323,25 @@ TEXT ·reflectcall(SB), NOSPLIT, $0-48
 	DISPATCH(runtime·call268435456, 268435456)
 	DISPATCH(runtime·call536870912, 536870912)
 	DISPATCH(runtime·call1073741824, 1073741824)
-	JMP runtime·badreflectcall(SB)
+	JMP runtime·badreflectcall<ABIInternal>(SB)
+
+#ifdef GOEXPERIMENT_regabiargs
+// SPILL_RESULTS stores the results that fn returned in RET0 to RET7 in
+// regArgs.Ints, and passes regArgs to callRet in RET4.
+#define SPILL_RESULTS \
+	MOVD regArgs+40(FP), R0; \
+	Get R0; I32WrapI64; Get RET0; I64Store $0; \
+	Get R0; I32WrapI64; Get RET1; I64Store $8; \
+	Get R0; I32WrapI64; Get RET2; I64Store $16; \
+	Get R0; I32WrapI64; Get RET3; I64Store $24; \
+	Get R0; I32WrapI64; Get RET4; I64Store $32; \
+	Get R0; I32WrapI64; Get RET5; I64Store $40; \
+	Get R0; I32WrapI64; Get RET6; I64Store $48; \
+	Get R0; I32WrapI64; Get RET7; I64Store $56; \
+	MOVD R0, RET4;
+#else
+#define SPILL_RESULTS
+#endif
 
 #define CALLFN(NAME, MAXSIZE) \
 TEXT NAME(SB), WRAPPER, $MAXSIZE-48; \
@@ -348,6 +366,7 @@ TEXT NAME(SB), WRAPPER, $MAXSIZE-48; \
 	I64Load $0; \
 	CALL; \
 	\
+	SPILL_RESULTS \
 	I64Load32U stackRetOffset+28(FP); \
 	Set R0; \
 	\
@@ -382,8 +401,12 @@ TEXT callRet<>(SB), NOSPLIT, $40-0
 	MOVD RET1, 8(SP)
 	MOVD RET2, 16(SP)
 	MOVD RET3, 24(SP)
+#ifdef GOEXPERIMENT_regabiargs
+	MOVD RET4, 32(SP)
+#else
 	MOVD $0,   32(SP)
-	CALL runtime·reflectcallmove(SB)
+#endif
+	CALL runtime·reflectcallmove<ABIInternal>(SB)
 	RET
 
 CALLFN(·call16, 16)
@@ -416,7 +439,7 @@ CALLFN(·call1073741824, 1073741824)
 
 TEXT runtime·goexit(SB), NOSPLIT|TOPFRAME, $0-0
 	NOP // first PC of goexit is skipped
-	CALL runtime·goexit1(SB) // does not return
+	CALL runtime·goexit1<ABIInternal>(SB) // does not return
 	UNDEF
 
 TEXT runtime·cgocallback(SB), NOSPLIT, $0-24
@@ -462,7 +485,7 @@ TEXT gcWriteBarrier<>(SB), NOSPLIT, $0
 		End
 
 		// Flush
-		CALLNORESUME runtime·wbBufFlush(SB)
+		CALLNORESUME runtime·wbBufFlush<ABIInternal>(SB)
 
 		// Retry
 		Br $0
@@ -754,7 +777,7 @@ TEXT runtime·notInitialized(SB), NOSPLIT, $0
 #else
 	I64Const $0 // ENTRY
 #endif
-	Call runtime·notInitialized1(SB)
+	Call runtime·notInitialized1<ABIInternal>(SB)
 	Drop
 #ifdef GOWASM_stackswitch
 	I32Const $0 // entry PC_B

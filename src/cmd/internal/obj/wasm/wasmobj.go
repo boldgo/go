@@ -26,6 +26,10 @@ var Register = map[string]int16{
 	"RET2":  REG_RET2,
 	"RET3":  REG_RET3,
 	"PAUSE": REG_PAUSE,
+	"RET4":  REG_RET4,
+	"RET5":  REG_RET5,
+	"RET6":  REG_RET6,
+	"RET7":  REG_RET7,
 
 	"R0":  REG_R0,
 	"R1":  REG_R1,
@@ -1602,6 +1606,10 @@ func assemble(ctxt *obj.Link, s *obj.LSym, newprog obj.ProgAlloc) {
 		REG_RET2 - MINREG:  {true, 5},
 		REG_RET3 - MINREG:  {true, 6},
 		REG_PAUSE - MINREG: {true, 7},
+		REG_RET4 - MINREG:  {true, 8},
+		REG_RET5 - MINREG:  {true, 9},
+		REG_RET6 - MINREG:  {true, 10},
+		REG_RET7 - MINREG:  {true, 11},
 	}
 	var varDecls []*varDecl
 	useAssemblyRegMap := func() {

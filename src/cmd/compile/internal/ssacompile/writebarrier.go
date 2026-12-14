@@ -574,7 +574,7 @@ func wbcall(pos src.XPos, b *ssa.Block, fn *obj.LSym, sp, mem *ssa.Value, args .
 	nargs := len(args)
 
 	// TODO (register args) this is a bit of a hack.
-	inRegs := b.Func.ABIDefault == b.Func.ABI1 && len(config.IntParamRegs) >= 3
+	inRegs := b.Func.ABIDefault == b.Func.ABI1 && len(config.IntParamRegs) >= 3 && !b.Func.ABI1.ResultRegsOnly()
 
 	if !inRegs {
 		// Store arguments to the appropriate stack slot.

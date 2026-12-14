@@ -5,6 +5,27 @@
 #include "go_asm.h"
 #include "textflag.h"
 
+#ifdef GOEXPERIMENT_regabiargs
+// The result is in RET0.
+
+// memequal(p, q unsafe.Pointer, size uintptr) bool
+TEXT runtime·memequal<ABIInternal>(SB), NOSPLIT, $0-25
+	I64Load a+0(FP)
+	I64Load b+8(FP)
+	I64Load size+16(FP)
+	Call memeqbody<>(SB)
+	Set RET0
+	RET
+
+// memequal_varlen(a, b unsafe.Pointer) bool
+TEXT runtime·memequal_varlen<ABIInternal>(SB), NOSPLIT, $0-17
+	I64Load a+0(FP)
+	I64Load b+8(FP)
+	I64Load 8(CTXT) // compiler stores size at offset 8 in the closure
+	Call memeqbody<>(SB)
+	Set RET0
+	RET
+#else
 // memequal(p, q unsafe.Pointer, size uintptr) bool
 TEXT runtime·memequal(SB), NOSPLIT, $0-25
 	I64Load a+0(FP)
@@ -24,6 +45,7 @@ TEXT runtime·memequal_varlen(SB), NOSPLIT, $0-17
 	Set R0
 	MOVB R0, ret+16(FP)
 	RET
+#endif
 
 // params: a, b, len
 // ret: 0/1

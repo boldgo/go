@@ -881,6 +881,14 @@ func (s *regAllocState) setState(regs []endReg) {
 	}
 }
 
+// wasmResult reports whether v is a Wasm function's results. Its code sets
+// the result registers (Wasm globals) that do not hold their values yet,
+// so the values need not be computed into them, which would keep them in
+// globals rather than locals, loops included.
+func (s *regAllocState) wasmResult(v *ssa.Value) bool {
+	return v.Op == ssaop.OpMakeResult && s.f.Config.Ctxt.Arch.Arch.InFamily(sys.Wasm)
+}
+
 // compatRegs returns the set of registers which can store a type t.
 // It must never return Config.SpecialRegMask; see its documentation.
 func (s *regAllocState) compatRegs(t *types.Type) ssaop.RegMask {
@@ -1395,6 +1403,9 @@ func (s *regAllocState) regalloc(f *ssa.Func) {
 					continue
 				}
 				desired.clobber(j.Regs)
+				if s.wasmResult(v) {
+					continue
+				}
 				desired.add(v.Args[j.Idx].ID, s.pickReg(j.Regs))
 			}
 			if ssaop.OpcodeTable[v.Op].ResultInArg0 || v.Op == ssaop.OpAMD64ADDQconst || v.Op == ssaop.OpAMD64ADDLconst || v.Op == ssaop.OpSelect0 {
@@ -3607,6 +3618,9 @@ func (s *regAllocState) computeDesired() {
 						continue
 					}
 					desired.clobber(j.Regs)
+					if s.wasmResult(v) {
+						continue
+					}
 					desired.add(v.Args[j.Idx].ID, s.pickReg(j.Regs))
 				}
 				// Set desired register of input 0 if this is a 2-operand instruction.

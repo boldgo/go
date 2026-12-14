@@ -246,6 +246,14 @@ func newConfig(arch string, types ssa.Types, ctxt *obj.Link, optimize, softfloat
 		c.HasGReg = true
 		c.UnalignedOK = true
 		c.HaveCondSelect = true
+		if buildcfg.Experiment.RegabiArgs {
+			c.IntParamRegs = paramIntRegWasm
+		} else {
+			// The result registers are not used.
+			for _, r := range paramIntRegWasm {
+				c.GpRegMask = c.GpRegMask.RemoveReg(ssaop.Register(r))
+			}
+		}
 	default:
 		ctxt.Diag("arch %s not implemented", arch)
 	}
@@ -258,6 +266,9 @@ func newConfig(arch string, types ssa.Types, ctxt *obj.Link, optimize, softfloat
 
 	c.ABI0 = abi.NewABIConfig(0, 0, ctxt.Arch.FixedFrameSize, 0)
 	c.ABI1 = abi.NewABIConfig(len(c.IntParamRegs), len(c.FloatParamRegs), ctxt.Arch.FixedFrameSize, 1)
+	if arch == "wasm" {
+		c.ABI1 = abi.NewResultRegsABIConfig(len(c.IntParamRegs), len(c.FloatParamRegs), ctxt.Arch.FixedFrameSize, 1)
+	}
 
 	if ctxt.Flag_shared {
 		// LoweredWB is secretly a CALL and CALLs on 386 in

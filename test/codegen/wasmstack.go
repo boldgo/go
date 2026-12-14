@@ -18,9 +18,18 @@ func wasmStackArgs(x int) int {
 	return wasmStackCallee(x, x+1, x+2)
 }
 
-func wasmStackResults(x, y int) (int, int) {
-	// wasm:`I64Store .*~r0\+\d+\(SP\)` `I64Store .*~r1\+\d+\(SP\)` -`I64ExtendI32U`
+// Integer results are in Wasm globals, not on the stack.
+//
+//go:noinline
+func wasmRegResults(x, y int) (int, int) {
+	// wasm:`Set RET0` `Set RET1` -`I64Store`
 	return y, x
+}
+
+func wasmRegResultsCall(x int) int {
+	a, b := wasmRegResults(x, x+1)
+	// wasm:`Get RET0` `Get RET1` `Set RET0` -`I64Load`
+	return a - b
 }
 
 func wasmStackFloatResult(x float64) float64 {
