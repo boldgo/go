@@ -192,6 +192,7 @@ func ParseFlags() {
 	Debug.FreegcScope = 1
 	Debug.FuncSpec = 1
 	Debug.FuncSpecBudget = 2000
+	Debug.Vectorize = 1
 	Debug.PGOInline = 1
 	Debug.PGODevirtualize = 2
 	Debug.SyncFrames = -1            // disable sync markers by default

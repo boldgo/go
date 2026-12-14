@@ -440,6 +440,7 @@ var passes = [...]ssa.Pass{
 	{Name: "ownership", Fn: ownership, Disabled: !buildcfg.Experiment.RuntimeFreegc},
 	{Name: "softfloat", Fn: softfloat, Required: true},
 	{Name: "branchelim", Fn: branchelim},
+	{Name: "vectorize", Fn: vectorize},
 	{Name: "late opt", Fn: opt, Required: true},
 	{Name: "dead auto elim", Fn: elimDeadAutosGeneric},
 	{Name: "sccp", Fn: sccp},
@@ -567,6 +568,15 @@ var passOrder = [...]constraint{
 	{"memcombine", "lower"},
 	// late opt transform some CondSelects into math.
 	{"branchelim", "late opt"},
+	// vectorize needs bounds checks eliminated and min/max ifs turned into CondSelect
+	{"prove", "vectorize"},
+	{"branchelim", "vectorize"},
+	// late opt cleans up the arithmetic of vectorize's run-time checks
+	{"vectorize", "late opt"},
+	// cpufeatures credits vector loops with the CPU feature of their guard
+	{"vectorize", "cpufeatures"},
+	{"vectorize", "memcombine"},
+	{"vectorize", "writebarrier"},
 	// branchelim is an arch-independent pass.
 	{"branchelim", "lower"},
 	// lower needs cpu feature information (for SIMD)

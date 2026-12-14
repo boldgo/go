@@ -250,6 +250,7 @@ var runtimeDecls = [...]struct {
 	{"libfuzzerHookEqualFold", funcTag, 163},
 	{"addCovMeta", funcTag, 165},
 	{"x86HasAVX", varTag, 6},
+	{"x86HasAVX2", varTag, 6},
 	{"x86HasFMA", varTag, 6},
 	{"x86HasPOPCNT", varTag, 6},
 	{"x86HasSSE41", varTag, 6},
