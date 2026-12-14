@@ -144,7 +144,7 @@ func dictOf(x ir.Node) *ir.Name {
 	if x.Op() == ir.ODEREF {
 		x = x.(*ir.StarExpr).X
 	}
-	if n, ok := x.(*ir.Name); ok && isDictName(n) {
+	if n, ok := x.(*ir.Name); ok && isDictVar(n) {
 		return n
 	}
 	return nil
@@ -152,6 +152,24 @@ func dictOf(x ir.Node) *ir.Name {
 
 func isDictName(n *ir.Name) bool {
 	return n.Class != ir.PEXTERN && n.Sym() != nil && n.Sym().Name == typecheck.LocalDictName
+}
+
+// isDictVar reports whether n holds a dictionary: the function's, or a
+// temporary of the compiler's, such as the one in which the closure made for
+// a method value or a go statement in shaped code captures the method's.
+func isDictVar(n *ir.Name) bool {
+	if isDictName(n) {
+		return true
+	}
+	if n.Class == ir.PEXTERN || n.Class == ir.PFUNC || !n.Canonical().AutoTemp() {
+		return false
+	}
+	return isDictType(n.Type())
+}
+
+// isDictType reports whether t is the type of a dictionary.
+func isDictType(t *types.Type) bool {
+	return t.IsPtr() && t.Elem().IsArray() && t.Elem().Elem().Kind() == types.TUINTPTR
 }
 
 func (s *fsum) temp() int32 {
@@ -830,7 +848,7 @@ func (s *fsum) assignNode(n *ir.Name, src int32, st *types.Type) {
 		s.storeGlobal(n, src, st)
 		return
 	}
-	if !s.tracked(n.Type()) && !isDictName(n) {
+	if !s.tracked(n.Type()) && !isDictVar(n) {
 		return
 	}
 	dst := s.node(n)
@@ -1251,7 +1269,7 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			}
 			return s.globalNode(n)
 		}
-		if !tracked && !isDictName(n) {
+		if !tracked && !isDictVar(n) {
 			return -1
 		}
 		return s.node(n)
@@ -1417,6 +1435,13 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 		return x
 	case ir.OCONV, ir.OCONVNOP:
 		n := n.(*ir.ConvExpr)
+		if isDictType(n.Type()) {
+			if d, i, ok := s.dictIndex(n); ok {
+				t := s.temp()
+				s.op(flowsum.OpDictSlot, int64(t), int64(s.node(d)), i)
+				return t
+			}
+		}
 		x := s.expr(n.X)
 		from, to := n.X.Type(), n.Type()
 		if to.IsUnsafePtr() || from.IsUnsafePtr() {
@@ -1458,6 +1483,10 @@ func (s *fsum) exprSkipInit(n ir.Node) int32 {
 			return -1
 		case x >= 0, from.IsUntyped(), from.Kind() == types.TNIL, s.tracked(from):
 			return x
+		case to.HasShape() && !from.HasShape():
+			// A value of an untracked type has no labels, as when a
+			// call passes it for a parameter of a shape type.
+			return -1
 		}
 		return s.unknown(n.Type())
 	case ir.OCONVIFACE:
@@ -1884,7 +1913,7 @@ func (s *fsum) closure(n *ir.ClosureExpr) int32 {
 	t := s.temp()
 	s.op(flowsum.OpFunc, int64(t), s.sym(fn.Linksym()))
 	for i, cv := range fn.ClosureVars {
-		dict := cv.Sym() != nil && cv.Sym().Name == ".dict"
+		dict := isDictVar(cv)
 		if !s.tracked(cv.Type()) && !dict {
 			continue
 		}
@@ -1916,18 +1945,17 @@ func (s *fsum) appendExpr(n *ir.CallExpr) int32 {
 	if tracked {
 		t = s.temp()
 		if sl < 0 {
-			sl = s.unknown(args[0].Type())
+			// A nil slice: what is appended is all the result holds.
+			sl = s.temp()
 		}
 	}
 	if n.IsDDD {
 		x := s.expr(args[1])
 		if t >= 0 {
 			if x < 0 {
-				if args[1].Type().IsString() {
-					s.op(flowsum.OpAppend, int64(t), s.sym(typeSym(n.Type().Underlying())), int64(sl), 0)
-					return t
-				}
-				x = s.unknown(args[1].Type())
+				// A string's bytes or a nil slice: nothing tracked.
+				s.op(flowsum.OpAppend, int64(t), s.sym(typeSym(n.Type().Underlying())), int64(sl), 0)
+				return t
 			}
 			s.op(flowsum.OpAppendSlice, int64(t), s.sym(typeSym(n.Type().Underlying())), int64(sl), int64(x))
 		}
