@@ -10,6 +10,8 @@ package bufio
 import (
 	"bytes"
 	"errors"
+	"internal/bytealg"
+	"internal/goexperiment"
 	"io"
 	"strings"
 	"unicode/utf8"
@@ -488,6 +490,7 @@ func (b *Reader) ReadBytes(delim byte) ([]byte, error) {
 	// Copy full pieces and fragment in.
 	for i := range full {
 		n += copy(buf[n:], full[i])
+		freeFragment(full, i)
 	}
 	copy(buf[n:], frag)
 	return buf, err
@@ -506,11 +509,22 @@ func (b *Reader) ReadString(delim byte) (string, error) {
 	var buf strings.Builder
 	buf.Grow(n)
 	// Copy full pieces and fragment in.
-	for _, fb := range full {
+	for i, fb := range full {
 		buf.Write(fb)
+		freeFragment(full, i)
 	}
 	buf.Write(frag)
 	return buf.String(), err
+}
+
+// freeFragment frees full[i], a copy collectFragments made of a full
+// buffer, once its bytes have been copied out.
+func freeFragment(full [][]byte, i int) {
+	if goexperiment.RuntimeFreegc {
+		fb := full[i]
+		full[i] = nil
+		bytealg.Free(fb)
+	}
 }
 
 // WriteTo implements io.WriterTo.
