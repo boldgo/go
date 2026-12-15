@@ -237,9 +237,13 @@ func (m *captureMemState) diff(p uintptr, sh unsafe.Pointer, sp *mspan, log bool
 
 // captureGoData reports whether a is in the program's data. The pages of
 // its sections hold the dynamic linker's tables too, which it fills as it
-// binds a C function on its first call.
+// binds a C function on its first call. The slots of decoded function
+// records are a cache the runtime fills as it needs them, not state.
 func captureGoData(a uintptr) bool {
 	md := &firstmoduledata
+	if lo, hi := md.compactSlots(); lo <= a && a < hi {
+		return false
+	}
 	return md.noptrdata <= a && a < md.enoptrdata || md.data <= a && a < md.edata ||
 		md.bss <= a && a < md.ebss || md.noptrbss <= a && a < md.enoptrbss
 }
@@ -366,6 +370,10 @@ func captureMemFnDone() {
 	m.clear()
 }
 
+// captureDecoded is the object size of a dumped chunk of decoded function
+// tables, which is neither data nor heap.
+const captureDecoded = ^uint64(0)
+
 // captureMemDump writes the program's data, its heap, the objects the
 // initializers allocated and what they wrote.
 func captureMemDump() {
@@ -406,10 +414,11 @@ func captureMemDump() {
 		nbuf += n
 	}
 	u64 := func(v uint64) { out(unsafe.Pointer(&v), 8) }
-	magic := "initcapture mem 2\n"
+	magic := "initcapture mem 3\n"
 	out(unsafe.Pointer(unsafe.StringData(magic)), uintptr(len(magic)))
-	// Ranges of memory, the data's then the heap's spans in use with the
-	// size of their objects, up to a zero length.
+	// Ranges of memory, the data's, the heap's spans in use with the
+	// size of their objects, then the chunks of decoded function tables,
+	// whose names strings can hold, up to a zero length.
 	for i := 0; i < m.ndata; i++ {
 		s := &m.shadows[i]
 		u64(uint64(s.base))
@@ -432,6 +441,14 @@ func captureMemDump() {
 			out(unsafe.Pointer(p), n)
 			p += n
 		}
+	}
+	hdr := alignUp(unsafe.Sizeof(compactChunk{}), goarch.PtrSize)
+	for c := (*compactChunk)(compactCur.Load()); c != nil; c = c.prev {
+		n := hdr + min(c.used.Load(), compactChunkSize-hdr)
+		u64(uint64(uintptr(unsafe.Pointer(c))))
+		u64(uint64(n))
+		u64(captureDecoded)
+		out(unsafe.Pointer(c), n)
 	}
 	u64(0)
 	u64(0)

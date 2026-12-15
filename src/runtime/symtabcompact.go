@@ -430,6 +430,16 @@ func (md *moduledata) compactTabs() bool {
 	return compactPclntab && md.pcHeader.magic == abi.CompactPCLnTabMagic
 }
 
+// compactSlots returns the bounds of md's slots of decoded records and
+// names, empty if md has no compact tables.
+func (md *moduledata) compactSlots() (lo, hi uintptr) {
+	if !md.compactTabs() {
+		return 0, 0
+	}
+	h := (*pcHeaderCompact)(unsafe.Pointer(md.pcHeader))
+	return md.noptrbss + h.funcsOffset, md.noptrbss + h.namesOffset + (h.nnames+uintptr(h.nfiles))*goarch.PtrSize
+}
+
 // compactFuncName returns the name of index nameOff. md must have compact
 // tables.
 func (md *moduledata) compactFuncName(nameOff int32) string {
@@ -545,6 +555,8 @@ const compactChunkSize = 64 << 10
 type compactChunk struct {
 	_    sys.NotInHeap
 	used atomic.Uintptr // bytes handed out, past the header
+
+	prev *compactChunk // the chunk before, for an init capture's dump
 }
 
 var compactCur atomic.UnsafePointer // *compactChunk
@@ -570,6 +582,7 @@ func compactAlloc(size uintptr) uintptr {
 		if mem == nil {
 			return 0
 		}
+		(*compactChunk)(mem).prev = c
 		if !compactCur.CompareAndSwapNoWB(unsafe.Pointer(c), mem) {
 			sysFree(mem, compactChunkSize, &memstats.other_sys)
 		}

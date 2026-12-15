@@ -41,8 +41,12 @@ type taskInfo struct {
 	n    int
 }
 
-// A region is memory as the capture left it: the program's data, or a
-// span of the heap with objects of elemsize bytes.
+// A region is memory as the capture left it: the program's data, a span
+// of the heap with objects of elemsize bytes, or a chunk of the runtime's
+// decoded function tables, which names of functions point into.
+// decoded is the elemsize of a chunk of decoded function tables.
+const decoded = ^uint64(0)
+
 type region struct {
 	base, n  uint64
 	elemsize uint64
@@ -277,7 +281,7 @@ func (in *input) readMem(file string) error {
 	if err != nil {
 		return err
 	}
-	const magic = "initcapture mem 2\n"
+	const magic = "initcapture mem 3\n"
 	if !bytes.HasPrefix(d, []byte(magic)) {
 		return fmt.Errorf("%s: not a capture's memory", file)
 	}
@@ -297,8 +301,9 @@ func (in *input) readMem(file string) error {
 		if n == 0 || o+int(n) > len(d) {
 			break
 		}
-		in.regions = append(in.regions, region{base: base, n: n, elemsize: es, data: d[o : o+int(n)], heap: !first})
-		if !first {
+		heap := !first && es != decoded
+		in.regions = append(in.regions, region{base: base, n: n, elemsize: es, data: d[o : o+int(n)], heap: heap})
+		if heap {
 			if in.heapLo == 0 || base < in.heapLo {
 				in.heapLo = base
 			}
