@@ -1,0 +1,47 @@
+# An initializer that takes the file and line of its caller, but not its
+# program counter, goes in the image.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog$GOEXE
+stdout '^where.go:9 true$'
+! stderr '^init example/where @'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/where"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(where.Site, where.PC() != 0)
+}
+-- where/where.go --
+package where
+
+import (
+	"path/filepath"
+	"runtime"
+	"strconv"
+)
+
+var Site = site()
+
+func site() string {
+	_, file, line, _ := runtime.Caller(1)
+	return filepath.Base(file) + ":" + strconv.Itoa(line)
+}
+
+func PC() uintptr {
+	pc, _, _, _ := runtime.Caller(0)
+	return pc
+}

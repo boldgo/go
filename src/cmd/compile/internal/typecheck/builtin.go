@@ -249,6 +249,7 @@ var runtimeDecls = [...]struct {
 	{"libfuzzerHookStrCmp", funcTag, 163},
 	{"libfuzzerHookEqualFold", funcTag, 163},
 	{"addCovMeta", funcTag, 165},
+	{"callerNoPC", funcTag, 166},
 	{"x86HasAVX", varTag, 6},
 	{"x86HasAVX2", varTag, 6},
 	{"x86HasFMA", varTag, 6},
@@ -267,7 +268,7 @@ var runtimeDecls = [...]struct {
 }
 
 func runtimeTypes() []*types.Type {
-	var typs [166]*types.Type
+	var typs [167]*types.Type
 	typs[0] = types.ByteType
 	typs[1] = types.NewPtr(typs[0])
 	typs[2] = types.Types[types.TANY]
@@ -434,6 +435,7 @@ func runtimeTypes() []*types.Type {
 	typs[163] = newSig(params(typs[30], typs[30], typs[15]), nil)
 	typs[164] = types.NewArray(typs[0], 16)
 	typs[165] = newSig(params(typs[7], typs[67], typs[164], typs[30], typs[13], typs[71], typs[71]), params(typs[67]))
+	typs[166] = newSig(params(typs[13]), params(typs[5], typs[30], typs[13], typs[6]))
 	return typs[:]
 }
 
