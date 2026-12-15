@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"maps"
+	"math"
 	"math/bits"
 	"os"
 	"runtime"
@@ -147,8 +148,8 @@ type flowSolver struct {
 	adj    [][]int32 // copy edges as nodes, constraints as ^index
 	done   []int32
 	queued []bool
-	bits   [][]uint64 // per node with many labels: the labels as a bitset
-	cnt    []int32    // per node: its number of labels
+	sets   []*labelSet // per node with many labels: the labels as a set
+	cnt    []int32     // per node: its number of labels
 	work   []int32
 
 	labels  []flabel
@@ -205,6 +206,8 @@ type flowSolver struct {
 	wRsum           bool               // wR writes R's label: it is given it, or more than wRsumAt labels
 	originFrom      map[[2]int32]int32 // the node whose constraint gave it, for those apply gave
 	applyAt         int32              // with origins, the node apply runs for, or -1
+	originNode      int32              // with origins, the node whose containers and boxes they are kept for too, or -1
+	originType      loader.Sym         // with origins, the type they are kept for too, or 0
 	passing         bool
 	wsets           []*wset
 	wsetOf          map[loader.Sym]*wset    // by the function whose calls write
@@ -398,6 +401,13 @@ func newFlowSolver(ctxt *Link, all bool) *flowSolver {
 		s.origins = map[[2]int32]string{}
 		s.originFrom = map[[2]int32]int32{}
 		s.applyAt = -1
+		s.originNode = -1
+		if n, err := strconv.Atoi(flowDebug["originnode"]); err == nil {
+			s.originNode = int32(n)
+		}
+		if t := flowDebug["origintype"]; t != "" {
+			s.originType = s.ldr.Lookup(t, 0)
+		}
 	}
 	s.fresh = map[int32]int32{}
 	s.freshN = map[int32]int32{}
@@ -427,7 +437,7 @@ func (s *flowSolver) newNode() int32 {
 	s.adj = append(s.adj, nil)
 	s.done = append(s.done, 0)
 	s.queued = append(s.queued, false)
-	s.bits = append(s.bits, nil)
+	s.sets = append(s.sets, nil)
 	s.cnt = append(s.cnt, 0)
 	s.holds = append(s.holds, holdAny)
 	s.hasRl = append(s.hasRl, false)
@@ -591,9 +601,8 @@ func (s *flowSolver) find(n int32) int32 {
 }
 
 func (s *flowSolver) has(r, l int32) bool {
-	if b := s.bits[r]; b != nil {
-		w := int(l >> 6)
-		return w < len(b) && b[w]&(1<<(l&63)) != 0
+	if ls := s.sets[r]; ls != nil {
+		return ls.has(l)
 	}
 	for _, x := range s.pts[r] {
 		if x == l {
@@ -635,7 +644,7 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if !s.wRsum && s.wR != nil && r == s.find(s.wR.c) && (l == s.rl || s.cnt[r] >= wRsumAt) {
 		s.wRsum = true
 	}
-	if s.origins != nil && !s.passing && (l == s.rl || s.labels[l].kind == lTop) {
+	if s.origins != nil && !s.passing && (l == s.rl || s.labels[l].kind == lTop || s.originLabel(l)) {
 		pc, _, line, _ := runtime.Caller(1)
 		k := [2]int32{r, l}
 		s.origins[k] = fmt.Sprintf("%s:%d", strings.TrimPrefix(runtime.FuncForPC(pc).Name(), "cmd/link/internal/ld.(*flowSolver)."), line)
@@ -655,14 +664,16 @@ func (s *flowSolver) addLabel(n, l int32) {
 	if s.npts++; s.npts&0xffff == 0 {
 		s.tick()
 	}
-	if s.bits[r] != nil {
-		s.setBit(r, l)
+	if ls := s.sets[r]; ls != nil {
+		ls.add(l, len(s.labels))
 	} else if len(s.pts[r]) > 32 {
-		// A node with many labels keeps them as a bitset, and in pts
-		// only the ones not processed yet.
+		// A node with many labels keeps them as a set, and in pts only
+		// the ones not processed yet.
+		ls := new(labelSet)
 		for _, x := range s.pts[r] {
-			s.setBit(r, x)
+			ls.add(x, len(s.labels))
 		}
+		s.sets[r] = ls
 		s.pts[r] = append([]int32(nil), s.pts[r][s.done[r]:]...)
 		s.done[r] = 0
 	}
@@ -704,37 +715,20 @@ func (s *flowSolver) passLabel(n, l int32) {
 
 // labelsOf returns the labels of the root r.
 func (s *flowSolver) labelsOf(r int32) []int32 {
-	b := s.bits[r]
-	if b == nil {
+	ls := s.sets[r]
+	if ls == nil {
 		return s.pts[r]
 	}
-	out := make([]int32, 0, s.cnt[r])
-	for w, x := range b {
-		for x != 0 {
-			out = append(out, int32(w*64+bits.TrailingZeros64(x)))
-			x &= x - 1
-		}
-	}
-	return out
+	return ls.appendTo(make([]int32, 0, s.cnt[r]))
 }
 
 // processed returns the labels of the root r its edges and constraints
-// have met: for a node with a bitset, all its labels.
+// have met: for a node with a set, all its labels.
 func (s *flowSolver) processed(r int32) []int32 {
-	if s.bits[r] != nil {
+	if s.sets[r] != nil {
 		return s.labelsOf(r)
 	}
 	return s.pts[r][:s.done[r]]
-}
-
-func (s *flowSolver) setBit(r, l int32) {
-	w := int(l >> 6)
-	b := s.bits[r]
-	if w >= len(b) {
-		b = append(b, make([]uint64, w+1-len(b)+len(s.labels)/64/4)...)
-		s.bits[r] = b
-	}
-	b[w] |= 1 << (l & 63)
 }
 
 func (s *flowSolver) label(l flabel) int32 {
@@ -798,11 +792,25 @@ func (s *flowSolver) edge(a, b int32) {
 		pc, _, line, _ := runtime.Caller(1)
 		s.edgeBy[fmt.Sprintf("%s:%d", strings.TrimPrefix(runtime.FuncForPC(pc).Name(), "cmd/link/internal/ld.(*flowSolver)."), line)]++
 	}
-	if b := s.bits[ra]; b != nil {
-		for w, x := range b {
+	if ls := s.sets[ra]; ls != nil {
+		if ls.bits != nil {
+			for w, x := range ls.bits {
+				for x != 0 {
+					s.passLabel(rb, int32(w*64+bits.TrailingZeros64(x)))
+					x &= x - 1
+				}
+			}
+			return
+		}
+		words, i := ls.words, 0
+		for w, x := range ls.sum {
 			for x != 0 {
-				s.passLabel(rb, int32(w*64+bits.TrailingZeros64(x)))
+				base := int32(w*64+bits.TrailingZeros64(x)) * 64
 				x &= x - 1
+				for y := words[i]; y != 0; y &= y - 1 {
+					s.passLabel(rb, base+int32(bits.TrailingZeros64(y)))
+				}
+				i++
 			}
 		}
 		return
@@ -853,7 +861,7 @@ func (s *flowSolver) union(a, b int32) {
 	small := s.labelsOf(rb)
 	s.pts[rb] = nil
 	s.cnt[rb] = 0
-	s.bits[rb] = nil
+	s.sets[rb] = nil
 	moved := s.adj[rb]
 	s.adj[rb] = nil
 	s.adj[ra] = append(s.adj[ra], moved...)
@@ -3499,7 +3507,7 @@ func (s *flowSolver) solve() {
 		}
 		for s.find(n) == n && !s.stop {
 			var l int32
-			if s.bits[n] != nil {
+			if s.sets[n] != nil {
 				p := s.pts[n]
 				if len(p) == 0 {
 					s.pts[n] = nil
@@ -4073,10 +4081,10 @@ func (s *flowSolver) describe(l int32) string {
 // trace prints how a label of the node spec, "func:node@label", got
 // there: the chains of edges from where it entered, through nodes that
 // all hold it. The label is the first whose description contains the
-// text after @, or the first type. With "func:node/part@label", it traces
-// that part of the first container the node holds; "R@label" traces R,
-// and "P@label" what fmt prints, as E and W the template model's
-// errors.
+// text after @, the container or box made at node "@func:node", or the
+// first type. With "func:node/part@label", it traces that part of the
+// first container the node holds; "R@label" traces R, and "P@label" what
+// fmt prints, as E and W the template model's errors.
 func (s *flowSolver) trace(spec string) {
 	want := ""
 	if i := strings.IndexByte(spec, '@'); i >= 0 {
@@ -4095,22 +4103,17 @@ func (s *flowSolver) trace(spec string) {
 	} else if m := s.tm; m != nil && len(spec) == 1 && strings.Contains("EW", spec) {
 		r = s.find(map[string]int32{"E": m.E, "W": m.W}[spec])
 	} else if spec != "R" {
-		i := strings.LastIndexByte(spec, ':')
-		k, err := strconv.Atoi(spec[i+1:])
-		var f *flowFunc
-		if i > 0 && err == nil {
-			f = s.funcs[s.ldr.Lookup(spec[:i], abiInternalVer)]
-			for fn, g := range s.funcs {
-				if f == nil && g != nil && s.ldr.SymName(fn) == spec[:i] {
-					f = g
-				}
-			}
-		}
-		if f == nil || k < 0 || k >= f.sum.NNodes {
-			fmt.Printf("flowtrace: no node %s\n", spec)
+		n, ok := s.traceNode(spec)
+		if !ok {
 			return
 		}
-		r = s.find(f.base + f.subst[k])
+		r = s.find(n)
+	}
+	site := int32(-1)
+	if at, ok := strings.CutPrefix(want, "@"); ok {
+		if site, ok = s.traceNode(at); !ok {
+			return
+		}
 	}
 	if part >= 0 {
 		for _, o := range s.labelsOf(r) {
@@ -4125,7 +4128,8 @@ func (s *flowSolver) trace(spec string) {
 		if want == "R" && x != s.rl {
 			continue
 		}
-		if want == "" && s.labels[x].kind == lType || want != "" && strings.Contains(s.describe(x), want) {
+		lab := s.labels[x]
+		if site >= 0 && (lab.kind == lObj || lab.kind == lBox) && lab.node == site || site < 0 && (want == "" && lab.kind == lType || want != "" && strings.Contains(s.describe(x), want)) {
 			l = x
 			break
 		}
@@ -4134,8 +4138,23 @@ func (s *flowSolver) trace(spec string) {
 		fmt.Printf("flowtrace: %s holds no such label\n", spec)
 		return
 	}
-	name := s.namer()
 	fmt.Printf("flowtrace: %s holds %s, %d labels\n", spec, s.describe(l), s.cnt[r])
+	if s.origins != nil {
+		fmt.Printf("flowtrace: first through: %s\n", s.labelPath(r, l))
+		fmt.Printf("flowtrace: origins: %s\n", s.labelOrigins(r, l))
+	}
+	name := s.namer()
+	if s.wR != nil && s.has(s.find(s.wR.c), l) {
+		for _, w := range s.wsets {
+			if w != s.wR && w.all && s.has(s.find(w.c), l) {
+				fn := "reflection"
+				if w.fn != 0 {
+					fn = s.ldr.SymName(w.fn)
+				}
+				fmt.Printf("flowtrace: what writes all R holds is given it by %s: #%d %s\n", fn, s.find(w.c), name(w.c))
+			}
+		}
+	}
 	for _, x := range s.labelsOf(r) {
 		if s.labels[x].kind == lTop {
 			fmt.Printf("flowtrace: holds %s\n", s.describe(x))
@@ -4170,6 +4189,36 @@ func (s *flowSolver) trace(spec string) {
 	}
 }
 
+// originLabel reports whether l is a container or box made at the node
+// -flowdebug=originnode names, or the type -flowdebug=origintype does.
+func (s *flowSolver) originLabel(l int32) bool {
+	lab := s.labels[l]
+	if lab.kind == lType {
+		return s.originType != 0 && lab.sym == s.originType
+	}
+	return s.originNode >= 0 && lab.node == s.originNode && (lab.kind == lObj || lab.kind == lBox)
+}
+
+// traceNode returns the node "func:n" names.
+func (s *flowSolver) traceNode(spec string) (int32, bool) {
+	i := strings.LastIndexByte(spec, ':')
+	k, err := strconv.Atoi(spec[i+1:])
+	var f *flowFunc
+	if i > 0 && err == nil {
+		f = s.funcs[s.ldr.Lookup(spec[:i], abiInternalVer)]
+		for fn, g := range s.funcs {
+			if f == nil && g != nil && s.ldr.SymName(fn) == spec[:i] {
+				f = g
+			}
+		}
+	}
+	if f == nil || k < 0 || k >= f.sum.NNodes {
+		fmt.Printf("flowtrace: no node %s\n", spec)
+		return 0, false
+	}
+	return f.base + f.subst[k], true
+}
+
 func isInitFunc(name string) bool {
 	i := strings.LastIndex(name, ".init")
 	if i < 0 {
@@ -4189,6 +4238,24 @@ func isInitFunc(name string) bool {
 		}
 	}
 	return true
+}
+
+// anyWhy says, for a report, why a template cannot know what the node n
+// holds.
+func (s *flowSolver) anyWhy(n int32) string {
+	switch {
+	case n < 0:
+		return "untracked"
+	case s.isR(n):
+		return "it is what reflection holds"
+	}
+	for _, l := range s.labelsOf(s.find(n)) {
+		switch s.labels[l].kind {
+		case lTop, lR, lMade, lIter, lRA:
+			return "it holds " + s.describe(l)
+		}
+	}
+	return "unknown"
 }
 
 // anyValue reports whether the root r can hold any value, or any string.
@@ -4769,10 +4836,15 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 		}
 	}
 	add := func(t loader.Sym, n int32) { put(t, n, false) }
-	// path names v and the values it was reached through.
+	// path names v and the values it was reached through: all of them
+	// with -flowwhy.
+	maxPath := 6
+	if *flagFlowWhy {
+		maxPath = math.MaxInt
+	}
 	path := func(v tloc) string {
 		var ns []string
-		for ; v.t != 0 && len(ns) < 6; v = via[v] {
+		for ; v.t != 0 && len(ns) < maxPath; v = via[v] {
 			ns = append(ns, strings.TrimPrefix(ldr.SymName(v.t), "type:"))
 			if via[v].t == 0 {
 				ns = append(ns, root[v])
@@ -4952,7 +5024,7 @@ func (s *flowSolver) tmplClosure(data, funcMaps []int32) (types []loader.Sym, wh
 	for _, d := range data {
 		src = "data"
 		if !dyn(d) {
-			return nil, "data that can be any value"
+			return nil, "data that can be any value: " + s.anyWhy(d)
 		}
 	}
 	for _, m := range funcMaps {

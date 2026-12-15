@@ -241,7 +241,7 @@ func Main(arch *sys.Arch, theArch Arch) {
 	objabi.Flagfn1("L", "add specified `directory` to library path", func(a string) { Lflag(ctxt, a) })
 	objabi.AddVersionFlag() // -V
 	objabi.Flagfn1("X", "add string value `definition` of the form importpath.name=value", func(s string) { addstrdata1(ctxt, s) })
-	objabi.Flagfn1("flowdebug", "with -flowsolve, turn on the diagnostic `key[=value]`: edges, origin, edgeto=func:n, top, nocollapse, members=node or @big, node=name, lab=text, tracebig", addFlowDebug)
+	objabi.Flagfn1("flowdebug", "with -flowsolve, turn on the diagnostic `key[=value]`: edges, origin, originnode=n, origintype=sym, edgeto=func:n, top, nocollapse, members=node or @big, node=name, lab=text, tracebig", addFlowDebug)
 	objabi.Flagcount("v", "print link trace", &ctxt.Debugvlog)
 	objabi.Flagfn1("importcfg", "read import configuration from `file`", ctxt.readImportCfg)
 

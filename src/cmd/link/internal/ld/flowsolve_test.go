@@ -51,6 +51,8 @@ func TestFlowTemplates(t *testing.T) {
 		{"closurefieldtype", false, nil, []string{"main.S", "main.P"}},
 		{"closuremethodtype", false, nil, []string{"main.Q", "main.P"}},
 		{"closurevisible", false, nil, []string{"main.P", "main.O"}},
+		{"appendnil", false, nil, []string{"main.T"}},
+		{"dictclosure", false, nil, []string{"main.T", "main.W"}},
 	}
 	for _, test := range tests {
 		t.Run(test.src, func(t *testing.T) {
@@ -184,6 +186,37 @@ func TestFlowReflectNamesText(t *testing.T) {
 			out, err := testenv.Command(t, exe).CombinedOutput()
 			if err != nil || string(out) != "name" {
 				t.Errorf("got %q, %v; want %q\nlink: %s", out, err, "name", b)
+			}
+		})
+	}
+}
+
+func TestFlowSummariesKnown(t *testing.T) {
+	// main's summaries have no unknown value: a slice appended to a nil
+	// slice (appendnil), a value of an untracked type converted to a type
+	// parameter (shapeconv), the dictionary the closures of a method value
+	// and a go statement in generic code capture (dictclosure).
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	for _, name := range []string{"appendnil", "shapeconv", "dictclosure"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			exe := filepath.Join(tmpdir, name+".exe")
+			src := filepath.Join("testdata", "flowtmpl", name+".go")
+			cmd := testenv.Command(t, testenv.GoToolPath(t), "build", "-gcflags=all=-d=flowsum=2", "-ldflags=-flowdump=main.", "-o", exe, src)
+			b, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %v:\n%s", cmd.Args, err, b)
+			}
+			inMain := false
+			for _, l := range strings.Split(string(b), "\n") {
+				if strings.HasPrefix(l, "flow ") {
+					inMain = strings.HasPrefix(l, "flow main.")
+				} else if inMain && strings.HasPrefix(l, "\tunknown ") {
+					t.Fatalf("an unknown value in main:\n%s", b)
+				}
 			}
 		})
 	}
