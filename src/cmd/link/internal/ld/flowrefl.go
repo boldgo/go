@@ -255,6 +255,11 @@ func (s *flowSolver) reflCall(c int32, fn loader.Sym, recv int32) {
 	called := s.callVal(c, fn, vop, args, call.results)
 	keys := strings.HasSuffix(s.ldr.SymName(fn), "Value.MapKeys")
 	for j, r := range call.results {
+		if j == 0 && !called && r < 0 {
+			// Of what does not give its result: a hub's descriptors,
+			// admitted types.
+			s.descCall(c, fn, args, r)
+		}
 		if r < 0 || j == 0 && (called || s.descCall(c, fn, args, r)) {
 			continue
 		}
@@ -910,10 +915,12 @@ func (s *flowSolver) iterOf(vc *valCall, src int32) {
 		s.ifaceReadObs(src, v)
 		s.typesOf(src, v, d)
 		s.addCons(d, fcons{kind: cDesc, a: s.field(s.sfType[0], s.sfType[1]), b: dField})
+		s.addCons(d, fcons{kind: cDesc, a: vc.out, b: dField})
 	case ikVMethods:
 		s.methodCall(src, -1, vc.out)
 	case ikTFields:
 		s.addCons(src, fcons{kind: cDesc, a: s.field(s.sfType[0], s.sfType[1]), b: dField})
+		s.addCons(src, fcons{kind: cDesc, a: vc.out, b: dField})
 	case ikTMethods:
 		s.addLabel(s.field(s.methodType[0], s.methodType[1]), s.anyDesc[0])
 	case ikTIns:
@@ -1006,10 +1013,12 @@ func (s *flowSolver) yieldArgs(ik uint8, v, out int32) []int32 {
 	case ikSeq2:
 		return []int32{v, v}
 	case ikVFields:
-		return []int32{s.newNode(), v}
+		return []int32{out, v}
 	case ikVMethods:
 		return []int32{s.newNode(), out}
-	case ikTFields, ikTMethods:
+	case ikTFields:
+		return []int32{out}
+	case ikTMethods:
 		return []int32{s.newNode()}
 	}
 	return []int32{out}
