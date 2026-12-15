@@ -1345,7 +1345,6 @@ type wset struct {
 	w, deep int32
 	reader       // rv is -1 until a call gives a Value
 	all     bool // gives c to wR
-	toR     bool // gives c to R: it writes into what reflection made
 	wT      map[loader.Sym]uint8
 }
 
@@ -1527,16 +1526,14 @@ func (s *flowSolver) writeLabel(w *wset, node, l int32) {
 			s.edge(w.w, w.deep)
 		}
 	case lNew:
+		// What reflection made is of a type it holds, whose fields code
+		// reads once it has the value (Interface, or from where reflection
+		// stored it): writing through it writes what R holds.
+		n := w.w
 		if deep {
-			s.writeAll(w, w.deep, l)
-			break
+			n = w.deep
 		}
-		// What reflection made is all it writes through: R's label, which
-		// reading that gives, stands for what it is given.
-		if !w.toR {
-			w.toR = true
-			s.edge(w.c, s.R)
-		}
+		s.writeAll(w, n, l)
 	case lR, lTop, lRA:
 		n := w.w
 		if deep {
