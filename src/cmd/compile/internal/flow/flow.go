@@ -237,7 +237,7 @@ func reflHandleType(t *types.Type) bool {
 }
 
 // handle reports whether a value of the struct type t is tracked as a
-// handle: a reflHandle, or a wrapper of one.
+// handle: a reflHandle, or a wrapper of one or of a StructField's Type.
 func handle(t *types.Type) bool {
 	return reflHandle(t) || wrapField(t) >= 0
 }
@@ -245,12 +245,22 @@ func handle(t *types.Type) bool {
 // wrapField returns the index of the field of the struct type t that is a
 // handle and t's only field with pointers, which makes t a wrapper of it,
 // tracked as it is; or -1. The field's key holds what it does as well, for
-// reflection and unsafe code, which read it there.
+// reflection and unsafe code, which read it there. A reflect.StructField
+// is a wrapper of its Type, whose node the linker gives the descriptors
+// of the fields the call that made it describes; its other fields are
+// their keys'.
 func wrapField(t *types.Type) int {
 	if t.Kind() != types.TSTRUCT || isReflPkg(base.Ctxt.Pkgpath) || reflHandle(t) {
 		return -1
 	}
 	if sym := t.Sym(); sym != nil && sym.Pkg != nil && isReflPkg(sym.Pkg.Path) {
+		if sym.Pkg.Path == "reflect" && sym.Name == "StructField" {
+			for i, f := range t.Fields() {
+				if f.Sym.Name == "Type" {
+					return i
+				}
+			}
+		}
 		return -1
 	}
 	w := -1

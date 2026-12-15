@@ -5,6 +5,7 @@
 package ld
 
 import (
+	"cmd/internal/flowsum"
 	"cmd/link/internal/loader"
 	"internal/abi"
 	"strings"
@@ -205,7 +206,7 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 	case "SliceOf":
 		op = dSliceOf
 	case "MapOf":
-		if len(args) == 2 {
+		if len(args) == 2 && r >= 0 {
 			i := int32(len(s.mapOfs))
 			s.mapOfs = append(s.mapOfs, &mapOf{key: args[0], elem: args[1], out: r})
 			s.addCons(args[0], fcons{kind: cDesc, a: i, b: dMapOf})
@@ -219,7 +220,7 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 	case "MakeSlice", "MakeMap", "MakeMapWithSize", "MakeChan":
 		op = dMake
 	case "Value.Type":
-		if src < 0 {
+		if src < 0 || r < 0 {
 			return true
 		}
 		v := s.newNode()
@@ -231,14 +232,26 @@ func (s *flowSolver) descCall(c int32, fn loader.Sym, args []int32, r int32) boo
 		s.addLabel(s.field(s.methodType[0], s.methodType[1]), s.anyDesc[0])
 		return false
 	case "(*rtype).Field", "(*rtype).FieldByIndex", "(*rtype).FieldByName", "(*rtype).FieldByNameFunc", "VisibleFields":
-		if src >= 0 {
-			s.addCons(src, fcons{kind: cDesc, a: s.field(s.sfType[0], s.sfType[1]), b: dField})
+		if src < 0 {
+			return false
+		}
+		s.addCons(src, fcons{kind: cDesc, a: s.field(s.sfType[0], s.sfType[1]), b: dField})
+		if r >= 0 {
+			// Outside reflect, a StructField is tracked as its Type.
+			e := r
+			if name == "VisibleFields" {
+				// A slice of them reflect's code makes.
+				o := s.label(flabel{kind: lObj, sym: s.ldr.Lookup("type:[]reflect.StructField", 0), node: s.freshNode(c)})
+				s.addLabel(r, o)
+				e = s.part(o, flowsum.PartElem)
+			}
+			s.addCons(src, fcons{kind: cDesc, a: e, b: dField})
 		}
 		return false
 	default:
 		return false
 	}
-	if src >= 0 {
+	if src >= 0 && r >= 0 {
 		t := rt
 		if op == dNew || op == dMake {
 			t = c
