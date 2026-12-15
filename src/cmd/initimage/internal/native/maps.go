@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"internal/abi"
 	"math/bits"
+	"slices"
 	"sort"
 )
 
@@ -58,8 +59,9 @@ func (c *conv) mapSym(at, p uint64, t *rtype) (string, bool) {
 		c.reject(p+34, "a map being written")
 		return "", false
 	}
-	if used > 0 && !staticKey(t.key) {
-		c.reject(at, "a map keyed by "+t.key.name+", which the image cannot hash")
+	canHash := staticKey(t.key)
+	if used > 0 && !canHash && t.name == "" {
+		c.reject(at, "a map of a type made at run time")
 		return "", false
 	}
 	type entry struct{ k, e uint64 }
@@ -155,12 +157,21 @@ func (c *conv) mapSym(at, p uint64, t *rtype) (string, bool) {
 		enc string
 	}
 	hs := make([]hashed, len(ents))
-	for i, e := range ents {
-		hs[i] = hashed{e, c.keyHash(e.k, kt), string(c.bytes(e.k, ks))}
-	}
 	buckets := uint64(1)
-	for buckets < n {
-		buckets <<= 1
+	if canHash {
+		for i, e := range ents {
+			hs[i] = hashed{e, c.keyHash(e.k, kt), string(c.bytes(e.k, ks))}
+		}
+		for buckets < n {
+			buckets <<= 1
+		}
+	} else {
+		// The program makes the map ordinary before its initializers
+		// run, from its entries in one bucket.
+		for i, e := range ents {
+			hs[i] = hashed{entry: e, enc: string(c.bytes(e.k, ks))}
+		}
+		c.unhashed = append(c.unhashed, [2]string{name, "type:" + t.name})
 	}
 	mask := buckets - 1
 	sort.Slice(hs, func(a, b int) bool {
@@ -319,4 +330,46 @@ func staticHash(p []byte) uint64 {
 func staticMix(a, b uint64) uint64 {
 	hi, lo := bits.Mul64(a, b)
 	return hi ^ lo
+}
+
+// listUnhashed writes runtime.imageMaps, the maps whose keys static maps
+// cannot hash and their types, which the program makes ordinary before
+// its initializers run.
+func (c *conv) listUnhashed() {
+	if len(c.unhashed) == 0 {
+		return
+	}
+	n := int64(len(c.unhashed))
+	list := &ImageSym{Name: "go:initimage.unhashed", Size: 16 * n, Data: make([]byte, 16*n), Pkg: "runtime", Type: "[]runtime.imageMap"}
+	for i, m := range c.unhashed {
+		reloc(list, uint64(16*i), m[0], 0, "")
+		reloc(list, uint64(16*i+8), m[1], 0, "")
+		list.Ptrs = append(list.Ptrs, int64(16*i), int64(16*i+8))
+	}
+	g := &ImageSym{Name: "runtime.imageMaps", Global: true, Size: 24, Data: make([]byte, 24)}
+	binary.LittleEndian.PutUint64(g.Data[8:], uint64(n))
+	binary.LittleEndian.PutUint64(g.Data[16:], uint64(n))
+	reloc(g, 0, list.Name, 0, "")
+	c.add(list, g)
+}
+
+// hashTrieMap writes into s at off the internal/sync.HashTrieMap at a, of
+// type t. Where its entries go in its trie depends on the hash of the run
+// that built it: the image holds the trie, but not the map's hash, seed
+// or that it is set up, so that the program's first use of the map puts
+// the trie's entries in a trie of its own.
+func (c *conv) hashTrieMap(s *ImageSym, off, a uint64, t *rtype) {
+	for _, f := range t.fields {
+		switch f.name {
+		case "root":
+			c.fix(s, off+f.off, a+f.off, f.typ)
+		case "initMu":
+			if b := c.bytes(a+f.off, f.typ.size); b == nil || slices.ContainsFunc(b, func(x byte) bool { return x != 0 }) {
+				c.reject(a, "an internal/sync.HashTrieMap being set up")
+				return
+			}
+		default:
+			clear(s.Data[off+f.off : off+f.off+f.typ.size])
+		}
+	}
 }

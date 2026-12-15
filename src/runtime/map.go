@@ -20,6 +20,15 @@ const (
 //go:linkname maps_errNilAssign internal/runtime/maps.errNilAssign
 var maps_errNilAssign error = plainError("assignment to entry in nil map")
 
+// imageMaps are the maps an init image holds whose keys static maps cannot
+// hash, which the program makes ordinary before its initializers run.
+var imageMaps []imageMap
+
+type imageMap struct {
+	m   *maps.Map
+	typ *abi.MapType
+}
+
 func makemap64(t *abi.MapType, hint int64, m *maps.Map) *maps.Map {
 	if int64(int(hint)) != hint {
 		hint = 0

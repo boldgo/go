@@ -267,6 +267,9 @@ func main() {
 	// by package plugin). Run through the modules in dependency
 	// order (the order they are initialized by the dynamic
 	// loader, i.e. they are added to the moduledata linked list).
+	for _, im := range imageMaps {
+		maps.Unstatic(im.typ, im.m)
+	}
 	if initCapture != "" && GOOS == "linux" {
 		captureBegin()
 	}
