@@ -190,8 +190,12 @@ func (frame *stkframe) getStackMap(debug bool) (locals, args bitvector, objs []s
 	}
 	if size > minsize {
 		stackid := pcdata
-		stkmap := (*stackmap)(funcdata(f, abi.FUNCDATA_LocalsPointerMaps))
-		if stkmap == nil || stkmap.n <= 0 {
+		p := funcdata(f, abi.FUNCDATA_LocalsPointerMaps)
+		var stkmap stackmap
+		if p != nil {
+			stkmap = readStackmap(p)
+		}
+		if stkmap.n <= 0 {
 			print("runtime: frame ", funcname(f), " untyped locals ", hex(frame.varp-size), "+", hex(size), "\n")
 			throw("missing stackmap")
 		}
@@ -202,7 +206,7 @@ func (frame *stkframe) getStackMap(debug bool) (locals, args bitvector, objs []s
 				print("runtime: pcdata is ", stackid, " and ", stkmap.n, " locals stack map entries for ", funcname(f), " (targetpc=", hex(targetpc), ")\n")
 				throw("bad symbol table")
 			}
-			locals = stackmapdata(stkmap, stackid)
+			locals = stackmapdata(&stkmap, stackid)
 			if stackDebug >= 3 && debug {
 				print("      locals ", stackid, "/", stkmap.n, " ", locals.n, " words ", locals.bytedata, "\n")
 			}
@@ -217,8 +221,12 @@ func (frame *stkframe) getStackMap(debug bool) (locals, args bitvector, objs []s
 	if args.n > 0 && args.bytedata == nil {
 		// Non-empty argument frame, but not a special map.
 		// Fetch the argument map at pcdata.
-		stackmap := (*stackmap)(funcdata(f, abi.FUNCDATA_ArgsPointerMaps))
-		if stackmap == nil || stackmap.n <= 0 {
+		p := funcdata(f, abi.FUNCDATA_ArgsPointerMaps)
+		var stackmap stackmap
+		if p != nil {
+			stackmap = readStackmap(p)
+		}
+		if stackmap.n <= 0 {
 			print("runtime: frame ", funcname(f), " untyped args ", hex(frame.argp), "+", hex(args.n*goarch.PtrSize), "\n")
 			throw("missing stackmap")
 		}
@@ -230,7 +238,7 @@ func (frame *stkframe) getStackMap(debug bool) (locals, args bitvector, objs []s
 		if stackmap.nbit == 0 {
 			args.n = 0
 		} else {
-			args = stackmapdata(stackmap, pcdata)
+			args = stackmapdata(&stackmap, pcdata)
 		}
 	}
 

@@ -16,6 +16,7 @@ package liveness
 
 import (
 	"cmp"
+	"encoding/binary"
 	"fmt"
 	"math"
 	"os"
@@ -1396,12 +1397,10 @@ func (lv *Liveness) emit() (argsSym, liveSym *obj.LSym) {
 	var argsSymTmp, liveSymTmp obj.LSym
 
 	args := bitvec.New(int32(maxArgs / int64(types.PtrSize)))
-	aoff := objw.Uint32(&argsSymTmp, 0, uint32(len(lv.stackMaps))) // number of bitmaps
-	aoff = objw.Uint32(&argsSymTmp, aoff, uint32(args.N))          // number of bits in each bitmap
+	aoff := writeStackmapHeader(&argsSymTmp, len(lv.stackMaps), int(args.N))
 
 	locals := bitvec.New(int32(maxLocals / int64(types.PtrSize)))
-	loff := objw.Uint32(&liveSymTmp, 0, uint32(len(lv.stackMaps))) // number of bitmaps
-	loff = objw.Uint32(&liveSymTmp, loff, uint32(locals.N))        // number of bits in each bitmap
+	loff := writeStackmapHeader(&liveSymTmp, len(lv.stackMaps), int(locals.N))
 
 	// Check for overflow before serializing stackmaps
 	checkStackmapOverflow(args, len(lv.stackMaps), lv.fn.Pos())
@@ -1613,8 +1612,8 @@ func WriteFuncMap(fn *ir.Func, abiInfo *abi.ABIParamResultInfo) {
 
 	lsym := base.Ctxt.Lookup(fn.LSym.Name + ".args_stackmap")
 	lsym.Set(obj.AttrLinkname, true) // allow args_stackmap referenced from assembly
-	off := objw.Uint32(lsym, 0, uint32(nbitmap))
-	off = objw.Uint32(lsym, off, uint32(bv.N))
+	lsym.Align = 1
+	off := writeStackmapHeader(lsym, nbitmap, int(bv.N))
 	off = objw.BitVec(lsym, off, bv)
 
 	if fn.Type().NumResults() > 0 {
@@ -1627,6 +1626,21 @@ func WriteFuncMap(fn *ir.Func, abiInfo *abi.ABIParamResultInfo) {
 	}
 
 	objw.Global(lsym, int32(off), obj.RODATA|obj.LOCAL)
+}
+
+// writeStackmapHeader writes the header of a stack map of n bitmaps of
+// nbit bits each, which runtime.readStackmap reads: both as a byte, or, when
+// they do not fit, 0xff followed by both as little-endian uint32s. It
+// returns the offset of the bitmaps.
+func writeStackmapHeader(s *obj.LSym, n, nbit int) int {
+	if n < 0xff && nbit <= 0xff {
+		off := objw.Uint8(s, 0, uint8(n))
+		return objw.Uint8(s, off, uint8(nbit))
+	}
+	b := []byte{0xff}
+	b = binary.LittleEndian.AppendUint32(b, uint32(n))
+	b = binary.LittleEndian.AppendUint32(b, uint32(nbit))
+	return int(s.WriteBytes(base.Ctxt, 0, b))
 }
 
 // checkStackmapOverflow checks for potential overflow in runtime stackmap reading.

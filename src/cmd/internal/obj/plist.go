@@ -74,10 +74,9 @@ func Flushplist(ctxt *Link, plist *Plist, newprog ProgAlloc) {
 				// Define two zero-length bitmaps, because the same index is used
 				// for the local variables as for the argument frame, and assembly
 				// frames have two argument bitmaps, one without results and one with results.
-				// Write []uint32{2, 0}.
-				b := make([]byte, 8)
-				ctxt.Arch.ByteOrder.PutUint32(b, 2)
-				s := ctxt.GCLocalsSym(b)
+				// Write a header of two bitmaps of zero bits (see
+				// runtime.readStackmap).
+				s := ctxt.GCLocalsSym([]byte{2, 0})
 				if !s.OnList() {
 					ctxt.Globl(s, int64(len(s.P)), int(RODATA|DUPOK))
 				}
