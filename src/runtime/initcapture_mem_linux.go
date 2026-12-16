@@ -5,6 +5,7 @@
 package runtime
 
 import (
+	"internal/abi"
 	"internal/goarch"
 	"internal/runtime/syscall/linux"
 	"internal/stringslite"
@@ -237,9 +238,13 @@ func (m *captureMemState) diff(p uintptr, sh unsafe.Pointer, sp *mspan, log bool
 
 // captureGoData reports whether a is in the program's data. The pages of
 // its sections hold the dynamic linker's tables too, which it fills as it
-// binds a C function on its first call.
+// binds a C function on its first call. The slots of decoded function
+// records are a cache the runtime fills as it needs them, not state.
 func captureGoData(a uintptr) bool {
 	md := &firstmoduledata
+	if lo, hi := md.compactSlots(); lo <= a && a < hi {
+		return false
+	}
 	return md.noptrdata <= a && a < md.enoptrdata || md.data <= a && a < md.edata ||
 		md.bss <= a && a < md.ebss || md.noptrbss <= a && a < md.enoptrbss
 }
@@ -327,10 +332,10 @@ func captureAlloc(x unsafe.Pointer, size uintptr, typ *_type) {
 
 // captureOwnAlloc reports whether an allocation of typ is the running
 // initializer's own, which the capture numbers in the order it makes them:
-// one its goroutine makes, of a type outside the runtime but the boxes of
-// values converted to interfaces. Others' and the runtime's, as when it
-// has no free g or sudog to reuse, vary in number from run to run, with
-// the timing of what else runs.
+// one its goroutine makes, of a type the runtime does not define but the
+// boxes of values converted to interfaces. Others' and the runtime's, as
+// when it has no free g or sudog to reuse, vary in number from run to run,
+// with the timing of what else runs.
 func captureOwnAlloc(typ *_type) bool {
 	if capture.cur == nil || getg() != capture.g {
 		return false
@@ -338,11 +343,12 @@ func captureOwnAlloc(typ *_type) bool {
 	if typ == nil {
 		return true
 	}
-	n := toRType(typ).string()
-	for len(n) > 0 && (n[0] == '*' || n[0] == '[' || n[0] == ']' || '0' <= n[0] && n[0] <= '9') {
-		n = n[1:]
+	for k := typ.Kind(); k == abi.Pointer || k == abi.Slice || k == abi.Array; k = typ.Kind() {
+		typ = typ.Elem()
 	}
-	return !stringslite.HasPrefix(n, "runtime.") || stringslite.HasSuffix(n, "InterfacePtr")
+	t := toRType(typ)
+	u := t.uncommon()
+	return u == nil || t.nameOff(u.PkgPath).Name() != "runtime" || stringslite.HasSuffix(t.string(), "InterfacePtr")
 }
 
 // captureMemFn starts tracking an initializer function.
@@ -365,6 +371,10 @@ func captureMemFnDone() {
 	m.sync(true)
 	m.clear()
 }
+
+// captureDecoded is the object size of a dumped chunk of decoded function
+// tables, which is neither data nor heap.
+const captureDecoded = ^uint64(0)
 
 // captureMemDump writes the program's data, its heap, the objects the
 // initializers allocated and what they wrote.
@@ -406,10 +416,11 @@ func captureMemDump() {
 		nbuf += n
 	}
 	u64 := func(v uint64) { out(unsafe.Pointer(&v), 8) }
-	magic := "initcapture mem 2\n"
+	magic := "initcapture mem 3\n"
 	out(unsafe.Pointer(unsafe.StringData(magic)), uintptr(len(magic)))
-	// Ranges of memory, the data's then the heap's spans in use with the
-	// size of their objects, up to a zero length.
+	// Ranges of memory, the data's, the heap's spans in use with the
+	// size of their objects, then the chunks of decoded function tables,
+	// whose names strings can hold, up to a zero length.
 	for i := 0; i < m.ndata; i++ {
 		s := &m.shadows[i]
 		u64(uint64(s.base))
@@ -432,6 +443,14 @@ func captureMemDump() {
 			out(unsafe.Pointer(p), n)
 			p += n
 		}
+	}
+	hdr := alignUp(unsafe.Sizeof(compactChunk{}), goarch.PtrSize)
+	for c := (*compactChunk)(compactCur.Load()); c != nil; c = c.prev {
+		n := hdr + min(c.used.Load(), compactChunkSize-hdr)
+		u64(uint64(uintptr(unsafe.Pointer(c))))
+		u64(uint64(n))
+		u64(captureDecoded)
+		out(unsafe.Pointer(c), n)
 	}
 	u64(0)
 	u64(0)

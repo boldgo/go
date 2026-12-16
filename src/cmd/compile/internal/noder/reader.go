@@ -1830,6 +1830,7 @@ func (r *reader) stmt1(tag codeStmt, out *ir.Nodes) ir.Node {
 			return n
 		}
 
+		callerNoPC(lhs, rhs)
 		n := ir.NewAssignListStmt(pos, ir.OAS2, lhs, rhs)
 		n.Def = r.initDefn(n, names)
 		return n
@@ -3176,6 +3177,27 @@ func shapedMethodExpr(pos src.XPos, obj *ir.Name, sym *types.Sym) ir.Node {
 		n.SetTypecheck(1)
 
 		return n
+	}
+}
+
+// callerNoPC makes a call of runtime.Caller whose program counter is
+// dropped call runtime.callerNoPC, which an init capture does not count
+// as reading the code's addresses.
+func callerNoPC(lhs, rhs []ir.Node) {
+	if base.Debug.Effects == 0 || len(lhs) != 4 || len(rhs) != 4 || !ir.IsBlank(lhs[0]) {
+		return
+	}
+	init := rhs[0].Init()
+	if len(init) != 1 {
+		return
+	}
+	as, ok := init[0].(*ir.AssignListStmt)
+	if !ok || as.Op() != ir.OAS2FUNC || as.Rhs[0].Op() != ir.OCALLFUNC {
+		return
+	}
+	call := as.Rhs[0].(*ir.CallExpr)
+	if fn := ir.StaticCalleeName(call.Fun); fn != nil && types.RuntimeSymName(fn.Sym()) == "Caller" {
+		call.Fun = typecheck.LookupRuntime("callerNoPC")
 	}
 }
 

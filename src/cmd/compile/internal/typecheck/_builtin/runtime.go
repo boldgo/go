@@ -301,6 +301,9 @@ func libfuzzerHookEqualFold(string, string, uint)
 
 func addCovMeta(p unsafe.Pointer, len uint32, hash [16]byte, pkpath string, pkgId int, cmode uint8, cgran uint8) uint32
 
+// for init images
+func callerNoPC(skip int) (pc uintptr, file string, line int, ok bool)
+
 // architecture variants
 var x86HasAVX bool
 var x86HasAVX2 bool

@@ -165,7 +165,8 @@ func (ia *initImageActor) capture(b *Builder, a *Action, sh *Shell, xvars []stri
 		return err
 	}
 	plan := ""
-	for i := range initImageRounds {
+	restarted := false
+	for i := 0; i < initImageRounds; i++ {
 		report := fmt.Sprintf("%sr%d.txt", dir, i)
 		bin := fmt.Sprintf("%scapture%d", dir, i)
 		next := fmt.Sprintf("%splan%d", dir, i)
@@ -183,6 +184,15 @@ func (ia *initImageActor) capture(b *Builder, a *Action, sh *Shell, xvars []stri
 		if out, err := sh.runOut(dir, env, bin); err != nil {
 			return fmt.Errorf("init image: the initializers' run failed: %v\n%s", err, out)
 		}
+		// The first run can change what the ones after it read, such as a
+		// file it makes, and then they go another way than its plan: the
+		// rounds start over once, from a run that sees what it left.
+		if plan != "" && !restarted && !cfg.BuildN && initImageDiverged(report) {
+			restarted = true
+			plan = ""
+			i = -1
+			continue
+		}
 		if err := sh.run(dir, ia.main.Desc(), nil, cfg.BuildToolexec, base.Tool("initimage"), args); err != nil {
 			return err
 		}
@@ -198,6 +208,21 @@ func (ia *initImageActor) capture(b *Builder, a *Action, sh *Shell, xvars []stri
 		plan = next
 	}
 	return fmt.Errorf("init image: initializers still read state that ones at startup can reach after %d runs", initImageRounds)
+}
+
+// initImageDiverged reports whether the run that wrote report went another
+// way than the plan it ran with.
+func initImageDiverged(report string) bool {
+	data, err := os.ReadFile(report)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(data)) {
+		if strings.HasPrefix(line, "diverged\t") {
+			return true
+		}
+	}
+	return false
 }
 
 // initImageSettled reports whether the run that wrote report found no

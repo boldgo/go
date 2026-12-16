@@ -1,0 +1,75 @@
+# Maps whose keys static maps cannot hash, by type, pointer, interface or
+# float, and sync.Maps go in the image: the program makes them its own
+# before its initializers run, or on its first use of a sync.Map.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog$GOEXE
+stdout '^a pa 3 1 2 x 3 true 7 4 3$'
+! stderr '^init example/reg @'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/reg"
+	"fmt"
+	"reflect"
+)
+
+func main() {
+	a, pa := reg.ByType[reflect.TypeOf(reg.A{})], reg.ByType[reflect.TypeFor[*reg.A]()]
+	n := len(reg.ByType)
+	x, y := reg.ByPtr[reg.X()], reg.ByPtr[reg.Y()]
+	t, _ := reg.Names.Load("a")
+	b, _ := reg.Names.Load(reflect.TypeOf(reg.B{}))
+	reg.ByType[reflect.TypeOf(0)] = "int"
+	reg.Names.Store("c", 1)
+	m := 0
+	reg.Names.Range(func(any, any) bool { m++; return true })
+	fmt.Println(a, pa, n, x, y, reg.ByFloat[1.5], reg.ByAny[reg.A{}], t == reflect.TypeOf(reg.A{}), b, len(reg.ByType), m)
+}
+-- reg/reg.go --
+package reg
+
+import (
+	"reflect"
+	"sync"
+)
+
+type A struct{}
+
+type B struct{ N int }
+
+var ByType = map[reflect.Type]string{
+	reflect.TypeOf(A{}):    "a",
+	reflect.TypeOf(B{}):    "b",
+	reflect.TypeFor[*A](): "pa",
+}
+
+var x, y int
+
+func X() *int { return &x }
+func Y() *int { return &y }
+
+var ByPtr = map[*int]int{}
+
+var ByFloat = map[float64]string{1.5: "x", 2: "y"}
+
+var ByAny = map[any]int{"s": 1, 2: 2, A{}: 3}
+
+var Names sync.Map
+
+func init() {
+	ByPtr[&x] = 1
+	ByPtr[&y] = 2
+	Names.Store("a", reflect.TypeOf(A{}))
+	Names.Store(reflect.TypeOf(B{}), 7)
+}

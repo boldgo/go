@@ -47,10 +47,20 @@ func (ht *HashTrieMap[K, V]) initSlow() {
 	// equal function for the value, if any.
 	var m map[K]V
 	mapType := abi.TypeOf(m).MapType()
+	imaged := ht.root.Load()
 	ht.root.Store(newIndirectNode[K, V](nil))
 	ht.keyHash = mapType.Hasher
 	ht.valEqual = mapType.Elem.Equal
 	ht.seed = uintptr(runtime_rand())
+
+	// A map an init image holds has the trie of the run that built it,
+	// whose hash differs from this run's.
+	if imaged != nil {
+		ht.iter(imaged, func(key K, value V) bool {
+			ht.swap(key, value)
+			return true
+		})
+	}
 
 	ht.inited.Store(1)
 }
@@ -204,6 +214,10 @@ func (ht *HashTrieMap[K, V]) Store(key K, new V) {
 // The loaded result reports whether the key was present.
 func (ht *HashTrieMap[K, V]) Swap(key K, new V) (previous V, loaded bool) {
 	ht.init()
+	return ht.swap(key, new)
+}
+
+func (ht *HashTrieMap[K, V]) swap(key K, new V) (previous V, loaded bool) {
 	hash := ht.keyHash(abi.NoEscape(unsafe.Pointer(&key)), ht.seed)
 	var i *indirect[K, V]
 	var hashShift uint

@@ -294,6 +294,13 @@ func (m *Map) unstatic(typ *abi.MapType) {
 	}
 }
 
+// Unstatic makes the static map m ordinary: an init image's map whose keys
+// staticTypeHash cannot hash, which the program makes ordinary before its
+// initializers run.
+func Unstatic(typ *abi.MapType, m *Map) {
+	m.unstatic(typ)
+}
+
 // unstaticDelete is unstatic for a delete of key from a non-empty map. A
 // static map without key stays as it is. It reports whether the delete
 // has work left.

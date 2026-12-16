@@ -330,6 +330,20 @@ func Caller(skip int) (pc uintptr, file string, line int, ok bool) {
 	return frame.PC, frame.File, frame.Line, frame.PC != 0
 }
 
+// callerNoPC is Caller for a call that drops the program counter, which
+// the compiler makes for init images: an init capture counts a read of the
+// code's addresses for Caller, but not for the file and line alone, which
+// are the same in the program the image goes in.
+func callerNoPC(skip int) (pc uintptr, file string, line int, ok bool) {
+	rpc := make([]uintptr, 1)
+	n := callers(skip+1, rpc)
+	if n < 1 {
+		return
+	}
+	frame, _ := CallersFrames(rpc).Next()
+	return 0, frame.File, frame.Line, frame.PC != 0
+}
+
 // Callers fills the slice pc with the return program counters of function invocations
 // on the calling goroutine's stack. The argument skip is the number of stack frames
 // to skip before recording in pc, with 0 identifying the frame for Callers itself and

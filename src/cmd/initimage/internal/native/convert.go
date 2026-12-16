@@ -93,6 +93,10 @@ type conv struct {
 	fvals  map[string]string
 	maps   map[uint64]string
 	n      int
+
+	// unhashed are the maps whose keys static maps cannot hash, with
+	// their types, which the program makes ordinary at startup.
+	unhashed [][2]string
 	// keep is what this pass found must run at startup, and why.
 	keep  map[int32]string
 	paths map[int32]string // how what a kept one writes is reached, for the log
@@ -212,6 +216,7 @@ func Convert(report, bin string, opt Options) (*Image, error) {
 			return nil, err
 		}
 	}
+	c.listUnhashed()
 	img := &Image{Strict: true, Syms: c.syms}
 	for _, t := range in.tasks {
 		fns := in.fns[t.base : t.base+t.n]
@@ -408,6 +413,7 @@ func (c *conv) walk() {
 	c.strs = map[string]string{}
 	c.fvals = map[string]string{}
 	c.maps = map[uint64]string{}
+	c.unhashed = nil
 	c.n = 0
 	c.unblamed = nil
 	c.roots = nil
@@ -616,7 +622,10 @@ func (c *conv) fix(s *ImageSym, off, a uint64, t *rtype) {
 			return
 		case t.name == "regexp.Regexp" && c.lazyRegexp(s, off, a, t):
 			return
-		case strings.HasPrefix(t.name, "internal/sync.HashTrieMap["), strings.HasPrefix(t.name, "weak.Pointer["):
+		case strings.HasPrefix(t.name, "internal/sync.HashTrieMap["):
+			c.hashTrieMap(s, off, a, t)
+			return
+		case strings.HasPrefix(t.name, "weak.Pointer["):
 			for p := a; p < a+t.size; p += 8 {
 				if v, _ := c.word(p); v != 0 {
 					c.reject(a, "a "+t.name[:strings.IndexByte(t.name, '[')]+", which depends on the run")

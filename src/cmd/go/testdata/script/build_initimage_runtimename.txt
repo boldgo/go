@@ -1,0 +1,48 @@
+# An initializer's objects of a type from a package named runtime, but not
+# the runtime, are its own: the image holds them.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+go build -initimage -o prog$GOEXE .
+env GODEBUG=inittrace=1
+exec ./prog$GOEXE
+stdout '^3 x$'
+! stderr '^init example/runtime @'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/runtime"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(len(runtime.Table), runtime.Table[2].Name)
+}
+-- runtime/runtime.go --
+package runtime
+
+type Entry struct {
+	Name string
+	Next *Entry
+}
+
+var Table = build()
+
+func build() []*Entry {
+	var t []*Entry
+	for _, n := range []string{"v", "w", "x"} {
+		e := &Entry{Name: n}
+		if len(t) > 0 {
+			t[len(t)-1].Next = e
+		}
+		t = append(t, e)
+	}
+	return t
+}
