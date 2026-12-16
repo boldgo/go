@@ -269,7 +269,11 @@ func dumpframe(s *stkframe, child *childInfo) {
 		// at the function prologue, assume so and hope for the best.
 		pcdata = 0
 	}
-	stkmap := (*stackmap)(funcdata(f, abi.FUNCDATA_LocalsPointerMaps))
+	var stkmap *stackmap
+	if p := funcdata(f, abi.FUNCDATA_LocalsPointerMaps); p != nil {
+		m := readStackmap(p)
+		stkmap = &m
+	}
 
 	var bv bitvector
 	if stkmap != nil && stkmap.n > 0 {
@@ -330,9 +334,9 @@ func dumpframe(s *stkframe, child *childInfo) {
 	child.arglen = s.argBytes()
 	child.sp = (*uint8)(unsafe.Pointer(s.sp))
 	child.depth++
-	stkmap = (*stackmap)(funcdata(f, abi.FUNCDATA_ArgsPointerMaps))
-	if stkmap != nil {
-		child.args = stackmapdata(stkmap, pcdata)
+	if p := funcdata(f, abi.FUNCDATA_ArgsPointerMaps); p != nil {
+		m := readStackmap(p)
+		child.args = stackmapdata(&m, pcdata)
 	} else {
 		child.args.n = -1
 	}

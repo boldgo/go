@@ -6,6 +6,7 @@ package runtime
 
 import (
 	"internal/abi"
+	"internal/byteorder"
 	"internal/goarch"
 	"internal/runtime/atomic"
 	"internal/runtime/sys"
@@ -1417,10 +1418,28 @@ func readvarint(p []byte) (read uint32, val uint32) {
 	return n, v
 }
 
+// A stackmap is a function's pointer maps of its arguments or locals, as
+// readStackmap decodes them.
 type stackmap struct {
-	n        int32   // number of bitmaps
-	nbit     int32   // number of bits in each bitmap
-	bytedata [1]byte // bitmaps, each starting on a byte boundary
+	n        int32 // number of bitmaps
+	nbit     int32 // number of bits in each bitmap
+	bytedata *byte // bitmaps, each starting on a byte boundary
+}
+
+// The compiler writes n and nbit ahead of the bitmaps as a byte each, or,
+// in functions with huge frames or many calls, as stackmapLong followed by
+// both as little-endian uint32s.
+const stackmapLong = 0xff
+
+// readStackmap decodes the pointer maps at p, a function's funcdata.
+//
+//go:nosplit
+func readStackmap(p unsafe.Pointer) stackmap {
+	h := (*[9]byte)(p)
+	if h[0] != stackmapLong {
+		return stackmap{int32(h[0]), int32(h[1]), &h[2]}
+	}
+	return stackmap{int32(byteorder.LEUint32(h[1:])), int32(byteorder.LEUint32(h[5:])), (*byte)(unsafe.Add(p, 9))}
 }
 
 //go:nowritebarrier
@@ -1431,5 +1450,5 @@ func stackmapdata(stkmap *stackmap, n int32) bitvector {
 	if stackDebug > 0 && (n < 0 || n >= stkmap.n) {
 		throw("stackmapdata: index out of range")
 	}
-	return bitvector{stkmap.nbit, addb(&stkmap.bytedata[0], uintptr(n*((stkmap.nbit+7)>>3)))}
+	return bitvector{stkmap.nbit, addb(stkmap.bytedata, uintptr(n*((stkmap.nbit+7)>>3)))}
 }

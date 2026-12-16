@@ -245,7 +245,7 @@ func (ctxt *Link) GCLocalsSym(data []byte) *LSym {
 	return ctxt.LookupInit(fmt.Sprintf("gclocals·%s", str), func(lsym *LSym) {
 		lsym.P = data
 		lsym.Set(AttrContentAddressable, true)
-		lsym.Align = 4
+		lsym.Align = 1
 	})
 }
 
