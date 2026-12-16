@@ -805,13 +805,25 @@ func (c *conv) writePlan(file string) error {
 	var gs []ent
 	// A pool is the runtime's cache, and its New is set once; what an
 	// initializer gets from one is as good as what it got in the run.
-	pool := func(t *rtype) bool { return t != nil && t.name == "sync.Pool" }
+	// Initializers run one at a time, so a mutex one locks is free again
+	// when the next one runs, and locking it gets nothing from the ones
+	// before.
+	syncType := func(t *rtype) bool {
+		if t == nil {
+			return false
+		}
+		switch t.name {
+		case "sync.Pool", "sync.Mutex", "sync.RWMutex", "internal/sync.Mutex":
+			return true
+		}
+		return false
+	}
 	if rs.nw != nil {
 		for a, n := range rs.nw.need {
 			if n&1 == 0 || in.isHeap(a) {
 				continue
 			}
-			if s, _ := in.symAt(a); s != nil && s.addr == a && !pool(c.globalType(s)) {
+			if s, _ := in.symAt(a); s != nil && s.addr == a && !syncType(c.globalType(s)) {
 				gs = append(gs, ent{rs.nw.from[a], s.name})
 				if c.opt.Log != nil {
 					fmt.Fprintf(c.opt.Log, "effects close: %s%s\n", s.name, c.whyWritten(a))
@@ -824,7 +836,7 @@ func (c *conv) writePlan(file string) error {
 		if !ok || rs.nw != nil {
 			continue
 		}
-		if s, _ := in.symAt(a); s != nil && !pool(c.globalType(s)) {
+		if s, _ := in.symAt(a); s != nil && !syncType(c.globalType(s)) {
 			gs = append(gs, ent{from, s.name})
 		}
 	}
@@ -884,7 +896,7 @@ func (c *conv) writePlan(file string) error {
 	}
 	for a, from := range closed {
 		if o, _ := in.object(a); o != nil {
-			if t, err := c.typeAt(o.typ); err == nil && pool(t) {
+			if t, err := c.typeAt(o.typ); err == nil && syncType(t) {
 				continue
 			}
 			// The run checks the object it lays out is the one meant, by
