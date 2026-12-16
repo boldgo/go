@@ -141,6 +141,13 @@ var linkFeatures = []linkFeature{
 	// traceShuttingDown and a traceLocker's ok gate the calls, and none
 	// holds before StartTrace has run.
 	{usedBy: "runtime.StartTrace", entries: traceEntries()},
+	// The runtime metrics of a memory profile, which only a program that
+	// can read the profile has: the collector captures them only if
+	// procmemProfileEnabled, which disableMemoryProfiling turns off.
+	{usedBy: "runtime.memProfileInternal", entries: []string{
+		"runtime.captureMProfMetrics",
+		"runtime.sysRSSInit",
+	}},
 	// Types that modules share, which only a program that links Go
 	// shared libraries or loads plugins has, as only it has more than
 	// one module; firstmoduledata.next gates the calls.

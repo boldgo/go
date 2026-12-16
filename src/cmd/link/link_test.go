@@ -3257,6 +3257,79 @@ func main() {
 	}
 }
 
+func TestLinkMemProfileMetrics(t *testing.T) {
+	// The runtime metrics of a memory profile stay out of programs that
+	// cannot read the profile, whose collections do without them.
+	testenv.MustHaveGoBuild(t)
+	t.Parallel()
+
+	tmpdir := t.TempDir()
+	for i, test := range []struct {
+		src     string
+		metrics bool
+	}{
+		{`package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+var sink []byte
+
+func main() {
+	for range 100 {
+		sink = make([]byte, 1<<16)
+	}
+	runtime.GC()
+	runtime.GC()
+	fmt.Println(true)
+}
+`, false},
+		{`package main
+
+import (
+	"fmt"
+	"runtime"
+)
+
+var sink []byte
+
+func main() {
+	runtime.MemProfileRate = 1
+	for range 100 {
+		sink = make([]byte, 1<<16)
+	}
+	runtime.GC()
+	runtime.GC()
+	n, _ := runtime.MemProfile(nil, true)
+	fmt.Println(n > 0)
+}
+`, true},
+	} {
+		srcFile := filepath.Join(tmpdir, fmt.Sprintf("x%d.go", i))
+		if err := os.WriteFile(srcFile, []byte(test.src), 0666); err != nil {
+			t.Fatal(err)
+		}
+		exe := filepath.Join(tmpdir, fmt.Sprintf("x%d.exe", i))
+		if out, err := goCmd(t, "build", "-o", exe, srcFile).CombinedOutput(); err != nil {
+			t.Fatalf("build %d failed: %v\n%s", i, err, out)
+		}
+		if out, err := testenv.Command(t, exe).CombinedOutput(); err != nil || string(out) != "true\n" {
+			t.Fatalf("program %d printed %q, %v; want %q", i, out, err, "true\n")
+		}
+		out, err := testenv.Command(t, testenv.GoToolPath(t), "tool", "nm", exe).CombinedOutput()
+		if err != nil {
+			t.Fatalf("go tool nm failed: %v\n%s", err, out)
+		}
+		for _, name := range []string{"runtime.captureMProfMetrics", "runtime.sysRSSInit"} {
+			if got := bytes.Contains(out, []byte(" "+name+"\n")); got != test.metrics {
+				t.Errorf("program %d: %s in binary: %v, want %v", i, name, got, test.metrics)
+			}
+		}
+	}
+}
+
 func TestWasmCompactPclntab(t *testing.T) {
 	// A wasm program is linked with compact tables unless it asks for
 	// other ones.
