@@ -1533,7 +1533,7 @@ func gcMarkTermination(stw worldStop) {
 		gcRestoreSyncObjects()
 	}
 
-	if stwSwept {
+	if stwSwept && procmemProfileEnabled() {
 		// Sweeping is already complete. Collect runtime metrics before
 		// restarting the world so they are up to date when this cycle is published.
 		i := mProfCycleNext(mProfCycle.read()) % uint32(len(memRecord{}.future))
@@ -1606,7 +1606,7 @@ func gcMarkTermination(stw worldStop) {
 		}
 		pp.pinnerCache = nil
 	})
-	if !stwSwept {
+	if !stwSwept && procmemProfileEnabled() {
 		// All stale mcaches are now accounted for, so we can publish
 		// the memory metrics for this profile cycle.
 		i := mProfCycleNext(mProfCycle.read()) % uint32(len(memRecord{}.future))
