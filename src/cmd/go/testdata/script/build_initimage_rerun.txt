@@ -1,0 +1,67 @@
+# A program whose first run makes a file, after which its initializers
+# allocate less, still gets an init image: the run after the first goes
+# another way than the first's plan, and the runs start over once from one
+# that sees the file.
+
+[short] skip 'runs the initimage tool on the program and its dependencies'
+[!GOARCH:amd64] skip 'init images are tested on amd64'
+
+env INITIMAGE_TEST_MARK=$WORK/mark
+go build -initimage -o prog$GOEXE .
+! stderr 'without an init image'
+exists $WORK/mark
+exec ./prog$GOEXE
+stdout '^20 0$'
+
+-- go.mod --
+module example
+
+go 1.22
+-- main.go --
+package main
+
+import (
+	"example/a"
+	"example/c"
+	"fmt"
+)
+
+func main() { fmt.Println(c.Count, len(a.Made)) }
+-- shared/shared.go --
+package shared
+
+var Count = 2
+-- a/a.go --
+package a
+
+import (
+	"example/shared"
+	"os"
+)
+
+// Made is what the run that makes the mark allocates.
+var Made []*int
+
+func init() {
+	mark := os.Getenv("INITIMAGE_TEST_MARK")
+	if _, err := os.Stat(mark); err != nil {
+		if err := os.WriteFile(mark, nil, 0o666); err != nil {
+			panic(err)
+		}
+		for range 10 {
+			Made = append(Made, new(int))
+		}
+	}
+	if os.Getenv("INITIMAGE_TEST_COUNT") != "" {
+		shared.Count = 5
+	}
+}
+-- c/c.go --
+package c
+
+import (
+	_ "example/a"
+	"example/shared"
+)
+
+var Count = shared.Count * 10
